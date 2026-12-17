@@ -1,0 +1,737 @@
+/* Kalender – alle Selektoren unter .v-calendar (Sheet: .v-calendar.cal-sheet) */
+
+/* ---------- Kopf ---------- */
+.v-calendar .cal-header > .vh-actions {
+  grid-row: 1;
+}
+
+.v-calendar .cal-controls {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.v-calendar .cal-dn {
+  position: relative;
+  cursor: pointer;
+}
+
+.v-calendar .cal-dn .dn-title,
+.v-calendar .cal-dn .dn-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-calendar .cal-dn-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.v-calendar .cal-dn:active {
+  background: var(--fill);
+}
+
+/* ---------- Body & Übergänge ---------- */
+.v-calendar .cal-main {
+  padding-bottom: 32px; /* + FAB-Abstand aus base.css (.view:has(.fab)) */
+  touch-action: pan-y;
+}
+
+.v-calendar .cal-content.anim-next {
+  animation: cal-in-next var(--dur) var(--ease) backwards;
+}
+
+.v-calendar .cal-content.anim-prev {
+  animation: cal-in-prev var(--dur) var(--ease) backwards;
+}
+
+@keyframes cal-in-next {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes cal-in-prev {
+  from { opacity: 0; transform: translateX(-18px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Zeitraster (Tag & Woche) ---------- */
+.v-calendar .cal-grid {
+  --gut: 40px;
+  margin: 0 calc(var(--pad-x) * -1 + 6px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  overflow: hidden;
+}
+
+.v-calendar .cal-grid.is-day {
+  --gut: 48px;
+}
+
+.v-calendar .cal-scroll {
+  position: relative;
+  max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--tabbar-h) - 214px);
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--tabbar-h) - 214px);
+  min-height: 300px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.v-calendar .cal-top {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.v-calendar .cal-head,
+.v-calendar .cal-allday {
+  display: grid;
+  grid-template-columns: var(--gut) repeat(var(--cols), minmax(0, 1fr));
+}
+
+.v-calendar .cal-dh {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 5px 0;
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.v-calendar .cal-dh:active {
+  background: var(--fill);
+}
+
+.v-calendar .cal-dh-wd {
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-calendar .cal-dh-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-calendar .cal-dh.today .cal-dh-wd {
+  color: var(--danger);
+}
+
+.v-calendar .cal-dh.today .cal-dh-n {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.v-calendar .cal-dh.sel .cal-dh-n {
+  background: var(--fill-2);
+}
+
+.v-calendar .is-day .cal-dh {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+.v-calendar .is-day .cal-dh-wd {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* Ganztags-Leiste */
+.v-calendar .cal-allday {
+  border-top: 1px solid var(--border);
+  padding: 4px 0;
+}
+
+.v-calendar .cal-ad-label {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 4px 6px 0 0;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.v-calendar .cal-ad-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 1px;
+}
+
+.v-calendar .cal-ad {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 6px;
+  border-left: 3px solid var(--cat-c, var(--text-3));
+  border-radius: 6px;
+  background: var(--fill-2);
+  background: color-mix(in srgb, var(--cat-c) 26%, var(--card));
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.v-calendar .cal-ad > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-calendar .cal-ad.compact {
+  min-height: 18px;
+  padding: 1px 3px;
+  border-left-width: 2px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+
+.v-calendar .cal-ad.more {
+  justify-content: center;
+  min-height: 18px;
+  border-left: 0;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 10px;
+}
+
+.v-calendar .cal-ad.workout {
+  background: var(--fill);
+  background: color-mix(in srgb, var(--cat-c) 12%, var(--card));
+  color: var(--text-2);
+}
+
+.v-calendar .cal-ad:active,
+.v-calendar .cal-ev:active {
+  transform: scale(0.97);
+}
+
+/* Stundenraster */
+.v-calendar .cal-body {
+  display: grid;
+  grid-template-columns: var(--gut) minmax(0, 1fr);
+  padding: 10px 0 14px;
+}
+
+.v-calendar .cal-hours {
+  position: relative;
+}
+
+.v-calendar .cal-hl {
+  position: absolute;
+  right: 6px;
+  transform: translateY(-50%);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.v-calendar .cal-cols {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--chart-grid) 0,
+    var(--chart-grid) 1px,
+    transparent 1px,
+    transparent var(--hh)
+  );
+  border-bottom: 1px solid var(--chart-grid);
+}
+
+.v-calendar .cal-col {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-calendar .cal-col.today {
+  background: var(--fill);
+  background: color-mix(in srgb, var(--danger) 5%, transparent);
+}
+
+/* Termin-Blöcke */
+.v-calendar .cal-ev {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px 3px 3px 4px;
+  border-left: 3px solid var(--cat-c);
+  border-radius: 6px;
+  background: var(--fill-2);
+  background: color-mix(in srgb, var(--cat-c) 24%, var(--card));
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: left;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--card);
+  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.v-calendar .cal-ev-t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+
+.v-calendar .cal-ev-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.v-calendar .cal-ev-ic {
+  display: inline-block;
+  margin-right: 2px;
+  vertical-align: -1px;
+  color: var(--cat-c);
+}
+
+.v-calendar .cal-ev-rep {
+  color: var(--text-3);
+}
+
+.v-calendar .cal-ev.short {
+  flex-direction: row;
+  align-items: center;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+.v-calendar .cal-ev.short .cal-ev-t {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Woche: nebeneinander geteilte Blöcke sind auf dem iPhone nur ~20px breit → kompakter */
+.v-calendar .is-week .cal-ev.split {
+  padding: 2px 1px 2px 2px;
+  border-left-width: 2px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+
+.v-calendar .is-week .cal-ev.split .cal-ev-time {
+  display: none;
+}
+
+.v-calendar .is-week .cal-ev.split .cal-ev-ic {
+  display: none;
+}
+
+.v-calendar .cal-ev.past {
+  opacity: 0.55;
+}
+
+.v-calendar .cal-ev.workout {
+  border-left-style: solid;
+  background: var(--fill);
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cat-c) 16%, var(--card)) 0,
+    color-mix(in srgb, var(--cat-c) 16%, var(--card)) 5px,
+    color-mix(in srgb, var(--cat-c) 8%, var(--card)) 5px,
+    color-mix(in srgb, var(--cat-c) 8%, var(--card)) 10px
+  );
+  color: var(--text-2);
+}
+
+/* Tagesansicht: mehr Platz, mehr Details */
+.v-calendar .is-day .cal-ev {
+  gap: 2px;
+  padding: 5px 8px 5px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.v-calendar .is-day .cal-ev-t {
+  font-size: 14px;
+  -webkit-line-clamp: 2;
+}
+
+.v-calendar .is-day .cal-ev-time {
+  font-size: 12px;
+}
+
+.v-calendar .is-day .cal-ev.short {
+  gap: 8px;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+.v-calendar .cal-ev-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.v-calendar .cal-ev-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-calendar .cal-ev-meta svg {
+  flex-shrink: 0;
+}
+
+.v-calendar .cal-ev-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* Jetzt-Linie */
+.v-calendar .cal-now {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--danger);
+  pointer-events: none;
+}
+
+.v-calendar .cal-now::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.v-calendar .cal-day-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+  text-align: center;
+}
+
+/* ---------- Wochenübersicht ---------- */
+.v-calendar .cal-sum-line {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.v-calendar .cal-sum-line:last-child {
+  margin-bottom: 0;
+}
+
+.v-calendar .cal-sum-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v-calendar .cal-sum-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.v-calendar .cal-sum-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-calendar .cal-sum-label svg {
+  flex-shrink: 0;
+  color: var(--cat-c);
+}
+
+.v-calendar .cal-sum-bar {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.v-calendar .cal-sum-bar > span {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+  border-radius: 4px;
+  background: var(--cat-c);
+  transition: width var(--dur-slow) var(--ease);
+}
+
+.v-calendar .cal-sum-row.workout .cal-sum-bar > span {
+  opacity: 0.5;
+}
+
+.v-calendar .cal-sum-val {
+  min-width: 52px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: right;
+  color: var(--text);
+}
+
+.v-calendar .cal-sum-foot {
+  margin: 14px 0 0;
+}
+
+.v-calendar .cal-empty .empty {
+  padding: 16px 4px 8px;
+}
+
+.v-calendar .cal-empty-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* ---------- Monatsansicht ---------- */
+.v-calendar .cal-month {
+  padding: 8px 6px 8px;
+}
+
+.v-calendar .cal-mh,
+.v-calendar .cal-mgrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.v-calendar .cal-mh {
+  padding: 2px 0 6px;
+}
+
+.v-calendar .cal-mh > span {
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-3);
+}
+
+.v-calendar .cal-mgrid {
+  gap: 2px;
+}
+
+.v-calendar .cal-md {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  min-height: 52px;
+  padding: 5px 0 4px;
+  border-radius: 10px;
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-calendar .cal-md:active {
+  background: var(--fill);
+}
+
+.v-calendar .cal-mdn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-calendar .cal-md.past:not(.out) .cal-mdn {
+  color: var(--text-2);
+}
+
+.v-calendar .cal-md.out {
+  opacity: 0.35;
+}
+
+.v-calendar .cal-md.sel {
+  background: var(--fill);
+}
+
+.v-calendar .cal-md.sel .cal-mdn {
+  background: var(--fill-3);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.v-calendar .cal-md.today .cal-mdn {
+  background: var(--danger);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.v-calendar .cal-mdots {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  height: 6px;
+  margin-top: 4px;
+}
+
+.v-calendar .cal-mdots > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cat-c);
+}
+
+/* Agenda */
+.v-calendar .cal-ag.past {
+  opacity: 0.6;
+}
+
+.v-calendar .cal-ag .li-end svg {
+  color: var(--text-3);
+}
+
+.v-calendar .cal-ag-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.v-calendar .cal-hint {
+  margin: 10px 0 0;
+  text-align: center;
+}
+
+/* ---------- Termin-Sheet ---------- */
+.v-calendar.cal-sheet .cal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.v-calendar.cal-sheet .cal-form .field + .field {
+  margin-top: 0;
+}
+
+.v-calendar.cal-sheet .cal-cats .chip {
+  min-height: 38px;
+}
+
+.v-calendar.cal-sheet .cal-form .segmented {
+  margin-top: 2px;
+}
+
+.v-calendar.cal-sheet .cal-form-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v-calendar.cal-sheet .cal-form-info svg {
+  flex-shrink: 0;
+}
+
+/* ---------- Breitere Bildschirme ---------- */
+@media (min-width: 600px) {
+  .v-calendar .cal-grid {
+    --gut: 48px;
+    margin: 0;
+  }
+
+  .v-calendar .cal-ev {
+    font-size: 12px;
+  }
+
+  .v-calendar .cal-md {
+    min-height: 60px;
+  }
+}

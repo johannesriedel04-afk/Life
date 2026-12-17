@@ -1,0 +1,645 @@
+/* Home-Dashboard – alle Selektoren unter .v-home */
+
+.v-home .view-body {
+  padding-bottom: 40px;
+}
+
+.v-home .vh-title .hm-name {
+  color: var(--text-2);
+}
+
+.v-home .badge svg {
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+}
+
+.v-home .section-title .hm-count {
+  margin-left: 6px;
+  vertical-align: 3px;
+}
+
+.v-home .hm-foot {
+  margin: 8px 4px 0;
+}
+
+.v-home .hm-subhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 18px 4px 8px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+/* ---------- Laufendes Workout ---------- */
+.v-home .hm-live {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+  margin-bottom: 4px;
+  background: var(--card-2);
+  border-color: var(--border-strong);
+  overflow: hidden;
+}
+
+.v-home .hm-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(120% 140% at 0% 0%, var(--accent-soft), transparent 60%);
+  pointer-events: none;
+}
+
+.v-home .hm-live > * {
+  position: relative;
+  z-index: 1;
+}
+
+.v-home .hm-live-pulse {
+  position: relative;
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.v-home .hm-live-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid var(--success);
+  opacity: 0;
+  animation: hm-pulse 1.8s var(--ease) infinite;
+}
+
+@keyframes hm-pulse {
+  0% { transform: scale(0.5); opacity: 0.8; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v-home .hm-live-pulse::after { animation: none; }
+}
+
+.v-home .hm-live-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-home .hm-live-kicker {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--success);
+}
+
+.v-home .hm-live-title {
+  margin-top: 2px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.v-home .hm-live-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.v-home .hm-live-btn {
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+/* ---------- Onboarding ---------- */
+.v-home .hm-onboard {
+  margin-top: 8px;
+  padding: 20px;
+  background: var(--card-2);
+}
+
+.v-home .hm-onboard-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.v-home .hm-onboard-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.v-home .hm-onboard-text {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.v-home .hm-onboard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.v-home .hm-onboard-actions .btn {
+  flex: 1 1 140px;
+}
+
+/* ---------- Schnellaktionen ---------- */
+.v-home .hm-quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.v-home .hm-qa {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 0;
+  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-home .hm-qa-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.v-home .hm-qa:active .hm-qa-icon {
+  transform: scale(0.92);
+  background: var(--fill-2);
+}
+
+.v-home .hm-qa-plus {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border: 2px solid var(--bg);
+}
+
+.v-home .hm-qa-plus svg {
+  stroke-width: 2.6;
+}
+
+.v-home .hm-qa-label {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* ---------- Ernährung ---------- */
+.v-home .hm-nutri {
+  padding: 18px;
+}
+
+.v-home .hm-nutri-top {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.v-home .hm-ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.v-home .hm-ring-note {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.v-home .hm-protein {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-home .hm-protein-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--c-protein);
+}
+
+.v-home .hm-protein-value {
+  margin-top: 4px;
+  font-family: var(--font-display);
+  font-size: var(--fs-num);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.v-home .hm-protein-goal {
+  margin-left: 2px;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+
+.v-home .hm-protein-bar {
+  margin-top: 12px;
+}
+
+.v-home .hm-protein-note {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.v-home .hm-macros {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.v-home .hm-macro-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.v-home .hm-macro-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-home .hm-macro-val {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.v-home .hm-macro-val .dim {
+  font-weight: 500;
+}
+
+@media (max-width: 359px) {
+  .v-home .hm-nutri-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .v-home .hm-macros {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Training ---------- */
+.v-home .hm-train-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.v-home .hm-train-head .badge {
+  margin-top: 6px;
+  height: 24px;
+  padding: 0 10px;
+}
+
+.v-home .hm-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 18px;
+}
+
+.v-home .hm-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.v-home .hm-day-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--accent-contrast);
+  transition: background-color var(--dur) var(--ease);
+}
+
+.v-home .hm-day-dot svg {
+  stroke-width: 2.6;
+}
+
+.v-home .hm-day.done .hm-day-dot {
+  background: var(--accent);
+}
+
+.v-home .hm-day.today .hm-day-dot {
+  box-shadow: inset 0 0 0 2px var(--text-2);
+}
+
+.v-home .hm-day.today.done .hm-day-dot {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.v-home .hm-day.future .hm-day-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.v-home .hm-day-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.v-home .hm-day.today .hm-day-label {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.v-home .hm-last {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin: -4px -6px 0;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.v-home a.hm-last:active {
+  background: var(--fill);
+}
+
+.v-home .hm-last .li-sub:first-child {
+  margin-top: 0;
+  margin-bottom: 1px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.v-home .hm-last-empty .li-sub {
+  white-space: normal;
+}
+
+.v-home .hm-train-btn {
+  margin-top: 14px;
+}
+
+/* ---------- Kalender ---------- */
+.v-home .hm-ev {
+  gap: 12px;
+  min-height: 56px;
+}
+
+.v-home .list-item.hm-ev + .list-item.hm-ev::before {
+  left: 84px;
+}
+
+.v-home .hm-ev-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  width: 58px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.v-home .hm-ev-time .hm-ev-start:only-child {
+  font-size: 13px;
+}
+
+.v-home .hm-ev-time .hm-ev-start:not(.num) {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-home .hm-ev-end {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.v-home .hm-ev-bar {
+  align-self: stretch;
+  flex-shrink: 0;
+  width: 3px;
+  margin: 2px 0;
+  border-radius: 2px;
+  background: var(--cat-c);
+}
+
+.v-home .hm-ev .li-sub {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.v-home .hm-ev .li-sub svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.v-home .hm-ev.now {
+  background: color-mix(in srgb, var(--cat-c) 10%, transparent);
+}
+
+.v-home .hm-ev.past {
+  opacity: 0.45;
+}
+
+.v-home .hm-ev.compact {
+  min-height: 48px;
+}
+
+.v-home .hm-now {
+  height: 22px;
+  padding: 0 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+}
+
+.v-home .hm-tomorrow .hm-ev-time {
+  color: var(--text-2);
+}
+
+/* Leere / Hinweis-Karten (Kalender, To-dos) */
+.v-home .hm-cal-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 16px;
+}
+
+.v-home .hm-cal-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text-2);
+}
+
+.v-home .hm-cal-empty .li-sub {
+  white-space: normal;
+}
+
+/* ---------- To-dos & Einkauf ---------- */
+.v-home .hm-todo {
+  gap: 14px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.v-home .hm-todo .li-main {
+  align-self: stretch;
+  min-height: 40px;
+  color: var(--text);
+}
+
+.v-home .hm-todo .check.on + .li-main .li-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--text-3);
+  transition: color var(--dur) var(--ease);
+}
+
+.v-home .hm-pin svg {
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+}
+
+.v-home .hm-more .li-title {
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.v-home .hm-shop {
+  display: block;
+  margin-top: 12px;
+}
+
+.v-home .hm-shop:active .list-item {
+  background: var(--fill);
+}
+
+/* ---------- Wochenrückblick ---------- */
+.v-home .hm-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 112px;
+}
+
+.v-home .hm-tile-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.v-home .hm-tile-label svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.v-home .hm-tile .stat {
+  margin-top: auto;
+}
+
+.v-home .hm-tile-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 16px;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+.v-home .hm-tile-sub svg {
+  flex-shrink: 0;
+  color: var(--text-2);
+}
+
+.v-home .hm-review-note {
+  margin: 10px 4px 0;
+}

@@ -1,0 +1,423 @@
+/* ==========================================================================
+   Einstellungen (.v-settings)
+   ========================================================================== */
+
+.v-settings .st-label {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+/* ---------- Theme-Kacheln ---------- */
+.v-settings .st-themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.v-settings .st-theme {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  text-align: center;
+}
+
+.v-settings .st-theme-preview {
+  --p-bg: #000000;
+  --p-card: #161618;
+  --p-line: rgba(255, 255, 255, 0.22);
+  --p-line-2: rgba(255, 255, 255, 0.12);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  padding: 12px 10px 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--p-bg);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.v-settings .st-theme-preview[data-preview="graphite"] {
+  --p-bg: #121214;
+  --p-card: #232327;
+  --p-line: rgba(255, 255, 255, 0.24);
+  --p-line-2: rgba(255, 255, 255, 0.13);
+}
+
+.v-settings .st-theme-preview[data-preview="light"] {
+  --p-bg: #f2f2f7;
+  --p-card: #ffffff;
+  --p-line: rgba(0, 0, 0, 0.22);
+  --p-line-2: rgba(0, 0, 0, 0.1);
+}
+
+.v-settings .stp-head {
+  width: 55%;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--p-line);
+}
+
+.v-settings .stp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--p-card);
+}
+
+.v-settings .stp-card.small {
+  flex-direction: row;
+  align-items: center;
+}
+
+.v-settings .stp-line {
+  display: block;
+  height: 5px;
+  width: 100%;
+  border-radius: 3px;
+  background: var(--p-line);
+}
+
+.v-settings .stp-line.short {
+  width: 60%;
+  background: var(--p-line-2);
+}
+
+.v-settings .stp-dot {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--p-accent, var(--accent));
+}
+
+.v-settings .stp-tabbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  height: 18px;
+  background: var(--p-card);
+}
+
+.v-settings .stp-tabbar i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--p-line-2);
+}
+
+.v-settings .stp-tabbar i:first-child {
+  background: var(--p-accent, var(--accent));
+}
+
+/* Mono-Akzent: in der Vorschau passend zum jeweiligen Theme (weiß auf dunkel, schwarz auf hell),
+   sonst wäre der Punkt in der hellen Vorschau weiß auf weiß bzw. in der dunklen schwarz auf schwarz. */
+html[data-accent="mono"] .v-settings .st-theme-preview {
+  --p-accent: #ffffff;
+}
+
+html[data-accent="mono"] .v-settings .st-theme-preview[data-preview="light"] {
+  --p-accent: #111113;
+}
+
+.v-settings .st-theme-label {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.v-settings .st-theme.active .st-theme-preview {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+
+.v-settings .st-theme.active .st-theme-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.v-settings .st-theme:active .st-theme-preview {
+  transform: scale(0.97);
+}
+
+/* ---------- Akzentfarben ---------- */
+.v-settings .st-accents {
+  display: grid;
+  grid-template-columns: repeat(7, 44px);
+  justify-content: space-between;
+  gap: 8px 0;
+}
+@media (max-width: 380px) {
+  .v-settings .st-accents { grid-template-columns: repeat(7, 38px); }
+  .v-settings .st-accent { width: 38px; height: 38px; }
+}
+
+.v-settings .st-accent {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.v-settings .st-swatch {
+  --swatch: var(--text);
+  --swatch-contrast: var(--bg);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--swatch);
+  color: var(--swatch-contrast);
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.25);
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.v-settings .st-swatch svg {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.v-settings .st-accent[data-accent-opt="blue"] .st-swatch { --swatch: #0a84ff; --swatch-contrast: #ffffff; }
+.v-settings .st-accent[data-accent-opt="green"] .st-swatch { --swatch: #30d158; --swatch-contrast: #00140a; }
+.v-settings .st-accent[data-accent-opt="orange"] .st-swatch { --swatch: #ff9f0a; --swatch-contrast: #1a0e00; }
+.v-settings .st-accent[data-accent-opt="red"] .st-swatch { --swatch: #ff453a; --swatch-contrast: #ffffff; }
+.v-settings .st-accent[data-accent-opt="violet"] .st-swatch { --swatch: #9f87ff; --swatch-contrast: #0e0726; }
+.v-settings .st-accent[data-accent-opt="pink"] .st-swatch { --swatch: #ff5fa2; --swatch-contrast: #24000f; }
+
+/* Helles Theme: Vorschau zeigt die tatsächlich genutzten, dunkleren Akzentwerte (tokens.css) */
+html[data-theme="light"] .v-settings .st-accent[data-accent-opt="blue"] .st-swatch { --swatch: #0a6cff; --swatch-contrast: #ffffff; }
+html[data-theme="light"] .v-settings .st-accent[data-accent-opt="green"] .st-swatch { --swatch: #1b9447; --swatch-contrast: #ffffff; }
+html[data-theme="light"] .v-settings .st-accent[data-accent-opt="orange"] .st-swatch { --swatch: #e06c00; --swatch-contrast: #ffffff; }
+html[data-theme="light"] .v-settings .st-accent[data-accent-opt="red"] .st-swatch { --swatch: #df2f26; --swatch-contrast: #ffffff; }
+html[data-theme="light"] .v-settings .st-accent[data-accent-opt="violet"] .st-swatch { --swatch: #6b45e0; --swatch-contrast: #ffffff; }
+html[data-theme="light"] .v-settings .st-accent[data-accent-opt="pink"] .st-swatch { --swatch: #d6307a; --swatch-contrast: #ffffff; }
+
+.v-settings .st-accent.active .st-swatch {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--swatch);
+}
+
+.v-settings .st-accent.active .st-swatch svg {
+  opacity: 1;
+}
+
+.v-settings .st-accent:active .st-swatch {
+  transform: scale(0.9);
+}
+
+/* ---------- Eingabezeilen in Listen ---------- */
+.v-settings .st-field {
+  cursor: text;
+}
+
+.v-settings .st-input-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.v-settings .st-input {
+  width: 72px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+  text-align: right;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.v-settings .st-input-text {
+  width: 160px;
+  max-width: 45vw;
+}
+
+.v-settings .st-input:focus {
+  color: var(--accent);
+}
+
+html[data-accent="mono"] .v-settings .st-input:focus {
+  color: var(--text);
+}
+
+.v-settings .st-unit {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+
+.v-settings .st-bw-hint {
+  padding: 0 4px;
+}
+
+/* ---------- Tagesziele ---------- */
+.v-settings .st-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: text;
+}
+
+.v-settings .st-goal-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v-settings .st-goal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--goal-color, var(--accent));
+}
+
+.v-settings .st-goal-input {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.v-settings .st-goal .st-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-align: left;
+}
+
+.v-settings .st-calc-stat {
+  text-align: center;
+  box-shadow: inset 0 3px 0 var(--goal-color, var(--accent));
+}
+
+.v-settings .st-warn {
+  color: var(--warning);
+}
+
+/* ---------- Training ---------- */
+.v-settings .st-rest-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text-2);
+}
+
+.v-settings .st-rest-stepper input {
+  width: 56px;
+}
+
+.v-settings [data-ref="restChips"] {
+  flex-wrap: wrap;
+}
+
+/* ---------- Daten ---------- */
+.v-settings .st-danger,
+.v-settings .st-danger .li-title,
+.v-settings .st-danger .li-icon {
+  color: var(--danger);
+}
+
+/* Sheets liegen außerhalb der View → eigene Klasse am Sheet */
+.v-settings-sheet .st-backup-text {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+/* ---------- Info / Installation ---------- */
+.v-settings .st-install-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.v-settings .st-install-icon.ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.v-settings .st-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.v-settings .st-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.v-settings .st-steps b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.v-settings .st-step-num {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--fill-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.v-settings .st-inline-icon {
+  display: inline-flex;
+  vertical-align: -3px;
+  color: var(--accent);
+}
+
+html[data-accent="mono"] .v-settings .st-inline-icon {
+  color: var(--text);
+}
+
+@media (max-width: 360px) {
+  .v-settings .st-accent {
+    width: 40px;
+    height: 40px;
+  }
+
+  .v-settings .st-swatch {
+    width: 30px;
+    height: 30px;
+  }
+}

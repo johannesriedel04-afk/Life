@@ -1,0 +1,1053 @@
+/* Training – Übersicht, aktives Workout, Detail, Übungen, Körpergewicht.
+   Alle Selektoren beginnen mit .v-training. Sheets dieser Ansicht tragen ebenfalls
+   die Klasse .v-training (openSheet({ className: 'v-training tr-sheet' })). */
+
+/* ---------- Allgemein ---------- */
+.v-training .tr-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.v-training .tr-hint.center {
+  text-align: center;
+  padding: 8px 4px;
+}
+
+.v-training .tr-chart {
+  margin-top: 12px;
+}
+
+.v-training .tr-range {
+  margin-top: 14px;
+}
+
+.v-training .tr-group-title,
+.v-training .tr-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 22px 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.v-training .tr-group-title:first-child,
+.v-training .tr-sheet-head:first-child {
+  margin-top: 8px;
+}
+
+.v-training .tr-sheet-head svg {
+  width: 16px;
+  height: 16px;
+}
+
+.v-training .tr-vol {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.v-training .li-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+}
+
+/* ---------- Übersicht: laufendes Workout ---------- */
+.v-training .tr-live {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-color: color-mix(in srgb, var(--success) 40%, var(--border));
+  background: color-mix(in srgb, var(--success) 8%, var(--card));
+}
+
+.v-training .tr-live-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 60%, transparent);
+  animation: tr-pulse 1.8s var(--ease) infinite;
+}
+
+@keyframes tr-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent); }
+  70% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--success) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 0%, transparent); }
+}
+
+.v-training .tr-live-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v-training .tr-live-title {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-training .tr-live-sub {
+  font-size: 13px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Übersicht: Wochenstreifen ---------- */
+.v-training .tr-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.v-training .tr-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.v-training .tr-day-l {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.v-training .tr-day-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-training .tr-day.future .tr-day-n {
+  background: transparent;
+  color: var(--text-3);
+}
+
+.v-training .tr-day.today .tr-day-l {
+  color: var(--text);
+}
+
+.v-training .tr-day.today .tr-day-n {
+  box-shadow: inset 0 0 0 1.5px var(--text);
+  color: var(--text);
+}
+
+.v-training .tr-day.on .tr-day-n {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: none;
+}
+
+.v-training .tr-day-n svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.4;
+}
+
+.v-training .tr-week-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+
+.v-training .tr-week-foot b {
+  font-size: var(--fs-md);
+}
+
+/* ---------- Übersicht: Teaser-Karten, Tipps ---------- */
+.v-training .tr-tips-teaser {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.v-training .tr-tips-teaser > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-training .tr-tips-teaser > svg:first-child {
+  flex-shrink: 0;
+  color: var(--text);
+}
+
+.v-training .tr-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 12px 16px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-training .tr-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.v-training .tr-details > summary > span:not(.tr-tip-no) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-training .tr-details > summary:active {
+  background: var(--fill);
+}
+
+.v-training .tr-details-chev {
+  flex-shrink: 0;
+  color: var(--text-3);
+  transition: transform var(--dur) var(--ease);
+}
+
+.v-training .tr-details[open] .tr-details-chev {
+  transform: rotate(180deg);
+}
+
+.v-training .tr-details-body {
+  padding: 0 16px 16px;
+}
+
+.v-training .tr-details-body > p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.v-training .tr-tip-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--fill-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ---------- Körpergewicht ---------- */
+.v-training .tr-bw-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.v-training .tr-bw-trend {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.v-training .tr-bw-top .tr-bw-trend {
+  margin-top: 0;
+  padding-bottom: 4px;
+}
+
+.v-training .tr-diff {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-training .tr-diff.up,
+.v-training .tr-diff.down {
+  color: var(--text);
+}
+
+/* ---------- Header aktives Workout ---------- */
+.v-training .tr-title-btn {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.v-training .tr-title-btn:active {
+  opacity: 0.6;
+}
+
+.v-training .tr-head-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-training .tr-head-sub .tr-live-dot {
+  width: 7px;
+  height: 7px;
+}
+
+.v-training .tr-wnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.v-training .tr-wnote > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* ---------- Übungskarten (Editor) ---------- */
+.v-training .tr-exlist {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.v-training .tr-ex {
+  padding: 12px 10px 8px;
+  scroll-margin-top: calc(var(--header-h) + var(--safe-top) + 12px);
+}
+
+.v-training .tr-ex-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0 0 0 6px;
+}
+
+.v-training .tr-ex-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.v-training button.tr-ex-title:active {
+  opacity: 0.6;
+}
+
+.v-training .tr-ex-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.v-training .tr-ex-meta {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.v-training .tr-ex-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: 100%;
+  margin: 6px 0 0;
+  padding: 0 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+  text-align: left;
+  background: none;
+  border: 0;
+}
+
+.v-training .tr-ex-line > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  width: 15px;
+  height: 15px;
+}
+
+.v-training .tr-ex-sugg {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.v-training .tr-ex-sugg > svg {
+  color: var(--text);
+}
+
+.v-training .tr-ex-sugg[data-action="increase"] > svg {
+  color: var(--success);
+}
+
+.v-training .tr-ex-sugg[data-action="decrease"] > svg {
+  color: var(--warning);
+}
+
+.v-training .tr-ex-note {
+  cursor: pointer;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.v-training .tr-ex-note:active {
+  opacity: 0.6;
+}
+
+.v-training .tr-next {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  font-size: var(--fs-sm);
+}
+
+/* Satz-Tabelle */
+.v-training .tr-sets {
+  margin-top: 10px;
+}
+
+.v-training .tr-set {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 72px 62px 44px;
+  align-items: center;
+  gap: 6px;
+  min-height: 50px;
+  padding: 3px 4px;
+  border-radius: 12px;
+  transition: background-color var(--dur) var(--ease);
+}
+
+.v-training .tr-ex.no-weight .tr-set {
+  grid-template-columns: 30px minmax(0, 1fr) 84px 44px;
+}
+
+.v-training .tr-ex.no-check .tr-set {
+  grid-template-columns: 30px minmax(0, 1fr) 78px 68px;
+}
+
+.v-training .tr-ex.no-weight.no-check .tr-set {
+  grid-template-columns: 30px minmax(0, 1fr) 96px;
+}
+
+.v-training .tr-set-head {
+  min-height: 26px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.v-training .tr-set-head > span {
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-training .tr-set-head > span:nth-child(2) {
+  text-align: left;
+  padding-left: 4px;
+}
+
+.v-training .tr-set-head svg {
+  width: 15px;
+  height: 15px;
+  vertical-align: middle;
+}
+
+.v-training .tr-set-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-training button.tr-set-no {
+  position: relative;
+  cursor: pointer;
+}
+
+.v-training button.tr-set-no::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+.v-training button.tr-set-no:active {
+  background: var(--fill-3);
+}
+
+.v-training .tr-prev {
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: none;
+  border: 0;
+}
+
+.v-training .tr-prev:not(:disabled) {
+  cursor: pointer;
+}
+
+.v-training .tr-prev:not(:disabled):active {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.v-training .tr-in {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.v-training .tr-in::placeholder {
+  color: var(--text-3);
+  font-weight: 500;
+  opacity: 1;
+}
+
+.v-training .tr-in:focus {
+  outline: none;
+  border-color: var(--border-strong);
+  background: var(--fill-2);
+}
+
+.v-training .tr-in.invalid {
+  border-color: var(--danger);
+}
+
+.v-training .tr-set .check {
+  justify-self: center;
+}
+
+.v-training .tr-set.done {
+  background: var(--success-soft);
+}
+
+.v-training .tr-set.done .tr-in {
+  background: transparent;
+}
+
+.v-training .tr-set.done .tr-in:focus {
+  background: var(--fill);
+}
+
+.v-training .tr-set.done .tr-set-no {
+  background: color-mix(in srgb, var(--success) 30%, transparent);
+  color: var(--text);
+}
+
+.v-training .tr-set.done .check.on {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+
+.v-training .tr-add-set {
+  margin-top: 6px;
+  color: var(--text-2);
+}
+
+.v-training .tr-add-ex {
+  margin-top: 14px;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+}
+
+.v-training .tr-finish-area {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 28px;
+}
+
+.v-training .tr-ex-empty {
+  padding: 32px 16px 8px;
+}
+
+/* ---------- Pausen-Timer (schwebt über der Tabbar) ---------- */
+.v-training .tr-rest {
+  position: fixed;
+  z-index: calc(var(--z-fab) + 1);
+  left: 50%;
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 10px);
+  display: none;
+  width: min(calc(100% - 24px - var(--safe-left) - var(--safe-right)), calc(var(--content-max) - 24px));
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--sheet-bg);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(-50%);
+}
+
+.v-training .tr-rest.show {
+  display: block;
+  animation: tr-rest-in var(--dur-slow) var(--spring) both;
+}
+
+@keyframes tr-rest-in {
+  from { opacity: 0; transform: translate(-50%, 16px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.v-training .tr-rest-track {
+  height: 3px;
+  background: var(--track);
+}
+
+.v-training .tr-rest-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transition: width 0.5s linear;
+}
+
+.v-training .tr-rest-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.v-training .tr-rest-btn {
+  flex-shrink: 0;
+  min-width: 52px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--fill-2);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-training .tr-rest-btn:active {
+  background: var(--fill-3);
+}
+
+.v-training .tr-rest-mid {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+}
+
+.v-training .tr-rest-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.v-training .tr-rest-label svg {
+  width: 13px;
+  height: 13px;
+}
+
+.v-training .tr-rest-time {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.v-training .tr-rest-skip {
+  flex-shrink: 0;
+}
+
+.v-training.tr-resting .view-body {
+  padding-bottom: 110px;
+}
+
+/* ---------- Workout-Detail (Lesemodus) ---------- */
+.v-training .tr-stats {
+  align-items: start;
+}
+
+.v-training .tr-rex {
+  padding: 4px 0 10px;
+}
+
+.v-training .tr-rex-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 6px;
+  color: var(--text);
+}
+
+.v-training .tr-rex-head > svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.v-training .tr-rex-head:active {
+  opacity: 0.6;
+}
+
+.v-training .tr-rex .tr-ex-line {
+  padding: 0 14px;
+}
+
+.v-training .tr-rex .tr-hint {
+  padding: 0 14px;
+}
+
+.v-training .tr-rsets {
+  padding: 2px 14px 0;
+}
+
+.v-training .tr-rset {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+}
+
+.v-training .tr-rset .tr-set-no {
+  width: 26px;
+  height: 26px;
+  font-size: 13px;
+}
+
+.v-training .tr-rset-val {
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+
+.v-training .tr-rset-extra {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.v-training .tr-pr-badge {
+  gap: 3px;
+}
+
+.v-training .tr-pr-badge svg {
+  width: 12px;
+  height: 12px;
+}
+
+.v-training .tr-pr-icon {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.v-training .tr-pr-value {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ---------- Bibliothek ---------- */
+.v-training .tr-lib-chips {
+  margin-top: 12px;
+}
+
+/* ---------- Sheets: Pläne & Vorlagen ---------- */
+.v-training .tr-plan {
+  margin-top: 14px;
+}
+
+.v-training .tr-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v-training .tr-plan-name {
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+
+.v-training .tr-plan-desc {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.v-training .tr-tpl-row {
+  padding-right: 8px;
+}
+
+.v-training .tr-tpl-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.v-training .tr-tpl-main:active {
+  opacity: 0.6;
+}
+
+/* ---------- Sheet: Übungsauswahl ---------- */
+.v-training .tr-picker-top {
+  position: sticky;
+  top: -6px;
+  z-index: 2;
+  margin: -6px -20px 0;
+  padding: 6px 20px 10px;
+  background: var(--sheet-bg);
+}
+
+.v-training .tr-picker-chips {
+  margin-top: 10px;
+}
+
+.v-training .tr-picked {
+  background: var(--accent-soft);
+}
+
+.v-training .tr-pick-mark {
+  color: var(--text-3);
+}
+
+.v-training .tr-picked .tr-pick-mark {
+  color: var(--text);
+}
+
+.v-training .tr-picker-new {
+  margin-top: 16px;
+}
+
+/* ---------- Sheet: Übungsinfo ---------- */
+.v-training .tr-info-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.v-training .tr-info-last {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+}
+
+.v-training .tr-info-last-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-training .tr-info-last-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-training .tr-info-block {
+  margin-top: 16px;
+}
+
+.v-training .tr-info-start {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+
+.v-training .tr-info-start p {
+  margin: 0;
+}
+
+.v-training .tr-info-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.v-training .tr-info-h svg {
+  width: 16px;
+  height: 16px;
+}
+
+.v-training .tr-info-bad svg {
+  color: var(--warning);
+}
+
+.v-training .tr-info-block p,
+.v-training .tr-info-list {
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.v-training .tr-info-list {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.v-training .tr-info-list li + li {
+  margin-top: 6px;
+}
+
+.v-training .tr-info > .tr-hint {
+  margin-top: 16px;
+}
+
+/* ---------- Sheet: Zusammenfassung ---------- */
+.v-training .tr-sum-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 0 18px;
+  text-align: center;
+}
+
+.v-training .tr-sum-icon {
+  margin-bottom: 12px;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.v-training .tr-sum-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.v-training .tr-sum-sub {
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.v-training .tr-sum .tr-hint.center {
+  margin-top: 16px;
+}
+
+/* ---------- Kleine Displays ---------- */
+@media (max-width: 360px) {
+  .v-training .tr-set {
+    grid-template-columns: 26px minmax(0, 1fr) 64px 54px 40px;
+    gap: 4px;
+  }
+
+  .v-training .tr-ex.no-weight .tr-set {
+    grid-template-columns: 26px minmax(0, 1fr) 76px 40px;
+  }
+
+  .v-training .tr-set-no {
+    width: 26px;
+    height: 26px;
+  }
+
+  .v-training .tr-rest-skip {
+    padding: 0 10px;
+  }
+}

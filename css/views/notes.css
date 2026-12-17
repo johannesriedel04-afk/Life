@@ -1,0 +1,630 @@
+/* Notizen – alle Selektoren unter .v-notes (auch Sheets mit className 'v-notes nt-sheet') */
+
+/* ---------- Allgemein ---------- */
+.v-notes mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: var(--warning-soft);
+  color: var(--text);
+}
+
+.v-notes .nt-empty {
+  margin-top: 24px;
+}
+
+.v-notes .nt-pin {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+}
+
+.v-notes .nt-pin svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- Übersicht ---------- */
+.v-notes .nt-searchform {
+  margin-bottom: 16px;
+}
+
+.v-notes .nt-lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.v-notes .nt-lcard {
+  overflow: hidden;
+}
+
+.v-notes .nt-lcard-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  padding: 14px 56px 14px 14px;
+  text-align: left;
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.v-notes .nt-lcard-main:active {
+  background: var(--fill);
+}
+
+.v-notes .nt-lcard-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.v-notes .nt-licon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.v-notes .nt-licon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.v-notes .nt-lcard-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.v-notes .nt-lcard-name {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-notes .nt-lcard-meta {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.v-notes .nt-lcard-more {
+  position: absolute;
+  top: 12px;
+  right: 10px;
+  color: var(--text-2);
+}
+
+.v-notes .nt-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-left: 48px;
+  min-width: 0;
+}
+
+.v-notes .nt-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.v-notes .nt-preview-row svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+
+.v-notes .nt-preview-row .ellipsis {
+  min-width: 0;
+}
+
+.v-notes .nt-bullet {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--text-3);
+  border-radius: 50%;
+}
+
+.v-notes .nt-preview-more {
+  font-size: 13px;
+  color: var(--text-3);
+  padding-left: 19px;
+}
+
+.v-notes .nt-newlist {
+  margin-top: 16px;
+}
+
+/* Suche */
+.v-notes .nt-hitcount {
+  margin: 0 2px 4px;
+}
+
+.v-notes .nt-sg-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.v-notes .nt-sg-title svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.v-notes .nt-noterow-date {
+  font-size: 13px;
+  color: var(--text-3);
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.v-notes .nt-clamp2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* ---------- Checkliste: Kopf mit Eingabefeld ---------- */
+.v-notes .view-header > .nt-addbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.v-notes .nt-addfield {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-notes .nt-addfield > svg {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.v-notes .nt-addinput {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px 10px 40px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.v-notes .nt-addinput::placeholder {
+  color: var(--text-3);
+}
+
+.v-notes .nt-addinput:focus {
+  border-color: var(--border-strong);
+  background: var(--fill-2);
+}
+
+.v-notes .nt-addbtn svg {
+  stroke-width: 2.2;
+}
+
+/* Schnell-Chips (Einkaufen) */
+.v-notes .nt-suggest {
+  margin-bottom: 16px;
+}
+
+.v-notes .nt-suggest-label {
+  margin: 0 2px 8px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.v-notes .nt-chip {
+  color: var(--text);
+}
+
+.v-notes .nt-chip svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+
+/* ---------- Checklisten-Einträge (mit Swipe) ---------- */
+.v-notes .nt-item {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  scroll-margin-top: calc(var(--safe-top) + 200px);
+  scroll-margin-bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 16px);
+}
+
+.v-notes .nt-item + .nt-item::before {
+  left: 60px;
+  z-index: 2;
+}
+
+.v-notes .nt-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 8px 4px 16px;
+  background: var(--card);
+  transition: transform 0.26s var(--ease);
+  touch-action: pan-y;
+}
+
+.v-notes .nt-main {
+  align-self: stretch;
+  min-height: 44px;
+  padding: 8px 0;
+  text-align: left;
+  color: var(--text);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.v-notes .nt-item .li-title {
+  transition: color var(--dur) var(--ease);
+}
+
+.v-notes .nt-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+.v-notes .nt-item .li-end {
+  gap: 2px;
+}
+
+.v-notes .nt-link {
+  color: var(--accent);
+}
+
+.v-notes .nt-link svg {
+  width: 17px;
+  height: 17px;
+}
+
+.v-notes .nt-del-fallback {
+  display: none;
+  color: var(--text-3);
+}
+
+/* Geräte mit Maus: Löschen-Button direkt sichtbar (kein Swipe möglich) */
+@media (hover: hover) and (pointer: fine) {
+  .v-notes .nt-del-fallback {
+    display: inline-flex;
+  }
+
+  .v-notes .nt-del-fallback:hover {
+    color: var(--danger);
+  }
+}
+
+/* Löschfläche hinter der Zeile */
+.v-notes .nt-del {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-right: 18px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  visibility: hidden;
+}
+
+.v-notes .nt-del svg {
+  width: 20px;
+  height: 20px;
+  transition: transform var(--dur) var(--spring);
+}
+
+.v-notes .nt-item.nt-swiped .nt-del {
+  visibility: visible;
+}
+
+.v-notes .nt-item.nt-armed .nt-del svg {
+  transform: scale(1.18);
+}
+
+.v-notes .nt-item.nt-removing {
+  pointer-events: none;
+}
+
+/* Abhak-Animation */
+.v-notes .nt-item.nt-checking .li-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--text-3);
+}
+
+.v-notes .nt-item.nt-checking .nt-row {
+  animation: nt-fade-out 0.38s var(--ease) both;
+}
+
+.v-notes .nt-item.nt-unchecking .li-title {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.v-notes .nt-item.nt-unchecking .nt-row {
+  animation: nt-fade-out 0.38s var(--ease) both;
+}
+
+.v-notes .nt-item.nt-arrive .nt-row {
+  animation: nt-arrive 0.34s var(--spring) both;
+}
+
+.v-notes .nt-item.nt-flash .nt-row {
+  animation: nt-flash 1s var(--ease);
+}
+
+@keyframes nt-fade-out {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes nt-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nt-flash {
+  0%,
+  40% {
+    background: var(--accent-soft);
+  }
+  100% {
+    background: var(--card);
+  }
+}
+
+.v-notes .nt-alldone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 22px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.v-notes .nt-alldone svg {
+  width: 20px;
+  height: 20px;
+  color: var(--success);
+}
+
+/* Erledigt-Bereich */
+.v-notes .nt-done .section-head {
+  align-items: center;
+}
+
+.v-notes .section-head > .nt-done-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-left: -4px;
+  padding-right: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-notes .section-head > .nt-done-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.v-notes .section-head > .nt-clear-done {
+  min-height: 44px;
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+
+/* ---------- Notizen-Liste (Karten) ---------- */
+.v-notes .nt-notes-body {
+  padding-bottom: 16px; /* FAB-Abstand kommt aus base.css (.view:has(.fab)) */
+}
+
+.v-notes .nt-ngrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 340px) {
+  .v-notes .nt-ngrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.v-notes .nt-ncard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 128px;
+  padding: 14px;
+  text-align: left;
+}
+
+.v-notes .nt-ncard-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.v-notes .nt-ncard-title .nt-pin {
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.v-notes .nt-ncard-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.v-notes .nt-ncard-date {
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+/* ---------- Sheets (Liste anlegen, Editor) ---------- */
+.v-notes.nt-sheet .nt-iconpick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  gap: 8px;
+}
+
+.v-notes.nt-sheet .nt-iconopt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.v-notes.nt-sheet .nt-iconopt:active {
+  transform: scale(0.94);
+}
+
+.v-notes.nt-sheet .nt-iconopt.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.v-notes.nt-sheet .nt-kind-hint {
+  margin-top: 2px;
+}
+
+.v-notes.nt-editor-sheet .sheet-body {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0;
+}
+
+.v-notes.nt-editor-sheet .nt-ed-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 10px;
+  background: var(--sheet-bg);
+}
+
+.v-notes.nt-editor-sheet .nt-ed-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-notes.nt-editor-sheet .nt-editor {
+  flex: 1 0 auto;
+  width: 100%;
+  min-height: 50vh;
+  padding: 4px 0 40px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  resize: none;
+  overflow: hidden;
+}
+
+.v-notes.nt-editor-sheet .nt-editor:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
