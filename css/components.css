@@ -10,6 +10,8 @@
 [data-cat="sport"] { --cat-c: var(--cat-sport); }
 [data-cat="appt"] { --cat-c: var(--cat-appt); }
 [data-cat="other"] { --cat-c: var(--cat-other); }
+[data-cat="birthday"] { --cat-c: var(--cat-birthday); }
+[data-cat="exam"] { --cat-c: var(--cat-exam); }
 
 /* ---------- Gemeinsames Druck-Feedback ---------- */
 .tappable {
@@ -1842,6 +1844,17 @@ dialog.dialog::backdrop {
   gap: 3px;
 }
 
+/* sehr viele Säulen (3 Monate = 91, 1 Jahr = 52): 1px-Lücken, sonst bleiben auf 375px keine Balken übrig */
+.chart-bars.xdense .cb-plot,
+.chart-bars.xdense .cb-labels {
+  gap: 1px;
+}
+
+.chart-bars.xdense .cb-bar {
+  border-radius: 1.5px;
+  min-height: 2px;
+}
+
 .cb-label {
   flex: 1 1 0;
   min-width: 0;
@@ -1967,4 +1980,225 @@ dialog.dialog::backdrop {
   justify-content: center;
   font-size: var(--fs-sm);
   color: var(--text-3);
+}
+
+/* ==========================================================================
+   V2: Schalter (.switch)
+   <button type="button" class="switch" role="switch" aria-checked="true|false"></button>
+   Zustand über aria-checked="true" oder Klasse .on
+   ========================================================================== */
+.switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 51px;
+  height: 31px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  background: var(--fill-3);
+  transition: background-color var(--dur) var(--ease);
+  cursor: pointer;
+}
+
+/* größere Touch-Fläche ohne die Optik zu ändern */
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: -7px -4px;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  transition: transform var(--dur) var(--spring);
+}
+
+.switch[aria-checked="true"],
+.switch.on {
+  background: var(--success);
+}
+
+html:not([data-accent="mono"]) .switch[aria-checked="true"],
+html:not([data-accent="mono"]) .switch.on {
+  background: var(--accent);
+}
+
+.switch[aria-checked="true"]::after,
+.switch.on::after {
+  transform: translateX(20px);
+}
+
+.switch:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ==========================================================================
+   V2: Charts – Donut, Referenzband, Durchschnittslinie
+   ========================================================================== */
+.chart-donut {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart-donut .donut-seg {
+  transition: stroke-dasharray var(--dur-slow) var(--ease), stroke-dashoffset var(--dur-slow) var(--ease);
+}
+
+.chart-donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.chart-donut-wrap.stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+.donut-legend > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.donut-legend .dl-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.donut-legend .dl-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.donut-legend .dl-value {
+  flex: 0 0 auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* Säulen: schattierte Zielzone + Durchschnitt */
+.cb-range {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: 6px;
+  background: var(--success-soft);
+  pointer-events: none;
+}
+
+.cb-range.open-top {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.cb-avg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: 0;
+  border-top: 1.5px solid var(--text-2);
+  pointer-events: none;
+}
+
+.cb-avg-label {
+  position: absolute;
+  left: 0;
+  bottom: 3px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* Linie: Zielzone + Durchschnitt */
+.cl-range {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--success-soft);
+  pointer-events: none;
+}
+
+.cl-avg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1.5px dashed var(--text-2);
+  pointer-events: none;
+}
+
+.cl-avg-label {
+  position: absolute;
+  left: 0;
+  bottom: 3px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.chart-legend .cg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chart-legend .cg-swatch {
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--success-soft);
+}
+
+.chart-legend .cg-line {
+  width: 12px;
+  height: 0;
+  border-top: 1.5px solid var(--text-2);
 }

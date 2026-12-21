@@ -44,9 +44,12 @@
   --content-max: 640px;
   --tabbar-h: 56px;   /* Höhe OHNE Safe-Area */
   --header-h: 56px;   /* Höhe OHNE Safe-Area */
+  --header-gap: 18px; /* Abstand Statusleiste → Header-Inhalt */
 
-  /* Safe Areas (iPhone Notch / Home-Indicator) */
-  --safe-top: env(safe-area-inset-top, 0px);
+  /* Safe Areas (iPhone Notch / Dynamic Island / Home-Indicator)
+     --safe-top-fallback setzt app.js (inline am <html>), falls iOS im Standalone-Modus
+     fälschlich 0 meldet – sonst 0px. max() nimmt immer den größeren Wert. */
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-top-fallback, 0px));
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -110,11 +113,15 @@ html[data-theme="black"] {
   --warning: #ff9f0a;
   --warning-soft: rgba(255, 159, 10, 0.16);
 
-  /* Makros */
+  /* Makros & Nährwerte */
   --c-kcal: #ff9150;
   --c-protein: #6aa8ff;
   --c-carbs: #5fd38d;
   --c-fat: #ffcc55;
+  --c-sugar: #ff7eb6;
+  --c-fiber: #b5d96a;
+  --c-salt: #9fb4c8;
+  --c-alcohol: #c58cff;
 
   /* Kalender-Kategorien */
   --cat-uni: #6aa8ff;
@@ -123,6 +130,8 @@ html[data-theme="black"] {
   --cat-sport: #ff6b6b;
   --cat-appt: #b896ff;
   --cat-other: #9c9ca6;
+  --cat-birthday: #ff6fb5;
+  --cat-exam: #ff3b30;
 
   /* Akzent: mono (weiß auf schwarz) */
   --accent: #ffffff;
@@ -175,6 +184,10 @@ html[data-theme="graphite"] {
   --c-protein: #6aa8ff;
   --c-carbs: #5fd38d;
   --c-fat: #ffcc55;
+  --c-sugar: #ff7eb6;
+  --c-fiber: #b5d96a;
+  --c-salt: #a6bacd;
+  --c-alcohol: #c58cff;
 
   --cat-uni: #6aa8ff;
   --cat-work: #ffb547;
@@ -182,6 +195,8 @@ html[data-theme="graphite"] {
   --cat-sport: #ff6b6b;
   --cat-appt: #b896ff;
   --cat-other: #a0a0aa;
+  --cat-birthday: #ff6fb5;
+  --cat-exam: #ff453a;
 
   --accent: #ffffff;
   --accent-contrast: #000000;
@@ -233,6 +248,10 @@ html[data-theme="light"] {
   --c-protein: #2f74dc;
   --c-carbs: #1f9d57;
   --c-fat: #c48c00;
+  --c-sugar: #d63a85;
+  --c-fiber: #5f8f16;
+  --c-salt: #5b7186;
+  --c-alcohol: #8a43d6;
 
   --cat-uni: #2f6fde;
   --cat-work: #c27400;
@@ -240,6 +259,8 @@ html[data-theme="light"] {
   --cat-sport: #dd3f3d;
   --cat-appt: #7c4ddb;
   --cat-other: #6c6c76;
+  --cat-birthday: #d6307a;
+  --cat-exam: #c81e1e;
 
   /* Akzent: mono (schwarz auf hell) */
   --accent: #111113;

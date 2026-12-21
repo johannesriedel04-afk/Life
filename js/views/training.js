@@ -1,18 +1,23 @@
-// Training: Übersicht, aktives Workout, Workout-Detail, Übungs-Fortschritt, Körpergewicht.
-// Unteransichten laufen über Hash-Parameter (#training?workout=…, ?exercise=…, ?view=exercises|bodyweight|history).
+// Training: Übersicht mit Wochenplan, aktives Workout, Workout-Detail, Übungs-Fortschritt,
+// eigene Trainingspläne und Körpergewicht.
+// Unteransichten laufen über Hash-Parameter
+// (#training?workout=…, ?exercise=…, ?plan=…, ?view=exercises|bodyweight|history|plans).
+// #training?start=1 öffnet direkt „Was trainierst du heute?“, #training?view=plans&create=1 „Neuer Plan“.
 
 import { store } from '../core/store.js';
 import { esc, h, on, openSheet, confirmDialog, toast, formSheet, actionSheet, navigate, buildHash, fmt, debounce, haptic } from '../core/ui.js';
 import { icon } from '../core/icons.js';
 import { line } from '../core/charts.js';
 import {
-  todayISO, addDays, startOfWeek, rangeDays, weekdayShort, fmtDate, daysBetween,
-  fmtDuration, isValidISO, isoWeek, parseISO
+  todayISO, addDays, startOfWeek, rangeDays, weekdayShort, weekdayLong, fmtDate, daysBetween,
+  fmtDuration, isValidISO, isoWeek, parseISO, weekdayIndexMon, isoFromTs, WEEKDAYS_SHORT_MON
 } from '../core/date.js';
 import {
-  PLANS, BEGINNER_TIPS, MUSCLES, EQUIPMENT, TYPE_LABELS, UNIT_LABELS, LEVEL_LABELS,
-  findExercise, searchExercises, suggestProgression
+  MUSCLES, EQUIPMENT, TYPE_LABELS, UNIT_LABELS, LEVEL_LABELS, SPLIT_TEMPLATES,
+  findExercise, searchExercises, suggestProgression, estimateStartWeight, buildExerciseHistory
 } from '../data/exercises.js';
+import { bodyMap, bodyMapLegend, regionsText } from '../components/bodymap.js';
+import { exerciseAnimation } from '../components/exanim.js';
 
 const NBSP = ' ';
 const SAVE_DELAY = 400;
@@ -25,14 +30,16 @@ const CHART_SESSIONS = 30;
 const EX_HISTORY_STEP = 15;
 const BW_MIN = 20;
 const BW_MAX = 400;
-const SETTINGS_BW_MIN = 30;
-const SETTINGS_BW_MAX = 300;
 const SHEET_CLASS = 'v-training tr-sheet';
+const SPARK_SESSIONS = 12;
+const MAX_PLAN_DAYS = 7;
+const MAX_DAY_EXERCISES = 15;
+const MAX_WORKOUT_EVENT_MS = 12 * 3600 * 1000;
 
 // Modul-Zustand, der Routenwechsel überdauert
 let pendingSummaryId = null;
-let tipsOpen = null;            // null = automatisch (offen, solange noch kein Training gespeichert ist)
 let bwRange = '3m';
+let weekTab = 0;                // 0 = diese Woche, 1 = nächste Woche
 const libState = { q: '', muscle: 'Alle' };
 
 // ---------------------------------------------------------------------------
@@ -83,6 +90,21 @@ function relDay(iso) {
   if (diff === 1) return 'Gestern';
   if (diff > 1 && diff < 7) return `vor ${diff} Tagen`;
   return iso.slice(0, 4) === today.slice(0, 4) ? fmtDate(iso, 'medium') : fmtDate(iso, 'numeric');
+}
+
+/** Für Fließtext: 'heute', 'gestern', 'vor 3 Tagen', 'am 12. Dez.' */
+function relAgo(iso) {
+  if (!isValidISO(iso)) return '';
+  const diff = daysBetween(iso, todayISO());
+  if (diff === 0) return 'heute';
+  if (diff === 1) return 'gestern';
+  if (diff > 1 && diff < 60) return `vor ${diff} Tagen`;
+  return `am ${relDay(iso)}`;
+}
+
+/** ISO-Wochentag 1 = Mo … 7 = So */
+function isoWeekday(iso) {
+  return weekdayIndexMon(iso) + 1;
 }
 
 function byRecent(a, b) {
@@ -167,6 +189,22 @@ function getDef(id, fallbackName = '') {
     mistakes: [],
     startHint: '',
     missing: true
+  };
+}
+
+/**
+ * Eingabe für Körperkarte/Animation. Eigene Übungen bekommen ein sauberes Objekt ohne das
+ * Text-Feld `secondary` (das würde sonst als Regionen-Liste gelesen).
+ */
+function motionInput(def) {
+  if (def && !def.custom && !def.missing && findExercise(def.id)) return findExercise(def.id);
+  return {
+    id: def && def.id ? String(def.id) : '',
+    name: (def && def.name) || '',
+    muscle: (def && def.muscle) || '',
+    equipment: (def && def.equipment) || '',
+    type: (def && def.type) || 'weight',
+    custom: true
   };
 }
 
@@ -529,7 +567,331 @@ function createSession(id) {
   return s;
 }
 
-function startWorkout({ name, exercises = [], planId = null, planDay = null, templateId = null }) {
+// ---------------------------------------------------------------------------
+// Kalender-Einträge zu Workouts (events mit source:'workout')
+// ---------------------------------------------------------------------------
+
+function workoutEventTitle(w) {
+  const name = cleanName(w && w.name) || 'Training';
+  return /training|workout/i.test(name) ? name : `${name} – Training`;
+}
+
+/** Datum/Zeit-Felder eines abgeschlossenen Workouts für den Kalender. */
+function workoutEventTimes(w) {
+  const startMs = num(w.startedAt);
+  const endMs = num(w.endedAt);
+  const date = isValidISO(w.date) ? w.date : isoFromTs(startMs || endMs || Date.now());
+  const sameDay = startMs > 0 && isoFromTs(startMs) === date;
+  const start = sameDay ? timeOf(startMs) : '';
+  let end = '';
+  if (start && endMs > startMs && endMs - startMs <= MAX_WORKOUT_EVENT_MS && isoFromTs(endMs) === date) {
+    end = timeOf(endMs);
+    if (end <= start) end = '';
+  }
+  return { date, start, end, allDay: !start };
+}
+
+function workoutEvents(workoutId) {
+  if (!workoutId) return [];
+  return store.where('events', (e) => e && (e.workoutId === workoutId || e.id === `ev-w-${workoutId}`));
+}
+
+/**
+ * Kalender-Eintrag eines Workouts anlegen bzw. aktualisieren.
+ * create: anlegen, falls keiner existiert (nur beim Workout-Ende); title: Titel mitziehen (Umbenennen).
+ */
+function syncWorkoutEvent(w, { create = false, title = false } = {}) {
+  if (!w || !w.endedAt) return;
+  const times = workoutEventTimes(w);
+  const existing = workoutEvents(w.id);
+  if (existing.length) {
+    store.updateMany('events', existing.map((e) => ({ id: e.id, ...times, ...(title ? { title: workoutEventTitle(w) } : {}) })));
+    return;
+  }
+  if (!create) return;
+  store.add('events', {
+    id: `ev-w-${w.id}`,
+    title: workoutEventTitle(w),
+    cat: 'sport',
+    ...times,
+    endDate: '',
+    repeat: 'none',
+    until: '',
+    location: '',
+    note: '',
+    source: 'workout',
+    workoutId: w.id
+  });
+}
+
+/** Workout inkl. Kalender-Eintrag löschen und Plan-Slot lösen. → undo() | null */
+function deleteWorkout(id) {
+  const removed = store.remove('workouts', id);
+  if (!removed) return null;
+  const evIds = workoutEvents(id).map((e) => e.id);
+  const removedEvents = evIds.length ? store.removeMany('events', evIds) : [];
+  const undoSlots = detachSlots(id);
+  syncPlanSlots();
+  return () => {
+    store.restore('workouts', removed);
+    if (removedEvents.length) store.restoreMany('events', removedEvents);
+    undoSlots();
+    syncPlanSlots();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Trainingspläne (trainingPlans) & Wochenplan (planSlots – NICHT im Kalender)
+// ---------------------------------------------------------------------------
+
+function planDays(plan) {
+  return plan && Array.isArray(plan.days) ? plan.days.filter((d) => d && d.id) : [];
+}
+
+function dayExercises(day) {
+  return day && Array.isArray(day.exercises) ? day.exercises.filter((e) => e && e.exerciseId) : [];
+}
+
+function allPlans() {
+  return store.all('trainingPlans').filter((p) => p && p.id).sort((a, b) => num(a.createdAt) - num(b.createdAt));
+}
+
+function activePlan() {
+  const id = store.settings().activePlanId;
+  return id ? store.get('trainingPlans', id) : null;
+}
+
+function findDay(plan, dayId) {
+  return planDays(plan).find((d) => d.id === dayId) || null;
+}
+
+function dayIndex(plan, dayId) {
+  return planDays(plan).findIndex((d) => d.id === dayId);
+}
+
+function planName(plan) {
+  return cleanName(plan && plan.name) || 'Mein Plan';
+}
+
+function dayName(day, i = 0) {
+  return cleanName(day && day.name, 40) || `Tag ${i + 1}`;
+}
+
+function dayNameOf(planId, dayId) {
+  const plan = planId ? store.get('trainingPlans', planId) : null;
+  const i = plan ? dayIndex(plan, dayId) : -1;
+  return i >= 0 ? dayName(planDays(plan)[i], i) : '';
+}
+
+/** Trainingstage aus den Einstellungen (1 = Mo … 7 = So), sortiert, ohne Duplikate. */
+function trainingWeekdays() {
+  const raw = store.settings().trainingWeekdays;
+  const list = Array.isArray(raw) ? raw : [];
+  return Array.from(new Set(list.map((n) => Math.round(Number(n))).filter((n) => n >= 1 && n <= 7))).sort((a, b) => a - b);
+}
+
+function weekdaysKey() {
+  return trainingWeekdays().join(',');
+}
+
+function weekStartOf(iso) {
+  return startOfWeek(iso, Number(store.settings().weekStart) === 0 ? 0 : 1);
+}
+
+function weekdayNames(list) {
+  return list.map((n) => WEEKDAYS_SHORT_MON[n - 1]).join('/');
+}
+
+function setTrainingWeekdays(list) {
+  const clean = Array.from(new Set(list.map(Number).filter((n) => n >= 1 && n <= 7))).sort((a, b) => a - b);
+  if (!clean.length) return false;
+  store.setSettings({ trainingWeekdays: clean, trainingGoal: clean.length });
+  return true;
+}
+
+/** Nächster Plan-Tag (Index) nach dem zuletzt trainierten; ohne Verlauf Tag 1. */
+function nextDayIndex(plan) {
+  const days = planDays(plan);
+  if (!days.length) return -1;
+  const ids = new Set(days.map((d) => d.id));
+  const last = store.where('workouts', (w) => w.planId === plan.id && ids.has(w.dayId)).sort(byRecent)[0];
+  return last ? (dayIndex(plan, last.dayId) + 1) % days.length : 0;
+}
+
+const slotOrder = (a, b) => String(a.date).localeCompare(String(b.date)) || num(a.createdAt) - num(b.createdAt);
+
+let syncing = false;
+
+/**
+ * Hält die Wochenplanung aktuell:
+ * – verwaiste Workout-Verknüpfungen lösen, offene Slots fremder/gelöschter Pläne entfernen,
+ * – für diese und nächste Woche Einheiten an den Trainingstagen anlegen (einmal pro Woche),
+ * – offene Einheiten ab heute fortlaufend auf die Plan-Tage verteilen (Rotation).
+ * force: offene Einheiten ab heute neu planen (z. B. nach Planwechsel oder neuen Trainingstagen).
+ */
+function syncPlanSlots({ force = false } = {}) {
+  if (syncing) return;
+  syncing = true;
+  try {
+    runSlotSync(force);
+  } catch (e) {
+    setTimeout(() => { throw e; }, 0);
+  } finally {
+    syncing = false;
+  }
+}
+
+function runSlotSync(force) {
+  const today = todayISO();
+  const plan = activePlan();
+  const days = planDays(plan);
+  const weekdays = trainingWeekdays();
+  const key = weekdays.join(',');
+  const planIds = new Set(allPlans().map((p) => p.id));
+  const workouts = store.all('workouts');
+  const workoutIds = new Set(workouts.map((w) => w.id));
+  const removeIds = new Set();
+  const patches = new Map();
+  const patch = (s, p) => {
+    Object.assign(s, p);
+    patches.set(s.id, { ...(patches.get(s.id) || { id: s.id }), ...p });
+  };
+
+  let slots = store.all('planSlots').filter((s) => s && s.id);
+
+  slots.forEach((s) => {
+    if (!isValidISO(s.date)) {
+      removeIds.add(s.id);
+      return;
+    }
+    if (s.workoutId && !workoutIds.has(s.workoutId)) {
+      if (s.extra) removeIds.add(s.id);
+      else patch(s, { workoutId: null });
+    }
+  });
+  slots = slots.filter((s) => !removeIds.has(s.id));
+
+  // Offene Slots von gelöschten Plänen bzw. künftige Slots eines nicht (mehr) aktiven Plans entfernen
+  const replan = force || (plan && slots.some((s) => s.planId === plan.id && !s.workoutId && !s.skipped && s.date >= today && s.wd !== undefined && s.wd !== key));
+  slots.forEach((s) => {
+    if (s.workoutId) return;
+    const orphan = !planIds.has(s.planId);
+    const otherFuture = s.date >= today && (!plan || s.planId !== plan.id);
+    const replanned = replan && plan && s.planId === plan.id && s.date >= today;
+    if (orphan || otherFuture || replanned) removeIds.add(s.id);
+  });
+  slots = slots.filter((s) => !removeIds.has(s.id));
+
+  const toAdd = [];
+  if (plan && days.length && weekdays.length) {
+    const trainedDates = new Set(workouts.filter((w) => w.endedAt || w.date === today).map((w) => w.date));
+    const ws0 = weekStartOf(today);
+    [ws0, addDays(ws0, 7)].forEach((ws) => {
+      const generated = slots.some((s) => s.planId === plan.id && s.autoWeek === ws);
+      if (generated && !replan) return;
+      const taken = new Set(slots.filter((s) => s.planId === plan.id || s.workoutId).map((s) => s.date));
+      rangeDays(ws, addDays(ws, 6))
+        .filter((d) => d >= today && weekdays.includes(isoWeekday(d)) && !taken.has(d) && !trainedDates.has(d))
+        .forEach((d) => toAdd.push({ id: store.uid(), date: d, planId: plan.id, dayId: '', workoutId: null, autoWeek: ws, wd: key }));
+    });
+  }
+
+  // Rotation: offene Einheiten ab heute in Datumsreihenfolge auf die Plan-Tage verteilen
+  if (plan && days.length) {
+    const open = slots.concat(toAdd)
+      .filter((s) => s.planId === plan.id && !s.workoutId && !s.skipped && s.date >= today)
+      .sort(slotOrder);
+    let i = nextDayIndex(plan);
+    open.forEach((s) => {
+      const want = days[i % days.length].id;
+      i++;
+      if (s.dayId === want) return;
+      if (toAdd.includes(s)) s.dayId = want;
+      else patch(s, { dayId: want });
+    });
+  }
+
+  if (removeIds.size) store.removeMany('planSlots', Array.from(removeIds));
+  const patchList = Array.from(patches.values()).filter((p) => !removeIds.has(p.id));
+  if (patchList.length) store.updateMany('planSlots', patchList);
+  if (toAdd.length) store.addMany('planSlots', toAdd);
+}
+
+/** Slots im Zeitraum (inkl.), nach Datum sortiert. */
+function slotsBetween(from, to) {
+  return store.where('planSlots', (s) => s && isValidISO(s.date) && s.date >= from && s.date <= to).sort(slotOrder);
+}
+
+/** Offene (nicht erledigte, nicht übersprungene) Einheit des aktiven Plans für heute. */
+function todaySlot() {
+  const plan = activePlan();
+  if (!plan) return null;
+  const today = todayISO();
+  return slotsBetween(today, today).find((s) => s.planId === plan.id && !s.workoutId && !s.skipped && findDay(plan, s.dayId)) || null;
+}
+
+/** Nächste offene Einheit nach heute. */
+function nextOpenSlot() {
+  const plan = activePlan();
+  if (!plan) return null;
+  const today = todayISO();
+  return slotsBetween(addDays(today, 1), addDays(today, 21))
+    .find((s) => s.planId === plan.id && !s.workoutId && !s.skipped && findDay(plan, s.dayId)) || null;
+}
+
+/** Workout mit Plan-Tag → passenden Slot von heute verknüpfen (oder Zusatz-Einheit anlegen). */
+function linkSlot(w, slotId = null) {
+  if (!w || !w.planId || !w.dayId) return;
+  let slot = slotId ? store.get('planSlots', slotId) : null;
+  if (slot && (slot.workoutId || slot.planId !== w.planId)) slot = null;
+  if (!slot) {
+    slot = store.where('planSlots', (s) => s.date === w.date && s.planId === w.planId && !s.workoutId)
+      .sort((a, b) => Number(Boolean(a.skipped)) - Number(Boolean(b.skipped))
+        || Number(b.dayId === w.dayId) - Number(a.dayId === w.dayId))[0] || null;
+  }
+  if (slot) store.update('planSlots', slot.id, { workoutId: w.id, dayId: w.dayId, date: w.date, skipped: false });
+  else store.add('planSlots', { date: w.date, planId: w.planId, dayId: w.dayId, workoutId: w.id, extra: true });
+}
+
+/** Verknüpfte Slots eines Workouts lösen (Zusatz-Einheiten entfernen). → undo() */
+function detachSlots(workoutId) {
+  const linked = store.where('planSlots', (s) => s.workoutId === workoutId);
+  if (!linked.length) return () => {};
+  const extras = linked.filter((s) => s.extra).map((s) => s.id);
+  const plain = linked.filter((s) => !s.extra);
+  if (extras.length) store.removeMany('planSlots', extras);
+  if (plain.length) store.updateMany('planSlots', plain.map((s) => ({ id: s.id, workoutId: null })));
+  return () => store.restoreMany('planSlots', linked);
+}
+
+function newDayId() {
+  return `d${store.uid()}`;
+}
+
+function cloneDays(days) {
+  return (Array.isArray(days) ? days : []).slice(0, MAX_PLAN_DAYS).map((d, i) => ({
+    id: newDayId(),
+    name: dayName(d, i),
+    exercises: dayExercises(d).slice(0, MAX_DAY_EXERCISES).map((e) => ({
+      exerciseId: e.exerciseId,
+      sets: clamp(Math.round(num(e.sets)) || DEFAULT_SETS, 1, MAX_PLAN_SETS),
+      reps: String(e.reps || '8-12')
+    }))
+  }));
+}
+
+/** Plan aktiv setzen und die offenen Einheiten neu planen. */
+function activatePlan(id) {
+  store.setSetting('activePlanId', id || null);
+  syncPlanSlots({ force: true });
+}
+
+// ---------------------------------------------------------------------------
+// Workout starten
+// ---------------------------------------------------------------------------
+
+function startWorkout({ name, exercises = [], planId = null, dayId = null, templateId = null, slotId = null }) {
+  const linked = Boolean(planId && dayId);
   const w = store.add('workouts', {
     date: todayISO(),
     name: cleanName(name) || defaultWorkoutName(),
@@ -537,9 +899,13 @@ function startWorkout({ name, exercises = [], planId = null, planDay = null, tem
     endedAt: null,
     note: '',
     exercises,
-    ...(planId ? { planId, planDay } : {}),
+    ...(linked ? { planId, dayId } : {}),
     ...(templateId ? { templateId } : {})
   });
+  if (linked) {
+    linkSlot(w, slotId);
+    syncPlanSlots();
+  }
   haptic();
   navigate('training', { workout: w.id });
   return w;
@@ -573,18 +939,19 @@ async function ensureNoRunning() {
   return false;
 }
 
-function nextPlanDay(planId) {
-  const plan = PLANS.find((p) => p.id === planId);
-  if (!plan) return null;
-  const last = store.where('workouts', (w) => w.planId === planId && Number.isInteger(w.planDay)).sort(byRecent)[0];
-  return last ? (last.planDay + 1) % plan.days.length : null;
+function startPlanDay(plan, dayId, slotId = null) {
+  const i = dayIndex(plan, dayId);
+  if (i < 0) return;
+  const day = planDays(plan)[i];
+  const exercises = buildExercises(dayExercises(day));
+  if (!dayExercises(day).length) toast('Dieser Plan-Tag hat noch keine Übungen – füg sie im Workout hinzu.');
+  startWorkout({ name: dayName(day, i), exercises, planId: plan.id, dayId: day.id, slotId });
 }
 
-function startPlanDay(plan, dayIdx) {
-  const day = plan.days[dayIdx];
+function startSplitDay(tpl, dayIdx) {
+  const day = tpl && tpl.days ? tpl.days[dayIdx] : null;
   if (!day) return;
-  const exercises = buildExercises(day.exercises);
-  startWorkout({ name: day.name, exercises, planId: plan.id, planDay: dayIdx });
+  startWorkout({ name: day.name, exercises: buildExercises(day.exercises) });
 }
 
 function startTemplate(tpl) {
@@ -613,87 +980,161 @@ async function saveAsTemplate(w) {
   });
   if (!v) return null;
   const tpl = store.add('templates', { name: cleanName(v.name), exercises });
-  toast('Vorlage gespeichert – du findest sie unter „Aus Plan starten“.', { type: 'success' });
+  toast('Vorlage gespeichert – du findest sie unter „Workout starten“.', { type: 'success' });
   return tpl;
 }
 
 // ---------------------------------------------------------------------------
-// Sheets: Plan wählen, Übung wählen, Übungsinfo, eigene Übung
+// Sheet: „Was trainierst du heute?“
 // ---------------------------------------------------------------------------
 
-function openPlanSheet() {
+function exerciseNames(items, max = 3) {
+  const list = Array.isArray(items) ? items : [];
+  const names = list.slice(0, max).map((e) => getDef(e.exerciseId).name).join(', ');
+  return `${names}${list.length > max ? ' …' : ''}`;
+}
+
+function dayRowHTML(attrs, title, items, badge = '', extraCls = '') {
+  const list = Array.isArray(items) ? items : [];
+  const sub = list.length ? `${plural(list.length, 'Übung', 'Übungen')} · ${exerciseNames(list)}` : 'Noch keine Übungen';
+  return `
+    <button type="button" class="list-item tappable${extraCls ? ` ${extraCls}` : ''}" ${attrs}>
+      <span class="li-main">
+        <span class="li-title">${esc(title)}</span>
+        <span class="li-sub">${esc(sub)}</span>
+      </span>
+      <span class="li-end">${badge}${icon('chevron-right', { size: 18 })}</span>
+    </button>`;
+}
+
+function openStartSheet() {
   let unsub = () => {};
-  const sheet = openSheet({ title: 'Aus Plan starten', body: '', full: true, className: SHEET_CLASS, onClose: () => unsub() });
+  const sheet = openSheet({ title: 'Was trainierst du heute?', body: '', full: true, className: SHEET_CLASS, onClose: () => unsub() });
 
   const render = () => {
-    const templates = store.all('templates').sort((a, b) => num(b.createdAt) - num(a.createdAt));
-    const plans = PLANS.map((plan) => {
-      const next = nextPlanDay(plan.id);
-      const days = plan.days.map((day, i) => {
-        const names = day.exercises.map((e) => getDef(e.exerciseId).name).slice(0, 3).join(', ');
-        return `
-          <button type="button" class="list-item tappable" data-plan="${esc(plan.id)}" data-day="${i}">
-            <span class="li-main">
-              <span class="li-title">${esc(day.name)}</span>
-              <span class="li-sub">${esc(`${plural(day.exercises.length, 'Übung', 'Übungen')} · ${names}${day.exercises.length > 3 ? ' …' : ''}`)}</span>
-            </span>
-            <span class="li-end">${next === i ? '<span class="badge accent">Als Nächstes</span>' : ''}${icon('chevron-right', { size: 18 })}</span>
-          </button>`;
-      }).join('');
-      return `
-        <div class="tr-plan">
-          <div class="tr-plan-head">
-            <span class="tr-plan-name">${esc(plan.name)}</span>
-            ${plan.recommended ? '<span class="badge accent">Empfohlen</span>' : ''}
-          </div>
-          <p class="tr-plan-desc">${esc(plan.description)}</p>
-          <div class="list">${days}</div>
-        </div>`;
-    }).join('');
+    const plan = activePlan();
+    const days = planDays(plan);
+    const slot = todaySlot();
+    const next = plan ? nextDayIndex(plan) : -1;
+    const suggestedId = slot ? slot.dayId : next >= 0 && days[next] ? days[next].id : '';
+    let html = '';
 
-    const tplList = templates.length
-      ? `<div class="list">${templates.map((t) => {
+    if (plan && days.length) {
+      html += `<div class="tr-sheet-head">${esc(planName(plan))}</div><div class="list">`;
+      html += days.map((d, i) => {
+        const sugg = d.id === suggestedId;
+        const badge = sugg ? `<span class="badge accent">${slot ? 'Heute geplant' : 'Als Nächstes'}</span>` : '';
+        return dayRowHTML(`data-start-day="${esc(d.id)}"`, dayName(d, i), dayExercises(d), badge, sugg ? 'tr-suggest' : '');
+      }).join('');
+      html += '</div>';
+    } else {
+      html += `
+        <div class="card pad tr-cta">
+          <div class="tr-cta-title">${icon('list-checks', { size: 20 })}Noch kein eigener Plan</div>
+          <p class="tr-hint">Mit einem Plan weißt du immer, was dran ist – die Tage wechseln sich automatisch ab.</p>
+          <button type="button" class="btn primary block" data-act="new-plan">${icon('plus', { size: 18 })}Plan erstellen</button>
+        </div>`;
+    }
+
+    html += `
+      <div class="tr-sheet-head">Ohne Plan</div>
+      <div class="list">
+        <button type="button" class="list-item tappable" data-act="start-free">
+          <span class="li-icon">${icon('plus', { size: 18 })}</span>
+          <span class="li-main"><span class="li-title">Freies Workout</span><span class="li-sub">Übungen selbst auswählen</span></span>
+          <span class="li-end">${icon('chevron-right', { size: 18 })}</span>
+        </button>
+      </div>`;
+
+    const templates = store.all('templates').sort((a, b) => num(b.createdAt) - num(a.createdAt));
+    if (templates.length) {
+      html += `<div class="tr-sheet-head">Eigene Vorlagen</div><div class="list">${templates.map((t) => {
         const ex = Array.isArray(t.exercises) ? t.exercises : [];
-        const names = ex.slice(0, 3).map((e) => getDef(e.exerciseId).name).join(', ');
         return `
           <div class="list-item tr-tpl-row">
             <button type="button" class="tr-tpl-main" data-tpl="${esc(t.id)}">
               <span class="li-icon">${icon('bookmark', { size: 18 })}</span>
               <span class="li-main">
                 <span class="li-title">${esc(t.name)}</span>
-                <span class="li-sub">${esc(`${plural(ex.length, 'Übung', 'Übungen')}${names ? ` · ${names}` : ''}${ex.length > 3 ? ' …' : ''}`)}</span>
+                <span class="li-sub">${esc(`${plural(ex.length, 'Übung', 'Übungen')}${ex.length ? ` · ${exerciseNames(ex)}` : ''}`)}</span>
               </span>
             </button>
-            <button type="button" class="icon-btn plain sm" data-tpl-menu="${esc(t.id)}" aria-label="Optionen für Vorlage ${esc(t.name)}">${icon('more')}</button>
+            <button type="button" class="icon-btn plain sm" data-tpl-menu="${esc(t.id)}" aria-label="${esc(`Optionen für Vorlage ${t.name}`)}">${icon('more')}</button>
           </div>`;
-      }).join('')}</div>`
-      : `<p class="tr-hint">Beende ein Workout und tippe auf „Als Vorlage speichern“ – dann findest du es hier wieder.</p>`;
+      }).join('')}</div>`;
+    }
 
-    sheet.body.innerHTML = `
-      <div class="tr-plans">
-        <div class="tr-sheet-head">Eigene Vorlagen</div>
-        ${tplList}
-        <div class="tr-sheet-head">Pläne für Einsteiger</div>
-        ${plans}
-      </div>`;
+    const others = allPlans().filter((p) => !plan || p.id !== plan.id).filter((p) => planDays(p).length);
+    if (others.length) {
+      html += '<div class="tr-sheet-head">Andere Pläne</div><div class="vstack gap-2">';
+      html += others.map((p) => `
+        <details class="card tr-details">
+          <summary>${icon('list', { size: 18 })}<span>${esc(planName(p))}</span>${icon('chevron-down', { size: 18, cls: 'tr-details-chev' })}</summary>
+          <div class="list tr-details-list">${planDays(p).map((d, i) => dayRowHTML(`data-other-plan="${esc(p.id)}" data-other-day="${esc(d.id)}"`, dayName(d, i), dayExercises(d))).join('')}</div>
+        </details>`).join('');
+      html += '</div>';
+    }
+
+    html += '<div class="tr-sheet-head">Vorlagen</div><div class="vstack gap-2">';
+    html += SPLIT_TEMPLATES.map((t) => `
+      <details class="card tr-details">
+        <summary>${icon('book-open', { size: 18 })}<span>${esc(t.name)}</span>${icon('chevron-down', { size: 18, cls: 'tr-details-chev' })}</summary>
+        <div class="list tr-details-list">${t.days.map((d, i) => dayRowHTML(`data-split="${esc(t.id)}" data-split-day="${i}"`, d.name, d.exercises)).join('')}</div>
+      </details>`).join('');
+    html += '</div>';
+
+    sheet.body.innerHTML = `<div class="tr-plans">${html}</div>`;
   };
 
   render();
-  unsub = store.subscribe('templates', render);
+  const offs = [
+    store.subscribe('templates', render),
+    store.subscribe('trainingPlans', render),
+    store.subscribe('planSlots', render)
+  ];
+  unsub = () => offs.forEach((off) => off());
+
+  const go = (fn) => {
+    sheet.close();
+    fn();
+  };
 
   sheet.body.addEventListener('click', async (e) => {
     const t = e.target instanceof Element ? e.target : null;
     if (!t) return;
-    const dayBtn = t.closest('[data-plan][data-day]');
+    const dayBtn = t.closest('[data-start-day]');
     if (dayBtn) {
-      const plan = PLANS.find((p) => p.id === dayBtn.dataset.plan);
-      if (plan) startPlanDay(plan, Number(dayBtn.dataset.day));
+      const plan = activePlan();
+      if (!plan) return;
+      const slot = todaySlot();
+      go(() => startPlanDay(plan, dayBtn.dataset.startDay, slot ? slot.id : null));
+      return;
+    }
+    const otherBtn = t.closest('[data-other-plan]');
+    if (otherBtn) {
+      const plan = store.get('trainingPlans', otherBtn.dataset.otherPlan);
+      if (plan) go(() => startPlanDay(plan, otherBtn.dataset.otherDay));
+      return;
+    }
+    const splitBtn = t.closest('[data-split]');
+    if (splitBtn) {
+      const tpl = SPLIT_TEMPLATES.find((x) => x.id === splitBtn.dataset.split);
+      if (tpl) go(() => startSplitDay(tpl, Number(splitBtn.dataset.splitDay)));
+      return;
+    }
+    if (t.closest('[data-act="start-free"]')) {
+      go(() => startWorkout({ name: defaultWorkoutName(), exercises: [] }));
+      return;
+    }
+    if (t.closest('[data-act="new-plan"]')) {
+      sheet.close();
+      createPlanFlow();
       return;
     }
     const tplBtn = t.closest('[data-tpl]');
     if (tplBtn) {
       const tpl = store.get('templates', tplBtn.dataset.tpl);
-      if (tpl) startTemplate(tpl);
+      if (tpl) go(() => startTemplate(tpl));
       return;
     }
     const menuBtn = t.closest('[data-tpl-menu]');
@@ -708,13 +1149,13 @@ function openPlanSheet() {
           { label: 'Vorlage löschen', value: 'delete', icon: icon('trash'), danger: true }
         ]
       });
-      if (choice === 'start') startTemplate(tpl);
+      if (choice === 'start') go(() => startTemplate(tpl));
       if (choice === 'rename') {
         const v = await formSheet({
           title: 'Vorlage umbenennen',
           fields: [{ name: 'name', label: 'Name', type: 'text', value: tpl.name, required: true, maxlength: 60 }]
         });
-        if (v) store.update('templates', tpl.id, { name: cleanName(v.name) });
+        if (v) store.update('templates', tpl.id, { name: cleanName(v.name) || tpl.name });
       }
       if (choice === 'delete') {
         const removed = store.remove('templates', tpl.id);
@@ -726,11 +1167,100 @@ function openPlanSheet() {
   });
 }
 
+async function openStartFlow() {
+  if (await ensureNoRunning()) openStartSheet();
+}
+
+// ---------------------------------------------------------------------------
+// Plan anlegen
+// ---------------------------------------------------------------------------
+
+function createPlanFlow() {
+  const sheet = openSheet({
+    title: 'Neuer Trainingsplan',
+    full: true,
+    className: SHEET_CLASS,
+    body: `
+      <div class="tr-plans">
+        <p class="tr-hint">Starte mit einer Vorlage und pass sie an – oder bau deinen Plan von Grund auf.</p>
+        <div class="tr-sheet-head">Vorlagen</div>
+        <div class="list">${SPLIT_TEMPLATES.map((t) => `
+          <button type="button" class="list-item tappable tr-tpl-pick" data-new-from="${esc(t.id)}">
+            <span class="li-main">
+              <span class="li-title">${esc(t.name)}${t.recommended ? ' <span class="badge accent">Empfohlen</span>' : ''}</span>
+              <span class="li-sub wrap">${esc(`${t.daysPerWeek}× pro Woche · ${t.days.map((d) => d.name).join(' · ')}`)}</span>
+              <span class="li-sub wrap tr-tpl-desc">${esc(t.description)}</span>
+            </span>
+            <span class="li-end">${icon('chevron-right', { size: 18 })}</span>
+          </button>`).join('')}</div>
+        <div class="tr-sheet-head">Selbst bauen</div>
+        <div class="list">
+          <button type="button" class="list-item tappable" data-new-empty>
+            <span class="li-icon">${icon('plus', { size: 18 })}</span>
+            <span class="li-main"><span class="li-title">Leerer Plan</span><span class="li-sub">Tage und Übungen selbst festlegen</span></span>
+            <span class="li-end">${icon('chevron-right', { size: 18 })}</span>
+          </button>
+        </div>
+      </div>`
+  });
+
+  sheet.body.addEventListener('click', async (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+    const fromBtn = t.closest('[data-new-from]');
+    if (fromBtn) {
+      const tpl = SPLIT_TEMPLATES.find((x) => x.id === fromBtn.dataset.newFrom);
+      if (!tpl) return;
+      sheet.close();
+      const plan = store.add('trainingPlans', { name: tpl.name, templateId: tpl.id, days: cloneDays(tpl.days) });
+      await afterPlanCreated(plan, tpl);
+      return;
+    }
+    if (t.closest('[data-new-empty]')) {
+      sheet.close();
+      const v = await formSheet({
+        title: 'Leerer Plan',
+        fields: [
+          { name: 'name', label: 'Name', type: 'text', value: 'Mein Plan', required: true, maxlength: 60 },
+          { name: 'days', label: 'Wie viele verschiedene Trainingstage?', type: 'chips', value: '2', options: ['1', '2', '3', '4', '5'].map((n) => ({ value: n, label: n })) }
+        ],
+        submitText: 'Anlegen'
+      });
+      if (!v) return;
+      const n = clamp(Math.round(Number(v.days)) || 2, 1, 5);
+      const days = Array.from({ length: n }, (_, i) => ({ id: newDayId(), name: `Tag ${String.fromCharCode(65 + i)}`, exercises: [] }));
+      const plan = store.add('trainingPlans', { name: cleanName(v.name) || 'Mein Plan', days });
+      await afterPlanCreated(plan, null);
+    }
+  });
+}
+
+async function afterPlanCreated(plan, tpl) {
+  if (!plan) return;
+  const hadActive = Boolean(activePlan());
+  if (!hadActive) activatePlan(plan.id);
+  if (tpl && Array.isArray(tpl.weekdays) && tpl.weekdays.length && tpl.weekdays.join(',') !== weekdaysKey()) {
+    const cur = trainingWeekdays();
+    const ok = await confirmDialog({
+      title: 'Trainingstage anpassen?',
+      message: `„${tpl.name}“ ist für ${tpl.daysPerWeek}× pro Woche gedacht (${weekdayNames(tpl.weekdays)}). Deine Trainingstage: ${cur.length ? weekdayNames(cur) : 'keine'}.`,
+      confirmText: `${weekdayNames(tpl.weekdays)} übernehmen`,
+      cancelText: 'Beibehalten'
+    });
+    if (ok) {
+      setTrainingWeekdays(tpl.weekdays);
+      syncPlanSlots({ force: true });
+    }
+  }
+  toast(hadActive ? 'Plan erstellt' : 'Plan erstellt und aktiviert', { type: 'success' });
+  navigate('training', { plan: plan.id });
+}
+
 async function createCustomExercise(prefillName = '') {
   const v = await formSheet({
     title: 'Eigene Übung anlegen',
     fields: [
-      { name: 'name', label: 'Name', type: 'text', value: cleanName(prefillName), required: true, maxlength: 60, placeholder: 'z. B. Hip Thrust (Maschine)', autofocus: !prefillName },
+      { name: 'name', label: 'Name', type: 'text', value: cleanName(prefillName), required: true, maxlength: 60, placeholder: 'z. B. Hip Thrust (Maschine)' },
       { name: 'muscle', label: 'Muskelgruppe', type: 'select', value: 'Brust', options: MUSCLES.map((m) => ({ value: m, label: m })), half: true },
       { name: 'equipment', label: 'Equipment', type: 'select', value: 'Maschine', options: EQUIPMENT.map((m) => ({ value: m, label: m })), half: true },
       { name: 'type', label: 'Art', type: 'chips', value: 'weight', options: Object.keys(TYPE_LABELS).map((k) => ({ value: k, label: TYPE_LABELS[k] })) }
@@ -791,7 +1321,7 @@ async function editCustomExercise(id) {
 }
 
 /** Übungsauswahl → Promise<string[]> (IDs in Auswahlreihenfolge). */
-function pickExercises({ title = 'Übung hinzufügen', multi = true, exclude = [] } = {}) {
+function pickExercises({ title = 'Übung hinzufügen', multi = true, exclude = [], excludeLabel = 'schon im Workout' } = {}) {
   return new Promise((resolve) => {
     const picked = [];
     let result = [];
@@ -819,7 +1349,7 @@ function pickExercises({ title = 'Übung hinzufügen', multi = true, exclude = [
     const itemHTML = (def) => {
       const sel = picked.includes(def.id);
       const inWorkout = excluded.has(def.id);
-      const sub = [def.muscle, def.equipment, def.custom ? 'Eigene' : '', inWorkout ? 'schon im Workout' : ''].filter(Boolean).join(' · ');
+      const sub = [def.muscle, def.equipment, def.custom ? 'Eigene' : '', inWorkout ? excludeLabel : ''].filter(Boolean).join(' · ');
       return `
         <button type="button" class="list-item tappable${sel ? ' tr-picked' : ''}" data-pick="${esc(def.id)}" aria-pressed="${sel}">
           <span class="li-main"><span class="li-title">${esc(def.name)}</span><span class="li-sub">${esc(sub)}</span></span>
@@ -937,14 +1467,16 @@ function pickExercises({ title = 'Übung hinzufügen', multi = true, exclude = [
   });
 }
 
-function infoHTML(def) {
+function infoHTML(def, { tags: showTags = true } = {}) {
   const tags = [];
   const addTag = (t) => { if (t && !tags.includes(t)) tags.push(t); };
-  addTag(def.muscle);
-  (def.secondary || []).forEach(addTag);
-  addTag(def.equipment);
-  addTag(LEVEL_LABELS[def.level] || '');
-  if (def.custom) addTag('Eigene Übung');
+  if (showTags) {
+    addTag(def.muscle);
+    (Array.isArray(def.secondary) ? def.secondary : []).forEach(addTag);
+    addTag(def.equipment);
+    addTag(LEVEL_LABELS[def.level] || '');
+    if (def.custom) addTag('Eigene Übung');
+  }
   const tips = Array.isArray(def.tips) ? def.tips : [];
   const mistakes = Array.isArray(def.mistakes) ? def.mistakes : [];
   return `
@@ -969,22 +1501,257 @@ function infoHTML(def) {
     </div>`;
 }
 
-function openExerciseInfo(exerciseId, fallbackName = '') {
-  const def = getDef(exerciseId, fallbackName);
-  const sessions = historyIndex().get(exerciseId) || [];
-  const last = sessions[0];
-  const lastHTML = last
-    ? `<div class="tr-info-last">
-        <span class="tr-info-last-label">Letztes Mal · ${esc(relDay(last.workout.date))}</span>
-        <span class="tr-info-last-value">${esc(setsSummary(last.sets, def))}</span>
-      </div>`
-    : '';
-  openSheet({
-    title: def.name,
-    body: `${lastHTML}${infoHTML(def)}`,
-    footer: `<a class="btn" href="${esc(href({ exercise: exerciseId }))}">${icon('chart', { size: 18 })}Fortschritt ansehen</a>`,
-    className: SHEET_CLASS
+// ---------------------------------------------------------------------------
+// Übungs-Detail: Animation, Muskeln, letztes Mal, Empfehlung, Verlauf, Rekorde, Technik
+// ---------------------------------------------------------------------------
+
+/** Animation + Körperkarte + Muskeltext. */
+function exerciseVisualHTML(def, { size = 150 } = {}) {
+  const input = motionInput(def);
+  let anim = '';
+  let map = '';
+  let text = '';
+  try { anim = exerciseAnimation(input, { size, label: `${def.name} – Bewegungsablauf` }); } catch (e) { anim = ''; }
+  try { map = bodyMap(input, { size }); } catch (e) { map = ''; }
+  try { text = regionsText(input); } catch (e) { text = ''; }
+  return `
+    <div class="tr-visual">
+      ${anim ? `<div class="exa-wrap tr-visual-anim">${anim}</div>` : ''}
+      ${map ? `<div class="bm-wrap tr-visual-map">${map}</div>` : ''}
+    </div>
+    ${text || map ? `<div class="tr-muscles">
+      ${text ? `<p class="bm-text">${esc(text)}</p>` : ''}
+      ${map ? bodyMapLegend() : ''}
+    </div>` : ''}`;
+}
+
+function bodyweightSetting() {
+  const kg = num(store.settings().bodyweight);
+  return kg >= 30 && kg <= 300 ? kg : 75;
+}
+
+/** Startgewicht-Schätzung für Übungen ohne eigenen Verlauf (null bei Körpergewicht/Cardio/eigenen Übungen). */
+function startEstimate(def, { excludeId = null, history = null } = {}) {
+  if (!def || def.custom || def.missing || !findExercise(def.id)) return null;
+  try {
+    const hist = history || buildExerciseHistory(store.where('workouts', (w) => Boolean(w.endedAt)), { excludeId });
+    const sex = store.settings().sex === 'f' ? 'f' : 'm';
+    const est = estimateStartWeight(def.id, hist, bodyweightSetting(), { sex });
+    return est && isNum(est.weight) ? est : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function estimateBasisText(est) {
+  if (!est) return '';
+  if (est.source === 'history') return 'Basierend auf deinem letzten Training';
+  if (est.source === 'related') return `Basierend auf ${est.basis}`;
+  return 'Basierend auf deinem Körpergewicht (Anfänger-Faustwert)';
+}
+
+/** 'Letztes Mal'-Kurztext: bester Satz + wann. */
+function lastTimeText(session, def) {
+  if (!session) return '';
+  const st = setsStats(session.sets);
+  const kind = kindFor(def, session.sets);
+  let main = '';
+  if (kind === 'weight' && st.heavy) main = setLong(st.heavy, def);
+  else if (kind === 'assisted') {
+    const best = session.sets.reduce((a, b) => (num(b.weight) < num(a.weight) || (num(b.weight) === num(a.weight) && num(b.reps) > num(a.reps)) ? b : a), session.sets[0]);
+    main = setLong(best, def);
+  } else main = setsSummary(session.sets, def);
+  const when = relAgo(session.workout.date);
+  return when ? `${main} (${when})` : main;
+}
+
+/** Empfehlung für heute: Progression aus dem Verlauf, sonst geschätztes Startgewicht. */
+function recommendation(def, sessions, { excludeId = null } = {}) {
+  if (sessions.length) {
+    const s = suggestProgression(sessions[0].sets, def.repRange || '', def);
+    return s && s.text ? { text: s.text, action: s.action, basis: 'Basierend auf deiner letzten Einheit', confidence: '' } : null;
+  }
+  const est = startEstimate(def, { excludeId });
+  if (est) {
+    return {
+      text: est.text,
+      action: 'start',
+      basis: estimateBasisText(est),
+      confidence: est.confidence || ''
+    };
+  }
+  const s = suggestProgression([], def.repRange || '', def);
+  return s && s.text ? { text: s.text, action: s.action || 'start', basis: '', confidence: '' } : null;
+}
+
+function chartOptions(kind, compact) {
+  const opts = metricOptions(kind);
+  return compact && kind === 'weight' ? opts.filter(([k]) => k !== 'volume') : opts;
+}
+
+function exerciseChartHTML(def, sessions, metric, height = 160) {
+  const data = sessions.slice(0, CHART_SESSIONS).reverse()
+    .map((s) => ({ label: fmtDate(s.workout.date, 'short'), value: metricValue(metric, setsStats(s.sets)) }));
+  return line({ data, height, unit: metricUnit(metric, def) });
+}
+
+/** Rekorde einer Übung → [[label, value, sub]] */
+function prItems(def, sessions) {
+  if (!sessions.length) return [];
+  const allSets = sessions.flatMap((s) => s.sets);
+  const kind = kindFor(def, allSets);
+  const st = setsStats(allSets);
+  const prs = [];
+  const dateOf = (set) => {
+    const s = sessions.find((x) => x.sets.includes(set));
+    return s ? relDay(s.workout.date) : '';
+  };
+  if (kind === 'weight') {
+    if (st.heavy) prs.push(['Schwerstes Gewicht', setLong(st.heavy, def), dateOf(st.heavy)]);
+    if (st.e1rmSet) prs.push(['Bestes 1RM (geschätzt)', kgText(st.e1rm, 1), `aus ${setLong(st.e1rmSet, def)}`]);
+    if (st.repsSet) prs.push(['Meiste Wdh.', setLong(st.repsSet, def), dateOf(st.repsSet)]);
+    let best = null;
+    sessions.forEach((s) => {
+      const v = setsStats(s.sets).vol;
+      if (!best || v > best.v) best = { v, s };
+    });
+    if (best && best.v > 0) prs.push(['Bestes Volumen', volText(best.v), relDay(best.s.workout.date)]);
+  } else {
+    if (st.repsSet) prs.push([kind === 'time' ? 'Längster Satz' : 'Meiste Wdh.', setLong(st.repsSet, def), dateOf(st.repsSet)]);
+    if (kind === 'assisted') {
+      const least = allSets.reduce((a, b) => (num(b.weight) < num(a.weight) ? b : a), allSets[0]);
+      prs.push(['Wenigste Hilfe', kgText(num(least.weight)), dateOf(least)]);
+    }
+    let best = null;
+    sessions.forEach((s) => {
+      const v = setsStats(s.sets).totalReps;
+      if (!best || v > best.v) best = { v, s };
+    });
+    if (best) prs.push([kind === 'time' ? 'Meiste Zeit in einer Einheit' : 'Meiste Wdh. in einer Einheit', `${fmt.int(best.v)}${kind === 'time' ? unitSuffix(def) : `${NBSP}Wdh.`}`, relDay(best.s.workout.date)]);
+  }
+  return prs;
+}
+
+function prListHTML(prs) {
+  return `<div class="list">${prs.map(([label, value, sub]) => `
+    <div class="list-item">
+      <span class="li-icon tr-pr-icon">${icon('trophy', { size: 18 })}</span>
+      <span class="li-main"><span class="li-title">${esc(label)}</span>${sub ? `<span class="li-sub">${esc(sub)}</span>` : ''}</span>
+      <span class="li-end tr-pr-value num">${esc(value)}</span>
+    </div>`).join('')}</div>`;
+}
+
+function recoHTML(reco) {
+  if (!reco) return '';
+  return `
+    <div class="tr-reco" data-action="${esc(reco.action || '')}">
+      <div class="tr-reco-label">${icon(suggIcon(reco.action), { size: 15 })}Empfohlen heute</div>
+      <p class="tr-reco-text">${esc(reco.text)}</p>
+      ${reco.basis || reco.confidence ? `<div class="tr-reco-basis">${esc(reco.basis)}${reco.confidence ? `<span class="badge">${esc(`Sicherheit: ${reco.confidence}`)}</span>` : ''}</div>` : ''}
+    </div>`;
+}
+
+/**
+ * Übungs-Detail als Sheet (überall beim Antippen einer Übung).
+ * excludeId: laufendes Workout, damit es nicht als „letztes Mal“ zählt.
+ */
+function openExerciseDetail(exerciseId, fallbackName = '', { excludeId = null, allowAdd = true } = {}) {
+  const sessions = historyIndex({ exclude: excludeId }).get(exerciseId) || [];
+  const def = getDef(exerciseId, fallbackName || (sessions[0] && sessions[0].name) || '');
+  const name = def.missing ? (fallbackName || (sessions[0] && sessions[0].name) || def.name) : def.name;
+  const allSets = sessions.flatMap((s) => s.sets);
+  const kind = kindFor(def, allSets);
+  const options = chartOptions(kind, true);
+  let metric = options[0][0];
+  const reco = def.missing ? null : recommendation(def, sessions, { excludeId });
+  const prs = prItems(def, sessions).slice(0, 3);
+  const meta = [def.equipment, LEVEL_LABELS[def.level] || '', def.custom ? 'Eigene Übung' : ''].filter(Boolean).join(' · ');
+  const hasInfo = (def.tips && def.tips.length) || def.startHint || (def.mistakes && def.mistakes.length);
+  const running = runningWorkout();
+  const canAdd = allowAdd && running && running.id !== excludeId && !def.missing
+    && !(running.exercises || []).some((ex) => ex.exerciseId === exerciseId);
+
+  const body = `
+    <div class="tr-detail">
+      ${meta ? `<div class="tr-detail-meta">${esc(meta)}</div>` : ''}
+      ${def.missing ? '' : exerciseVisualHTML(def)}
+      <div class="tr-facts">
+        <div class="tr-fact">
+          <span class="tr-fact-label">${icon('history', { size: 15 })}Letztes Mal</span>
+          <span class="tr-fact-value num">${sessions.length ? esc(lastTimeText(sessions[0], def)) : 'Noch nicht trainiert'}</span>
+        </div>
+      </div>
+      ${recoHTML(reco)}
+      ${sessions.length ? `
+        <div class="tr-detail-sec">
+          <div class="tr-detail-h">Verlauf</div>
+          ${options.length > 1 ? `<div class="segmented sm" role="tablist" aria-label="Kennzahl">${options.map(([k, l]) => `<button type="button" role="tab" class="${metric === k ? 'active' : ''}" aria-selected="${metric === k}" data-metric="${k}">${esc(k === 'weight' ? 'Bestes Gewicht' : k === 'e1rm' ? 'Geschätztes 1RM' : l)}</button>`).join('')}</div>` : ''}
+          <div class="tr-chart" data-ref="chart">${exerciseChartHTML(def, sessions, metric)}</div>
+          ${sessions.length < 2 ? '<p class="tr-hint">Ab der zweiten Einheit siehst du hier, wie sich deine Werte entwickeln.</p>' : ''}
+        </div>` : ''}
+      ${prs.length ? `<div class="tr-detail-sec"><div class="tr-detail-h">Rekorde</div>${prListHTML(prs)}</div>` : ''}
+      <details class="card tr-details tr-detail-tips">
+        <summary>${icon('book', { size: 18 })}<span>Technik & Tipps</span>${icon('chevron-down', { size: 18, cls: 'tr-details-chev' })}</summary>
+        <div class="tr-details-body">${hasInfo || def.custom ? infoHTML(def, { tags: false }) : '<p class="tr-hint">Für diese Übung sind keine Tipps hinterlegt.</p>'}</div>
+      </details>
+    </div>`;
+
+  const footer = def.missing && !sessions.length
+    ? null
+    : `${canAdd ? `<button type="button" class="btn" data-act="detail-add">${icon('plus', { size: 18 })}Zum Workout</button>` : ''}<a class="btn${canAdd ? '' : ' block'}" href="${esc(href({ exercise: exerciseId }))}" data-act="detail-more">${icon('chart', { size: 18 })}Alle Sätze</a>`;
+
+  const sheet = openSheet({ title: name, body, footer, full: true, className: SHEET_CLASS });
+  sheet.el.addEventListener('click', (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+    const m = t.closest('[data-metric]');
+    if (m) {
+      metric = m.dataset.metric;
+      sheet.body.querySelectorAll('[data-metric]').forEach((b) => {
+        const on_ = b === m;
+        b.classList.toggle('active', on_);
+        b.setAttribute('aria-selected', String(on_));
+      });
+      const chart = sheet.body.querySelector('[data-ref="chart"]');
+      if (chart) chart.innerHTML = exerciseChartHTML(def, sessions, metric);
+      return;
+    }
+    if (t.closest('[data-act="detail-more"]')) {
+      sheet.close();
+      return;
+    }
+    if (t.closest('[data-act="detail-add"]')) {
+      const cur = runningWorkout();
+      if (!cur || def.missing) return;
+      store.update('workouts', cur.id, { exercises: (cur.exercises || []).concat([newWorkoutExercise(def)]) });
+      sheet.close();
+      toast(`${def.name} hinzugefügt`, { type: 'success' });
+      navigate('training', { workout: cur.id });
+    }
   });
+  return sheet;
+}
+
+/** Mini-Verlauf (Sparkline) des besten Gewichts bzw. der meisten Wdh. pro Einheit. */
+function sparkHTML(def, sessions) {
+  const list = sessions.slice(0, SPARK_SESSIONS).reverse();
+  if (list.length < 2) return '';
+  const kind = kindFor(def, sessions.flatMap((s) => s.sets));
+  const metric = kind === 'weight' ? 'weight' : kind === 'assisted' ? 'assist' : 'reps';
+  const vals = list.map((s) => metricValue(metric, setsStats(s.sets)));
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const span = hi - lo || 1;
+  const W = 64;
+  const H = 24;
+  const pts = vals.map((v, i) => {
+    const x = (i * W) / (vals.length - 1);
+    const y = hi === lo ? H / 2 : H - 3 - ((v - lo) / span) * (H - 6);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const better = metric === 'assist' ? vals[vals.length - 1] < vals[0] : vals[vals.length - 1] > vals[0];
+  const last = pts[pts.length - 1].split(',');
+  return `<svg class="tr-spark${better ? ' up' : ''}" viewBox="-2 -2 ${W + 4} ${H + 4}" width="${W}" height="${H}" aria-hidden="true" focusable="false"><polyline points="${pts.join(' ')}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${last[0]}" cy="${last[1]}" r="2.4" fill="currentColor"/></svg>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,7 +1772,27 @@ function createEditor({ root, session, mode, onStats = () => {} }) {
   const active = mode === 'active';
   const ctx = new Map();
   let hist = new Map();
+  let estHist = null;
   const W = () => session.w;
+  const estimateHistory = () => {
+    if (!estHist) estHist = buildExerciseHistory(store.where('workouts', (w) => Boolean(w.endedAt) && w.id !== W().id));
+    return estHist;
+  };
+
+  /** Ohne eigenen Verlauf: geschätztes Startgewicht als Vorschlag (sonst Progression aus exercises.js). */
+  function startSuggestionFor(def, range) {
+    const est = startEstimate(def, { history: estimateHistory() });
+    if (!est) return suggestProgression([], range, def);
+    const load = def.assisted
+      ? `${kgText(est.weight)} Unterstützung`
+      : `${kgText(est.weight)}${est.perHand ? ' pro Hand' : ''}`;
+    return {
+      weight: est.weight,
+      reps: est.reps,
+      action: 'start',
+      text: `Vorschlag: ${load} × ${fmt.int(est.reps)} – ${estimateBasisText(est)}.`
+    };
+  }
   const listEl = () => root.querySelector('[data-ref="exlist"]');
 
   function placeholders(ex, i) {
@@ -1049,7 +1836,7 @@ function createEditor({ root, session, mode, onStats = () => {} }) {
     const last = sessions[0] || null;
     const prevSets = last ? last.sets : [];
     const range = ex.repRange || def.repRange || '';
-    const sugg = active ? suggestProgression(prevSets, range, def) : null;
+    const sugg = active ? (last ? suggestProgression(prevSets, range, def) : startSuggestionFor(def, range)) : null;
     ctx.set(ex.uid, { def, prevSets, sugg, last });
     const showW = usesWeight(def);
     const name = def.missing ? (ex.name || def.name) : def.name;
@@ -1088,6 +1875,7 @@ function createEditor({ root, session, mode, onStats = () => {} }) {
 
   function refreshHistory() {
     hist = active ? historyIndex({ exclude: W().id }) : historyIndex({ before: W() });
+    estHist = null;
   }
 
   function renderList() {
@@ -1287,7 +2075,7 @@ function createEditor({ root, session, mode, onStats = () => {} }) {
   async function editExNote(ex) {
     const v = await formSheet({
       title: 'Notiz zur Übung',
-      fields: [{ name: 'note', label: 'Notiz', type: 'textarea', value: ex.note || '', rows: 3, maxlength: 300, placeholder: 'z. B. Sitz auf Stufe 4, Griff eng', autofocus: true }]
+      fields: [{ name: 'note', label: 'Notiz', type: 'textarea', value: ex.note || '', rows: 3, maxlength: 300, placeholder: 'z. B. Sitz auf Stufe 4, Griff eng' }]
     });
     if (!v) return;
     ex.note = String(v.note || '').trim().slice(0, 300);
@@ -1346,7 +2134,7 @@ function createEditor({ root, session, mode, onStats = () => {} }) {
     const choice = await actionSheet({
       title: def.missing ? L.ex.name : def.name,
       actions: [
-        { label: 'Infos & Technik', value: 'info', icon: icon('info') },
+        { label: 'Details, Muskeln & Technik', value: 'info', icon: icon('info') },
         { label: 'Fortschritt ansehen', value: 'progress', icon: icon('chart') },
         { label: L.ex.note ? 'Notiz bearbeiten' : 'Notiz hinzufügen', value: 'note', icon: icon('note') },
         { label: 'Nach oben', value: 'up', icon: icon('arrow-up'), disabled: L.exIdx === 0 },
@@ -1359,7 +2147,7 @@ function createEditor({ root, session, mode, onStats = () => {} }) {
     if (idx === -1) return;
     const ex = W().exercises[idx];
     switch (choice) {
-      case 'info': openExerciseInfo(ex.exerciseId, ex.name); break;
+      case 'info': openExerciseDetail(ex.exerciseId, ex.name, { excludeId: active ? W().id : null, allowAdd: false }); break;
       case 'progress': session.saveNow(); navigate('training', { exercise: ex.exerciseId }); break;
       case 'note': editExNote(ex); break;
       case 'up': moveExercise(idx, -1); break;
@@ -1395,7 +2183,7 @@ function createEditor({ root, session, mode, onStats = () => {} }) {
       const L = locate(el);
       if (!L) return;
       switch (act) {
-        case 'ex-info': openExerciseInfo(L.ex.exerciseId, L.ex.name); break;
+        case 'ex-info': openExerciseDetail(L.ex.exerciseId, L.ex.name, { excludeId: active ? W().id : null, allowAdd: false }); break;
         case 'ex-menu': exMenu(L); break;
         case 'ex-note': editExNote(L.ex); break;
         case 'add-set': addSet(L); break;
@@ -1506,7 +2294,7 @@ function mountActive(root, id) {
   async function rename() {
     const v = await formSheet({
       title: 'Workout umbenennen',
-      fields: [{ name: 'name', label: 'Name', type: 'text', value: W().name, required: true, maxlength: 60, autofocus: true }]
+      fields: [{ name: 'name', label: 'Name', type: 'text', value: W().name, required: true, maxlength: 60 }]
     });
     if (!v || session.disposed) return;
     session.commit({ name: cleanName(v.name) || W().name });
@@ -1517,7 +2305,7 @@ function mountActive(root, id) {
   async function editNote() {
     const v = await formSheet({
       title: 'Notiz zum Workout',
-      fields: [{ name: 'note', label: 'Notiz', type: 'textarea', value: W().note || '', rows: 4, maxlength: 500, placeholder: 'z. B. Wie hast du dich gefühlt?', autofocus: true }]
+      fields: [{ name: 'note', label: 'Notiz', type: 'textarea', value: W().note || '', rows: 4, maxlength: 500, placeholder: 'z. B. Wie hast du dich gefühlt?' }]
     });
     if (!v || session.disposed) return;
     session.commit({ note: String(v.note || '').trim().slice(0, 500) });
@@ -1533,15 +2321,15 @@ function mountActive(root, id) {
     });
     if (!ok || session.disposed) return;
     session.dispose();
-    const removed = store.remove('workouts', id);
+    const undo = deleteWorkout(id);
     stopRest();
     navigate('training', null, { replace: true });
-    if (removed) {
+    if (undo) {
       toast('Workout verworfen', {
         actionText: 'Rückgängig',
         onAction: () => {
-          store.restore('workouts', removed);
-          navigate('training', { workout: removed.id });
+          undo();
+          navigate('training', { workout: id });
         }
       });
     }
@@ -1597,7 +2385,7 @@ function mountActive(root, id) {
       });
       if (!ok || session.disposed) return;
       session.dispose();
-      store.remove('workouts', id);
+      deleteWorkout(id);
       stopRest();
       navigate('training', null, { replace: true });
       toast('Workout verworfen');
@@ -1611,6 +2399,7 @@ function mountActive(root, id) {
     }
     session.dispose();
     stopRest();
+    syncWorkoutEvent(res, { create: true });
     pendingSummaryId = id;
     navigate('training', { workout: id }, { replace: true });
   }
@@ -1779,13 +2568,13 @@ function readCardHTML(ex, prIds) {
   }).join('');
   return `
     <article class="card tr-rex">
-      <a class="tr-rex-head" href="${esc(href({ exercise: ex.exerciseId }))}">
+      <button type="button" class="tr-rex-head" data-act="rex-detail" data-ex="${esc(ex.exerciseId)}" data-name="${esc(name)}">
         <span class="tr-ex-title">
           <span class="tr-ex-name">${esc(name)}${prIds.has(ex.exerciseId) ? `<span class="badge accent tr-pr-badge">${icon('trophy', { size: 12 })}PR</span>` : ''}</span>
           ${def.muscle ? `<span class="tr-ex-meta">${esc(def.muscle)}</span>` : ''}
         </span>
         ${icon('chevron-right', { size: 18 })}
-      </a>
+      </button>
       ${rows ? `<div class="tr-rsets">${rows}</div>` : '<p class="tr-hint">Keine Sätze gespeichert.</p>'}
       ${ex.note ? `<div class="tr-ex-line tr-ex-note">${icon('note', { size: 15 })}<span>${esc(ex.note)}</span></div>` : ''}
     </article>`;
@@ -1807,7 +2596,7 @@ function mountFinished(root, id) {
       <header class="view-header compact">
         <a class="vh-back" href="#training">${icon('chevron-left')}<span>Training</span></a>
         <h1 class="vh-title">${esc(w.name)}</h1>
-        <div class="vh-sub">${esc(fmtDate(w.date, 'full'))} · ${esc(timeOf(w.startedAt))} Uhr</div>
+        <div class="vh-sub">${esc(fmtDate(w.date, 'full'))}${num(w.startedAt) > 0 ? ` · ${esc(timeOf(w.startedAt))} Uhr` : ''}</div>
         <div class="vh-actions"><button type="button" class="icon-btn" data-act="w-menu" aria-label="Weitere Optionen">${icon('more')}</button></div>
       </header>
       <div class="view-body">
@@ -1881,36 +2670,63 @@ function mountFinished(root, id) {
     const target = parseISO(v.date);
     start.setFullYear(target.getFullYear(), target.getMonth(), target.getDate());
     const duration = Math.max(0, num(W().endedAt) - num(W().startedAt));
-    session.commit({ date: v.date, startedAt: start.getTime(), endedAt: start.getTime() + duration });
+    const res = session.commit({ date: v.date, startedAt: start.getTime(), endedAt: start.getTime() + duration });
+    if (res) {
+      syncWorkoutEvent(res);
+      const linked = store.where('planSlots', (s) => s.workoutId === id && s.date !== v.date);
+      if (linked.length) store.updateMany('planSlots', linked.map((s) => ({ id: s.id, date: v.date })));
+    }
     render();
     toast('Datum geändert', { type: 'success' });
+  }
+
+  async function changeStartTime() {
+    const w = W();
+    const v = await formSheet({
+      title: 'Startzeit ändern',
+      fields: [{ name: 'time', label: 'Start', type: 'time', value: num(w.startedAt) > 0 ? timeOf(w.startedAt) : '18:00', required: true }]
+    });
+    if (!v || session.disposed) return;
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(v.time || ''));
+    if (!m) {
+      toast('Bitte wähle eine gültige Uhrzeit.');
+      return;
+    }
+    const duration = Math.max(0, num(w.endedAt) - num(w.startedAt));
+    const start = isValidISO(w.date) ? parseISO(w.date) : new Date(num(w.startedAt) || Date.now());
+    start.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    const res = session.commit({ startedAt: start.getTime(), endedAt: start.getTime() + duration });
+    if (res) syncWorkoutEvent(res);
+    render();
   }
 
   async function changeDuration() {
     const cur = Math.max(1, Math.round(workoutMinutes(W())));
     const v = await formSheet({
       title: 'Dauer ändern',
-      fields: [{ name: 'min', label: 'Dauer in Minuten', type: 'number', step: 1, value: cur, min: 1, max: 600, required: true, autofocus: true }]
+      fields: [{ name: 'min', label: 'Dauer in Minuten', type: 'number', step: 1, value: cur, min: 1, max: 600, required: true }]
     });
     if (!v || session.disposed || !isNum(v.min)) return;
-    session.commit({ endedAt: num(W().startedAt) + Math.round(v.min) * 60000 });
+    const res = session.commit({ endedAt: num(W().startedAt) + Math.round(v.min) * 60000 });
+    if (res) syncWorkoutEvent(res);
     render();
   }
 
   async function rename() {
     const v = await formSheet({
       title: 'Workout umbenennen',
-      fields: [{ name: 'name', label: 'Name', type: 'text', value: W().name, required: true, maxlength: 60, autofocus: true }]
+      fields: [{ name: 'name', label: 'Name', type: 'text', value: W().name, required: true, maxlength: 60 }]
     });
     if (!v || session.disposed) return;
-    session.commit({ name: cleanName(v.name) || W().name });
+    const res = session.commit({ name: cleanName(v.name) || W().name });
+    if (res) syncWorkoutEvent(res, { title: true });
     render();
   }
 
   async function editNote() {
     const v = await formSheet({
       title: 'Notiz zum Workout',
-      fields: [{ name: 'note', label: 'Notiz', type: 'textarea', value: W().note || '', rows: 4, maxlength: 500, autofocus: true }]
+      fields: [{ name: 'note', label: 'Notiz', type: 'textarea', value: W().note || '', rows: 4, maxlength: 500 }]
     });
     if (!v || session.disposed) return;
     session.commit({ note: String(v.note || '').trim().slice(0, 500) });
@@ -1919,14 +2735,14 @@ function mountFinished(root, id) {
 
   function remove() {
     session.dispose();
-    const removed = store.remove('workouts', id);
+    const undo = deleteWorkout(id);
     navigate('training', null, { replace: true });
-    if (removed) {
+    if (undo) {
       toast('Workout gelöscht', {
         actionText: 'Rückgängig',
         onAction: () => {
-          store.restore('workouts', removed);
-          navigate('training', { workout: removed.id });
+          undo();
+          navigate('training', { workout: id });
         }
       });
     }
@@ -1939,7 +2755,9 @@ function mountFinished(root, id) {
       const base = newWorkoutExercise(def, workSets(ex).length || DEFAULT_SETS, ex.repRange);
       return def.missing ? { ...base, name: ex.name } : base;
     });
-    startWorkout({ name: W().name, exercises, planId: W().planId || null, planDay: W().planDay ?? null, templateId: W().templateId || null });
+    const plan = W().planId ? store.get('trainingPlans', W().planId) : null;
+    const day = plan ? findDay(plan, W().dayId) : null;
+    startWorkout({ name: W().name, exercises, planId: day ? plan.id : null, dayId: day ? day.id : null, templateId: W().templateId || null });
   }
 
   async function menu() {
@@ -1949,7 +2767,8 @@ function mountFinished(root, id) {
         { label: 'Bearbeiten', value: 'edit', icon: icon('edit') },
         { label: 'Umbenennen', value: 'rename', icon: icon('tag') },
         { label: 'Datum ändern', value: 'date', icon: icon('calendar') },
-        { label: 'Dauer ändern', value: 'duration', icon: icon('clock'), sub: fmtDuration(workoutMinutes(W())) },
+        { label: 'Startzeit ändern', value: 'time', icon: icon('clock'), sub: num(W().startedAt) > 0 ? `${timeOf(W().startedAt)} Uhr` : '' },
+        { label: 'Dauer ändern', value: 'duration', icon: icon('timer'), sub: fmtDuration(workoutMinutes(W())) },
         { label: W().note ? 'Notiz bearbeiten' : 'Notiz hinzufügen', value: 'note', icon: icon('note') },
         { label: 'Als Vorlage speichern', value: 'template', icon: icon('bookmark') },
         { label: 'Nochmal trainieren', value: 'repeat', icon: icon('repeat') },
@@ -1961,6 +2780,7 @@ function mountFinished(root, id) {
       case 'edit': editing = true; render(); break;
       case 'rename': rename(); break;
       case 'date': changeDate(); break;
+      case 'time': changeStartTime(); break;
       case 'duration': changeDuration(); break;
       case 'note': editNote(); break;
       case 'template': saveAsTemplate(W()); break;
@@ -1974,6 +2794,7 @@ function mountFinished(root, id) {
     switch (el.dataset.act) {
       case 'w-menu': menu(); break;
       case 'w-note': editNote(); break;
+      case 'rex-detail': openExerciseDetail(el.dataset.ex, el.dataset.name || ''); break;
       case 'edit': editing = true; render(); window.scrollTo(0, 0); break;
       case 'edit-done': stopEditing(); break;
       case 'repeat': repeat(); break;
@@ -2041,16 +2862,6 @@ function bodyweightEntries() {
     .sort((a, b) => a.date.localeCompare(b.date) || num(a.createdAt) - num(b.createdAt));
 }
 
-function syncSettingsWeight(entry) {
-  const list = bodyweightEntries();
-  const latest = list[list.length - 1];
-  if (!latest || latest.id !== entry.id) return;
-  const kg = round1(num(latest.kg));
-  if (kg < SETTINGS_BW_MIN || kg > SETTINGS_BW_MAX) return;
-  if (Math.abs(num(store.settings().bodyweight) - kg) < 0.05) return;
-  store.setSetting('bodyweight', kg);
-}
-
 function signed(diff, digits = 1) {
   const sign = diff > 0.0001 ? '+' : diff < -0.0001 ? '−' : '±';
   return `${sign}${fmt.num(Math.abs(diff), digits)}`;
@@ -2077,7 +2888,7 @@ async function addBodyweight(prefill = {}) {
   const v = await formSheet({
     title: prefill.id ? 'Gewicht bearbeiten' : 'Gewicht eintragen',
     fields: [
-      { name: 'kg', label: 'Gewicht (kg)', type: 'number', value: isNum(prefill.kg) ? Number(prefill.kg) : fallbackKg, min: BW_MIN, max: BW_MAX, required: true, placeholder: 'z. B. 75,4', autofocus: true, half: true },
+      { name: 'kg', label: 'Gewicht (kg)', type: 'number', value: isNum(prefill.kg) ? Number(prefill.kg) : fallbackKg, min: BW_MIN, max: BW_MAX, required: true, placeholder: 'z. B. 75,4', half: true },
       { name: 'date', label: 'Datum', type: 'date', value: prefill.date || todayISO(), max: todayISO(), required: true, half: true }
     ],
     submitText: 'Speichern',
@@ -2096,42 +2907,41 @@ async function addBodyweight(prefill = {}) {
   const kg = round2(Number(v.kg));
   let saved;
   let undo = null;
-  if (prefill.id) {
-    // Nur ein Eintrag pro Tag: einen anderen Eintrag am Zieldatum ersetzen (mit Rückgängig)
-    const clash = store.where('bodyweight', (b) => b.date === v.date && b.id !== prefill.id)[0];
-    const removedClash = clash ? store.remove('bodyweight', clash.id) : null;
-    const before = { kg: prefill.kg, date: prefill.date };
-    saved = store.update('bodyweight', prefill.id, { kg, date: v.date });
-    if (saved && removedClash) {
-      undo = () => {
-        store.update('bodyweight', prefill.id, before);
-        store.restore('bodyweight', removedClash);
-      };
-    }
-  } else {
-    const existing = store.where('bodyweight', (b) => b.date === v.date)[0];
-    if (existing) {
-      const beforeKg = existing.kg;
-      saved = store.update('bodyweight', existing.id, { kg });
-      if (saved && num(beforeKg) !== kg) undo = () => store.update('bodyweight', existing.id, { kg: beforeKg });
+  // settings.bodyweight und die Tagesziele setzt der Store-Hook; bei angepassten Zielen zeigt app.js den Hinweis.
+  let goalsToast = false;
+  const onGoals = () => { goalsToast = true; };
+  window.addEventListener('store:goals', onGoals);
+  try {
+    if (prefill.id) {
+      // Nur ein Eintrag pro Tag: einen anderen Eintrag am Zieldatum ersetzen (mit Rückgängig)
+      const clash = store.where('bodyweight', (b) => b.date === v.date && b.id !== prefill.id)[0];
+      const removedClash = clash ? store.remove('bodyweight', clash.id) : null;
+      const before = { kg: prefill.kg, date: prefill.date };
+      saved = store.update('bodyweight', prefill.id, { kg, date: v.date });
+      if (saved && removedClash) {
+        undo = () => {
+          store.update('bodyweight', prefill.id, before);
+          store.restore('bodyweight', removedClash);
+        };
+      }
     } else {
-      saved = store.add('bodyweight', { date: v.date, kg });
+      const existing = store.where('bodyweight', (b) => b.date === v.date)[0];
+      if (existing) {
+        const beforeKg = existing.kg;
+        saved = store.update('bodyweight', existing.id, { kg });
+        if (saved && num(beforeKg) !== kg) undo = () => store.update('bodyweight', existing.id, { kg: beforeKg });
+      } else {
+        saved = store.add('bodyweight', { date: v.date, kg });
+      }
     }
+  } finally {
+    window.removeEventListener('store:goals', onGoals);
   }
   if (saved) {
-    syncSettingsWeight(saved);
     haptic();
     if (undo) {
-      const revert = undo;
-      toast(`Eintrag vom ${fmtDate(v.date, 'medium')} ersetzt`, {
-        actionText: 'Rückgängig',
-        onAction: () => {
-          revert();
-          const list = bodyweightEntries();
-          if (list.length) syncSettingsWeight(list[list.length - 1]);
-        }
-      });
-    } else {
+      toast(`Eintrag vom ${fmtDate(v.date, 'medium')} ersetzt`, { actionText: 'Rückgängig', onAction: undo });
+    } else if (!goalsToast) {
       toast('Gewicht gespeichert', { type: 'success' });
     }
   }
@@ -2262,10 +3072,10 @@ function mountLibrary(root) {
       ? `${info.sessions.length}× · zuletzt ${relDay(info.sessions[0].workout.date)}: ${setsSummary(info.sessions[0].sets, def)}`
       : [def.muscle, def.equipment, def.custom ? 'Eigene' : ''].filter(Boolean).join(' · ');
     return `
-      <a class="list-item tappable" href="${esc(href({ exercise: def.id }))}">
+      <button type="button" class="list-item tappable" data-detail="${esc(def.id)}" data-name="${esc(def.name)}">
         <span class="li-main"><span class="li-title">${esc(def.name)}</span><span class="li-sub">${esc(sub)}</span></span>
-        <span class="li-end">${info ? `<span class="badge">${esc(fmt.int(info.sessions.length))}×</span>` : ''}${icon('chevron-right', { size: 18 })}</span>
-      </a>`;
+        <span class="li-end">${info ? sparkHTML(def, info.sessions) || `<span class="badge">${esc(fmt.int(info.sessions.length))}×</span>` : ''}${icon('chevron-right', { size: 18 })}</span>
+      </button>`;
   };
 
   const render = () => {
@@ -2334,6 +3144,7 @@ function mountLibrary(root) {
       const created = await createCustomExercise(libState.q);
       if (created) navigate('training', { exercise: created.id });
     }),
+    on(root, 'click', '[data-detail]', (e, el) => openExerciseDetail(el.dataset.detail, el.dataset.name || '')),
     store.subscribe('customExercises', render),
     store.subscribe('workouts', render)
   ];
@@ -2433,51 +3244,21 @@ function mountExercise(root, id) {
         </div>
       </section>` : '';
 
-    const next = sessions.length ? suggestProgression(sessions[0].sets, def.repRange, def) : null;
-    const nextHTML = next && next.text ? `
-      <div class="tr-ex-line tr-ex-sugg tr-next" data-action="${esc(next.action)}">${icon(suggIcon(next.action), { size: 16 })}<span><b>Nächstes Mal:</b> ${esc(next.text)}</span></div>` : '';
+    const reco = def.missing ? null : recommendation(def, sessions);
+    const recoBlock = reco ? `<section class="section">${recoHTML(reco)}</section>` : '';
 
-    let prHTML = '';
-    if (sessions.length) {
-      const prs = [];
-      const dateOf = (set) => {
-        const s = sessions.find((x) => x.sets.includes(set));
-        return s ? relDay(s.workout.date) : '';
-      };
-      if (kind === 'weight') {
-        if (st.heavy) prs.push(['Schwerstes Gewicht', setLong(st.heavy, def), dateOf(st.heavy)]);
-        if (st.e1rmSet) prs.push(['Bestes 1RM (geschätzt)', kgText(st.e1rm, 1), `aus ${setLong(st.e1rmSet, def)}`]);
-        if (st.repsSet) prs.push(['Meiste Wdh.', setLong(st.repsSet, def), dateOf(st.repsSet)]);
-        let best = null;
-        sessions.forEach((s) => {
-          const v = setsStats(s.sets).vol;
-          if (!best || v > best.v) best = { v, s };
-        });
-        if (best && best.v > 0) prs.push(['Bestes Volumen', volText(best.v), relDay(best.s.workout.date)]);
-      } else {
-        if (st.repsSet) prs.push([kind === 'time' ? 'Längster Satz' : 'Meiste Wdh.', setLong(st.repsSet, def), dateOf(st.repsSet)]);
-        if (kind === 'assisted') {
-          const least = allSets.reduce((a, b) => (num(b.weight) < num(a.weight) ? b : a), allSets[0]);
-          prs.push(['Wenigste Hilfe', kgText(num(least.weight)), dateOf(least)]);
-        }
-        let best = null;
-        sessions.forEach((s) => {
-          const v = setsStats(s.sets).totalReps;
-          if (!best || v > best.v) best = { v, s };
-        });
-        if (best) prs.push([kind === 'time' ? 'Meiste Zeit in einer Einheit' : 'Meiste Wdh. in einer Einheit', `${fmt.int(best.v)}${kind === 'time' ? unitSuffix(def) : `${NBSP}Wdh.`}`, relDay(best.s.workout.date)]);
-      }
-      prHTML = `
-        <section class="section">
-          <div class="section-head"><h2 class="section-title">Rekorde</h2></div>
-          <div class="list">${prs.map(([label, value, sub]) => `
-            <div class="list-item">
-              <span class="li-icon tr-pr-icon">${icon('trophy', { size: 18 })}</span>
-              <span class="li-main"><span class="li-title">${esc(label)}</span>${sub ? `<span class="li-sub">${esc(sub)}</span>` : ''}</span>
-              <span class="li-end tr-pr-value num">${esc(value)}</span>
-            </div>`).join('')}</div>
-        </section>`;
-    }
+    const prs = prItems(def, sessions);
+    const prHTML = prs.length ? `
+      <section class="section">
+        <div class="section-head"><h2 class="section-title">Rekorde</h2></div>
+        ${prListHTML(prs)}
+      </section>` : '';
+
+    const visualHTML = def.missing ? '' : `
+      <section class="section">
+        <div class="card pad tr-visual-card">${exerciseVisualHTML(def, { size: 160 })}</div>
+        ${sessions.length ? `<div class="tr-facts mt-2"><div class="tr-fact"><span class="tr-fact-label">${icon('history', { size: 15 })}Letztes Mal</span><span class="tr-fact-value num">${esc(lastTimeText(sessions[0], def))}</span></div></div>` : ''}
+      </section>`;
 
     const histHTML = sessions.length ? `
       <section class="section">
@@ -2522,7 +3303,9 @@ function mountExercise(root, id) {
           <section class="section">
             <button type="button" class="btn primary block" data-act="add-running">${icon('plus', { size: 18 })}Zum laufenden Workout hinzufügen</button>
           </section>` : ''}
-        ${statsHTML ? `<section class="section">${statsHTML}${nextHTML}</section>` : ''}
+        ${visualHTML}
+        ${recoBlock}
+        ${statsHTML ? `<section class="section">${statsHTML}</section>` : ''}
         ${chartHTML}
         ${prHTML}
         ${histHTML}
@@ -2617,7 +3400,7 @@ function mountHistory(root) {
 }
 
 // ---------------------------------------------------------------------------
-// Übersicht
+// Übersicht: laufendes Workout
 // ---------------------------------------------------------------------------
 
 function liveCardHTML(w) {
@@ -2634,99 +3417,358 @@ function liveCardHTML(w) {
     </a>`;
 }
 
-function weekHTML(finished) {
-  const ws = Number(store.settings().weekStart) === 0 ? 0 : 1;
+// ---------------------------------------------------------------------------
+// Wochenplan (Slots der aktuellen bzw. nächsten Woche)
+// ---------------------------------------------------------------------------
+
+/** Status einer geplanten Einheit: done | running | skipped | missed | today | planned */
+function slotStatus(slot, today = todayISO()) {
+  if (slot.workoutId) {
+    const w = store.get('workouts', slot.workoutId);
+    if (w) return w.endedAt ? 'done' : 'running';
+  }
+  if (slot.skipped) return 'skipped';
+  if (slot.date < today) return 'missed';
+  if (slot.date === today) return 'today';
+  return 'planned';
+}
+
+const SLOT_STATUS_TEXT = {
+  done: 'Erledigt',
+  running: 'Läuft',
+  skipped: 'Übersprungen',
+  missed: 'Verpasst',
+  today: 'Heute',
+  planned: 'Geplant'
+};
+
+/** Anzeigename einer Einheit: Plan-Tag, sonst Name des verknüpften Workouts. */
+function slotLabel(slot) {
+  const name = dayNameOf(slot.planId, slot.dayId);
+  if (name) return name;
+  const w = slot.workoutId ? store.get('workouts', slot.workoutId) : null;
+  return w ? cleanName(w.name, 40) || 'Training' : 'Training';
+}
+
+/** Slots einer Woche, die angezeigt werden: aktiver Plan + alle mit Workout verknüpften. */
+function weekSlots(ws) {
+  const plan = activePlan();
+  return slotsBetween(ws, addDays(ws, 6)).filter((s) => s.workoutId || (plan && s.planId === plan.id));
+}
+
+function weekPlanHTML(finished) {
   const today = todayISO();
-  const from = startOfWeek(today, ws);
-  const days = rangeDays(from, addDays(from, 6));
-  const inWeek = finished.filter((w) => w.date >= days[0] && w.date <= days[6]);
-  const trained = new Set(inWeek.map((w) => w.date));
-  const vol = inWeek.reduce((sum, w) => sum + workoutStats(w).vol, 0);
+  const plan = activePlan();
+  const ws = addDays(weekStartOf(today), weekTab * 7);
+  const days = rangeDays(ws, addDays(ws, 6));
+  const slots = weekSlots(ws);
+  const doneIn = finished.filter((w) => w.date >= days[0] && w.date <= days[6]);
+  const trained = new Set(doneIn.map((w) => w.date));
+
   const cells = days.map((d) => {
-    const on_ = trained.has(d);
-    const cls = ['tr-day', on_ ? 'on' : '', d === today ? 'today' : '', d > today ? 'future' : ''].filter(Boolean).join(' ');
+    const daySlots = slots.filter((s) => s.date === d);
+    const visible = daySlots.find((s) => !s.skipped) || daySlots[0] || null;
+    const status = visible ? slotStatus(visible, today) : '';
+    const on_ = trained.has(d) || status === 'done';
+    const label = visible ? slotLabel(visible) : (trained.has(d) ? 'Training' : '');
+    const cls = [
+      'tr-day',
+      on_ ? 'on' : '',
+      visible && !on_ ? `slot ${status}` : '',
+      d === today ? 'today' : '',
+      d > today ? 'future' : ''
+    ].filter(Boolean).join(' ');
+    const aria = `${fmtDate(d, 'long')}${label ? `: ${label}` : ''}${visible ? ` (${SLOT_STATUS_TEXT[status]})` : on_ ? ' (trainiert)' : ''}`;
     return `
-      <div class="${cls}">
+      <button type="button" class="${cls}" data-cell="${esc(d)}" aria-label="${esc(aria)}">
         <span class="tr-day-l">${esc(weekdayShort(d))}</span>
-        <span class="tr-day-n" aria-label="${esc(`${fmtDate(d, 'long')}${on_ ? ': trainiert' : ''}`)}">${on_ ? icon('check', { size: 15 }) : parseISO(d).getDate()}</span>
-      </div>`;
+        <span class="tr-day-n">${on_ ? icon('check', { size: 15 }) : parseISO(d).getDate()}</span>
+        <span class="tr-day-tag">${esc(label)}</span>
+      </button>`;
   }).join('');
-  const count = inWeek.length;
+
+  const planned = slots.filter((s) => !s.skipped);
+  const summary = planned.length
+    ? planned.map((s) => `${weekdayShort(s.date)} ${slotLabel(s)}`).join(' · ')
+    : plan
+      ? (trainingWeekdays().length ? 'Keine Einheiten geplant' : 'Keine Trainingstage festgelegt')
+      : '';
+  const doneCount = doneIn.length;
+  const goal = plan ? planned.length : trainingWeekdays().length;
+  const vol = doneIn.reduce((sum, w) => sum + workoutStats(w).vol, 0);
+  const countText = goal
+    ? `<b class="num">${esc(fmt.int(doneCount))}</b> von ${esc(fmt.int(goal))} ${goal === 1 ? 'Einheit' : 'Einheiten'}`
+    : `<b class="num">${esc(fmt.int(doneCount))}</b> ${doneCount === 1 ? 'Training' : 'Trainings'}`;
+
   return `
     <div class="card pad tr-week-card">
-      <div class="tr-week">${cells}</div>
-      <div class="tr-week-foot">
-        <span><b class="num">${esc(fmt.int(count))}</b> ${count === 1 ? 'Training' : 'Trainings'} diese Woche</span>
-        ${vol > 0 ? `<span class="muted num">${esc(volText(vol))}</span>` : `<span class="muted">KW ${esc(String(isoWeek(today)))}</span>`}
+      <div class="segmented sm tr-week-tabs" role="tablist" aria-label="Woche">
+        ${[[0, 'Diese Woche'], [1, 'Nächste Woche']].map(([k, l]) => `<button type="button" role="tab" class="${weekTab === k ? 'active' : ''}" aria-selected="${weekTab === k}" data-week="${k}">${esc(l)}</button>`).join('')}
       </div>
+      <div class="tr-week">${cells}</div>
+      ${summary ? `<p class="tr-week-sum">${esc(summary)}</p>` : ''}
+      <div class="tr-week-foot">
+        <span>${weekTab === 0 ? countText : esc(`KW ${isoWeek(ws)} · ${fmtDate(ws, 'medium')} – ${fmtDate(days[6], 'medium')}`)}</span>
+        ${weekTab === 0 ? (vol > 0 ? `<span class="muted num">${esc(volText(vol))}</span>` : `<span class="muted">KW ${esc(String(isoWeek(ws)))}</span>`) : ''}
+      </div>
+      ${plan ? '<p class="tr-week-hint">Tipp auf einen Tag, um eine Einheit zu verschieben, zu überspringen oder einzuplanen.</p>' : ''}
     </div>`;
 }
 
-function tipsHTML(open) {
+/** Auswahl eines neuen Datums für eine Einheit (heute bis Ende nächster Woche). */
+async function pickSlotDate(slot) {
+  const today = todayISO();
+  const last = addDays(weekStartOf(today), 13);
+  const busy = new Set(store.where('planSlots', (s) => s.id !== slot.id && s.planId === slot.planId && !s.skipped).map((s) => s.date));
+  const weekdays = trainingWeekdays();
+  const actions = rangeDays(today, last).filter((d) => d !== slot.date).map((d) => {
+    const diff = daysBetween(today, d);
+    const tags = [diff === 0 ? 'Heute' : diff === 1 ? 'Morgen' : '', weekdays.includes(isoWeekday(d)) ? 'Trainingstag' : '', busy.has(d) ? 'schon belegt' : ''].filter(Boolean);
+    return {
+      label: `${weekdayShort(d)}, ${fmtDate(d, 'short')}`,
+      sub: tags.join(' · '),
+      value: d,
+      icon: icon('calendar'),
+      disabled: busy.has(d)
+    };
+  });
+  return actionSheet({ title: 'Verschieben auf …', actions });
+}
+
+async function slotMenu(slotId) {
+  const slot = store.get('planSlots', slotId);
+  if (!slot) return;
+  if (slot.workoutId && store.get('workouts', slot.workoutId)) {
+    navigate('training', { workout: slot.workoutId });
+    return;
+  }
+  const plan = store.get('trainingPlans', slot.planId);
+  const today = todayISO();
+  const name = slotLabel(slot);
+  const actions = [];
+  if (slot.date === today && !slot.skipped && plan && findDay(plan, slot.dayId)) {
+    actions.push({ label: `${name} jetzt starten`, value: 'start', icon: icon('play') });
+  }
+  if (slot.skipped) {
+    actions.push({ label: 'Wieder einplanen', value: 'unskip', icon: icon('repeat') });
+  } else {
+    actions.push({ label: 'Auf anderen Tag verschieben', value: 'move', icon: icon('calendar') });
+    actions.push({ label: 'Überspringen', value: 'skip', sub: 'Der nächste Plan-Tag rückt nach.', icon: icon('chevrons-right') });
+  }
+  if (slot.manual) actions.push({ label: 'Einheit entfernen', value: 'remove', icon: icon('trash'), danger: true });
+
+  const choice = await actionSheet({ title: `${weekdayLong(slot.date)}, ${fmtDate(slot.date, 'short')} · ${name}`, actions });
+  const fresh = store.get('planSlots', slotId);
+  if (!choice || !fresh) return;
+
+  if (choice === 'start') {
+    if (!(await ensureNoRunning())) return;
+    const p = store.get('trainingPlans', fresh.planId);
+    if (p && findDay(p, fresh.dayId)) startPlanDay(p, fresh.dayId, fresh.id);
+    return;
+  }
+  if (choice === 'move') {
+    const date = await pickSlotDate(fresh);
+    if (!date || !isValidISO(date)) return;
+    const before = { date: fresh.date, skipped: Boolean(fresh.skipped) };
+    store.update('planSlots', fresh.id, { date, skipped: false });
+    syncPlanSlots();
+    toast(`Verschoben auf ${weekdayShort(date)}, ${fmtDate(date, 'short')}`, {
+      actionText: 'Rückgängig',
+      onAction: () => {
+        if (store.update('planSlots', fresh.id, before)) syncPlanSlots();
+      }
+    });
+    return;
+  }
+  if (choice === 'skip' || choice === 'unskip') {
+    const skipped = choice === 'skip';
+    store.update('planSlots', fresh.id, { skipped });
+    syncPlanSlots();
+    if (skipped) {
+      toast(`${name} übersprungen`, {
+        actionText: 'Rückgängig',
+        onAction: () => {
+          if (store.update('planSlots', fresh.id, { skipped: false })) syncPlanSlots();
+        }
+      });
+    }
+    return;
+  }
+  if (choice === 'remove') {
+    const removed = store.remove('planSlots', fresh.id);
+    syncPlanSlots();
+    if (removed) {
+      toast('Einheit entfernt', {
+        actionText: 'Rückgängig',
+        onAction: () => {
+          store.restore('planSlots', removed);
+          syncPlanSlots();
+        }
+      });
+    }
+  }
+}
+
+/** Tipp auf einen Tag der Wochenleiste. */
+async function dayCellAction(date) {
+  if (!isValidISO(date)) return;
+  const today = todayISO();
+  const ws = weekStartOf(date);
+  const daySlots = weekSlots(ws).filter((s) => s.date === date);
+  const slot = daySlots.find((s) => !s.skipped) || daySlots[0];
+  if (slot) {
+    slotMenu(slot.id);
+    return;
+  }
+  const done = finishedWorkouts().filter((w) => w.date === date);
+  if (done.length === 1) {
+    navigate('training', { workout: done[0].id });
+    return;
+  }
+  if (done.length > 1) {
+    navigate('training', { view: 'history' });
+    return;
+  }
+  const plan = activePlan();
+  if (date < today) return;
+  if (!plan) {
+    toast('Mit einem aktiven Plan kannst du hier Einheiten einplanen.');
+    return;
+  }
+  if (!planDays(plan).length) {
+    toast('Leg in deinem Plan zuerst Trainingstage an.');
+    return;
+  }
+  const choice = await actionSheet({
+    title: `${weekdayLong(date)}, ${fmtDate(date, 'short')}`,
+    actions: [{ label: 'Training hier einplanen', sub: 'Der passende Plan-Tag wird automatisch gewählt.', value: 'add', icon: icon('calendar-plus') }]
+  });
+  if (choice !== 'add') return;
+  store.add('planSlots', { date, planId: plan.id, dayId: '', workoutId: null, manual: true, wd: weekdaysKey() });
+  syncPlanSlots();
+  toast('Training eingeplant', { type: 'success' });
+}
+
+// ---------------------------------------------------------------------------
+// Übersicht
+// ---------------------------------------------------------------------------
+
+function todayCardHTML(running) {
+  if (running) return liveCardHTML(running);
+  const plan = activePlan();
+  const today = todayISO();
+  const slot = todaySlot();
+
+  if (slot) {
+    const i = dayIndex(plan, slot.dayId);
+    const day = planDays(plan)[i];
+    const items = dayExercises(day);
+    return `
+      <div class="card pad tr-today">
+        <div class="tr-today-label">${icon('calendar-check', { size: 15 })}Heute · ${esc(planName(plan))}</div>
+        <div class="tr-today-title">${esc(dayName(day, i))}</div>
+        <div class="tr-today-sub">${esc(items.length ? `${plural(items.length, 'Übung', 'Übungen')} · ${exerciseNames(items, 4)}` : 'Noch keine Übungen – füg sie im Workout hinzu.')}</div>
+        <button type="button" class="btn primary block lg" data-act="start-slot" data-slot="${esc(slot.id)}">${icon('play')}Starten</button>
+        <div class="tr-today-more">
+          <button type="button" class="btn ghost sm" data-act="slot-menu" data-slot="${esc(slot.id)}">Verschieben oder überspringen</button>
+          <button type="button" class="btn ghost sm" data-act="start-sheet">Anderes Training</button>
+        </div>
+      </div>`;
+  }
+
+  const doneToday = plan
+    ? slotsBetween(today, today).find((s) => s.planId === plan.id && s.workoutId && slotStatus(s, today) === 'done')
+    : null;
+  const next = nextOpenSlot();
+  let info = '';
+  if (doneToday) {
+    info = `<div class="tr-today-label done">${icon('circle-check', { size: 15 })}Heute erledigt: ${esc(slotLabel(doneToday))}</div>`;
+  }
+  if (next) {
+    info += `<div class="tr-today-next">${icon('calendar', { size: 15 })}<span>Nächstes Training: <b>${esc(`${weekdayShort(next.date)}, ${fmtDate(next.date, 'short')}`)}</b> · ${esc(slotLabel(next))}</span></div>`;
+  }
+
+  if (plan) {
+    return `
+      <div class="card pad tr-today">
+        ${info || `<div class="tr-today-next">${icon('calendar', { size: 15 })}<span>Heute ist kein Training geplant.</span></div>`}
+        <button type="button" class="btn ${doneToday ? '' : 'primary '}block lg" data-act="start-sheet">${icon('plus')}${doneToday || next ? 'Zusätzlich trainieren' : 'Workout starten'}</button>
+      </div>`;
+  }
+
+  const hasPlans = allPlans().length > 0;
   return `
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">Anfänger-Tipps</h2>
-        <button type="button" data-act="toggle-tips" aria-expanded="${open}">${open ? 'Einklappen' : 'Anzeigen'}${icon(open ? 'chevron-up' : 'chevron-down', { size: 16 })}</button>
-      </div>
-      ${open ? `<div class="vstack gap-2">${BEGINNER_TIPS.map((t, i) => `
-        <details class="card tr-details tr-tip">
-          <summary><span class="tr-tip-no num">${i + 1}</span><span>${esc(t.title)}</span>${icon('chevron-down', { size: 18, cls: 'tr-details-chev' })}</summary>
-          <div class="tr-details-body"><p>${esc(t.text)}</p></div>
-        </details>`).join('')}</div>`
-        : `<button type="button" class="card pad tr-tips-teaser" data-act="toggle-tips">${icon('book', { size: 20 })}<span>${esc(`${BEGINNER_TIPS.length} kurze Tipps zu Technik, Steigerung und Regeneration`)}</span>${icon('chevron-right', { size: 18 })}</button>`}
-    </section>`;
+    <div class="vstack gap-2">
+      <button type="button" class="btn primary block lg" data-act="start-sheet">${icon('play')}Workout starten</button>
+      <a class="card pad tr-cta" href="${esc(href(hasPlans ? { view: 'plans' } : { view: 'plans', create: 1 }))}">
+        <span class="tr-cta-title">${icon('list-checks', { size: 20 })}${hasPlans ? 'Keinen Plan aktiv' : 'Mein Plan'}</span>
+        <span class="tr-hint">${hasPlans
+          ? 'Aktiviere einen deiner Pläne – dann plant die App deine Woche und sagt dir, was heute dran ist.'
+          : 'Erstell deinen eigenen Trainingsplan, z. B. Push/Pull/Beine. Die Tage wechseln sich automatisch ab.'}</span>
+      </a>
+    </div>`;
+}
+
+function exerciseProgressHTML(done) {
+  return `
+    <div class="list">
+      ${done.slice(0, 3).map((d) => `
+        <button type="button" class="list-item tappable" data-detail="${esc(d.id)}" data-name="${esc(d.def.name)}">
+          <span class="li-main"><span class="li-title">${esc(d.def.name)}</span><span class="li-sub">${esc(`${relDay(d.sessions[0].workout.date)}: ${setsSummary(d.sessions[0].sets, d.def)}`)}</span></span>
+          <span class="li-end">${sparkHTML(d.def, d.sessions)}${icon('chevron-right', { size: 18 })}</span>
+        </button>`).join('')}
+      <a class="list-item tappable" href="${esc(href({ view: 'exercises' }))}">
+        <span class="li-icon">${icon('book', { size: 18 })}</span>
+        <span class="li-main"><span class="li-title">${done.length ? 'Alle Übungen & Bibliothek' : 'Übungsbibliothek'}</span><span class="li-sub">${esc(done.length ? `${plural(done.length, 'Übung', 'Übungen')} trainiert · Fortschritt & Rekorde` : 'Mit Animation, Muskeln und Startgewicht')}</span></span>
+        <span class="li-end">${icon('chevron-right', { size: 18 })}</span>
+      </a>
+    </div>`;
+}
+
+/** Re-Render gebündelt (mehrere Store-Events direkt hintereinander → ein Render). */
+function renderScheduler(render) {
+  let queued = false;
+  let alive = true;
+  const schedule = () => {
+    if (queued || !alive) return;
+    queued = true;
+    Promise.resolve().then(() => {
+      queued = false;
+      if (alive) render();
+    });
+  };
+  schedule.stop = () => { alive = false; };
+  return schedule;
 }
 
 function mountOverview(root) {
+  syncPlanSlots();
+
   const render = () => {
     const finished = finishedWorkouts();
     const running = runningWorkout();
     const today = todayISO();
-    const open = tipsOpen === null ? finished.length === 0 : tipsOpen;
-    const recommended = PLANS.find((p) => p.recommended) || PLANS[0];
-
-    const startHTML = running
-      ? liveCardHTML(running)
-      : `<div class="vstack gap-2">
-          <button type="button" class="btn primary block lg" data-act="start-empty">${icon('plus')}Leeres Workout starten</button>
-          <button type="button" class="btn block lg" data-act="start-plan">${icon('list')}Aus Plan starten</button>
-        </div>`;
+    const plan = activePlan();
 
     const historyHTML = finished.length
       ? `<div class="list">${finished.slice(0, HISTORY_PREVIEW).map(workoutRowHTML).join('')}</div>`
       : `<div class="card"><div class="empty">
           <div class="empty-icon">${icon('dumbbell')}</div>
           <div class="empty-title">Noch kein Training</div>
-          <div class="empty-text">Starte mit dem Ganzkörper-Plan für Anfänger – ${esc(String(recommended.daysPerWeek))}× pro Woche, gut einstellbare Geräte, perfekt zum Reinkommen.</div>
-          ${running ? '' : `<button type="button" class="btn primary" data-act="start-recommended">${icon('play', { size: 18 })}${esc(recommended.days[0].name)} starten</button>`}
+          <div class="empty-text">Starte dein erstes Workout – Gewicht und Wiederholungen trägst du direkt beim Training ein.</div>
         </div></div>`;
-
-    const done = doneExercises();
-    const exHTML = `
-      <div class="list">
-        ${done.slice(0, 3).map((d) => `
-          <a class="list-item tappable" href="${esc(href({ exercise: d.id }))}">
-            <span class="li-icon">${icon('trending-up', { size: 18 })}</span>
-            <span class="li-main"><span class="li-title">${esc(d.def.name)}</span><span class="li-sub">${esc(`${relDay(d.sessions[0].workout.date)}: ${setsSummary(d.sessions[0].sets, d.def)}`)}</span></span>
-            <span class="li-end">${icon('chevron-right', { size: 18 })}</span>
-          </a>`).join('')}
-        <a class="list-item tappable" href="${esc(href({ view: 'exercises' }))}">
-          <span class="li-icon">${icon('book', { size: 18 })}</span>
-          <span class="li-main"><span class="li-title">${done.length ? 'Alle Übungen & Bibliothek' : 'Übungsbibliothek'}</span><span class="li-sub">${esc(done.length ? `${plural(done.length, 'Übung', 'Übungen')} trainiert · Fortschritt & Rekorde` : 'Mit Technik-Tipps und Startgewichten')}</span></span>
-          <span class="li-end">${icon('chevron-right', { size: 18 })}</span>
-        </a>
-      </div>`;
 
     const bw = bodyweightEntries();
     const latest = bw[bw.length - 1];
+    const trend = bwTrend(bw);
     const bwHTML = latest
       ? `<div class="card pad tr-bw-card">
           <div class="tr-bw-top">
             <div class="stat"><span class="stat-label">${esc(relDay(latest.date))}</span><span class="stat-value num">${esc(fmt.num(latest.kg, 2))}<span class="stat-unit">kg</span></span></div>
             <button type="button" class="btn sm" data-act="bw-add">${icon('plus', { size: 16 })}Eintragen</button>
           </div>
-          ${bwTrend(bw) ? `<div class="tr-bw-trend">${esc(bwTrend(bw))}</div>` : ''}
+          ${trend ? `<div class="tr-bw-trend">${esc(trend)}</div>` : ''}
           ${bw.length >= 2 ? `<div class="tr-chart">${bwChartHTML(bw.slice(-30), 110)}</div>` : ''}
         </div>`
       : `<button type="button" class="card pad tr-tips-teaser" data-act="bw-add">${icon('weight', { size: 20 })}<span>Trag dein Gewicht ein, um deinen Aufbau zu verfolgen.</span>${icon('plus', { size: 18 })}</button>`;
@@ -2736,14 +3778,18 @@ function mountOverview(root) {
         <div class="vh-sub">${esc(`KW ${isoWeek(today)} · ${fmtDate(today, 'medium')}`)}</div>
         <h1 class="vh-title">Training</h1>
         <div class="vh-actions">
+          <a class="icon-btn" href="${esc(href({ view: 'plans' }))}" aria-label="Meine Trainingspläne">${icon('list-checks')}</a>
           <a class="icon-btn" href="${esc(href({ view: 'exercises' }))}" aria-label="Übungen & Fortschritt">${icon('chart')}</a>
         </div>
       </header>
       <div class="view-body">
-        <section class="section">${startHTML}</section>
+        <section class="section">${todayCardHTML(running)}</section>
         <section class="section">
-          <div class="section-head"><h2 class="section-title">Diese Woche</h2></div>
-          ${weekHTML(finished)}
+          <div class="section-head">
+            <h2 class="section-title">Wochenplan</h2>
+            <a href="${esc(href(plan ? { plan: plan.id } : { view: 'plans' }))}">${esc(plan ? planName(plan) : 'Pläne')}${icon('chevron-right', { size: 16 })}</a>
+          </div>
+          ${weekPlanHTML(finished)}
         </section>
         <section class="section">
           <div class="section-head">
@@ -2754,7 +3800,7 @@ function mountOverview(root) {
         </section>
         <section class="section">
           <div class="section-head"><h2 class="section-title">Übungen & Fortschritt</h2></div>
-          ${exHTML}
+          ${exerciseProgressHTML(doneExercises())}
         </section>
         <section class="section">
           <div class="section-head">
@@ -2763,8 +3809,13 @@ function mountOverview(root) {
           </div>
           ${bwHTML}
         </section>
-        ${tipsHTML(open)}
       </div>`;
+  };
+
+  const schedule = renderScheduler(render);
+  const resync = () => {
+    syncPlanSlots();
+    schedule();
   };
 
   const updateLive = () => {
@@ -2777,25 +3828,20 @@ function mountOverview(root) {
   const offs = [
     on(root, 'click', '[data-act]', async (e, el) => {
       switch (el.dataset.act) {
-        case 'start-empty':
-          if (await ensureNoRunning()) startWorkout({ name: defaultWorkoutName(), exercises: [] });
+        case 'start-sheet':
+          openStartFlow();
           break;
-        case 'start-plan':
-          if (await ensureNoRunning()) openPlanSheet();
-          break;
-        case 'start-recommended': {
+        case 'start-slot': {
           if (!(await ensureNoRunning())) break;
-          const plan = PLANS.find((p) => p.recommended) || PLANS[0];
-          const next = nextPlanDay(plan.id);
-          startPlanDay(plan, next === null ? 0 : next);
+          const slot = store.get('planSlots', el.dataset.slot);
+          const plan = slot ? store.get('trainingPlans', slot.planId) : null;
+          if (plan && findDay(plan, slot.dayId)) startPlanDay(plan, slot.dayId, slot.id);
+          else openStartSheet();
           break;
         }
-        case 'toggle-tips': {
-          const cur = tipsOpen === null ? finishedWorkouts().length === 0 : tipsOpen;
-          tipsOpen = !cur;
-          render();
+        case 'slot-menu':
+          slotMenu(el.dataset.slot);
           break;
-        }
         case 'bw-add':
           addBodyweight();
           break;
@@ -2803,14 +3849,585 @@ function mountOverview(root) {
           break;
       }
     }),
-    store.subscribe('workouts', render),
-    store.subscribe('bodyweight', render),
-    store.subscribe('customExercises', render)
+    on(root, 'click', '[data-week]', (e, el) => {
+      weekTab = el.dataset.week === '1' ? 1 : 0;
+      render();
+    }),
+    on(root, 'click', '[data-cell]', (e, el) => dayCellAction(el.dataset.cell)),
+    on(root, 'click', '[data-detail]', (e, el) => openExerciseDetail(el.dataset.detail, el.dataset.name || '')),
+    store.subscribe('workouts', resync),
+    store.subscribe('trainingPlans', resync),
+    store.subscribe('settings', resync),
+    store.subscribe('planSlots', schedule),
+    store.subscribe('bodyweight', schedule),
+    store.subscribe('customExercises', schedule)
   ];
   const timer = setInterval(updateLive, 20000);
   render();
   return () => {
+    schedule.stop();
     clearInterval(timer);
+    offs.forEach((off) => off());
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Meine Pläne (Liste, Trainingstage)
+// ---------------------------------------------------------------------------
+
+function planDaysText(plan) {
+  const days = planDays(plan);
+  return days.length ? days.map((d, i) => dayName(d, i)).join(' · ') : 'Noch keine Tage';
+}
+
+function mountPlans(root, { create = false } = {}) {
+  syncPlanSlots();
+
+  const render = () => {
+    const plans = allPlans();
+    const activeId = store.settings().activePlanId;
+    const weekdays = trainingWeekdays();
+    const n = weekdays.length;
+
+    const listHTML = plans.length
+      ? `<div class="list">${plans.map((p) => {
+        const isActive = p.id === activeId;
+        return `
+          <a class="list-item tappable" href="${esc(href({ plan: p.id }))}">
+            <span class="li-icon">${icon(isActive ? 'calendar-check' : 'list', { size: 18 })}</span>
+            <span class="li-main">
+              <span class="li-title">${esc(planName(p))}</span>
+              <span class="li-sub">${esc(planDaysText(p))}</span>
+            </span>
+            <span class="li-end">${isActive ? '<span class="badge accent">Aktiv</span>' : ''}${icon('chevron-right', { size: 18 })}</span>
+          </a>`;
+      }).join('')}</div>`
+      : `<div class="card"><div class="empty">
+          <div class="empty-icon">${icon('list-checks')}</div>
+          <div class="empty-title">Noch kein eigener Plan</div>
+          <div class="empty-text">Starte mit einer Vorlage wie Push/Pull/Beine oder bau deinen Plan selbst. Die Tage wechseln sich automatisch ab.</div>
+          <button type="button" class="btn primary" data-act="new-plan">${icon('plus', { size: 18 })}Plan erstellen</button>
+        </div></div>`;
+
+    root.innerHTML = `
+      <header class="view-header">
+        <a class="vh-back" href="#training">${icon('chevron-left')}<span>Training</span></a>
+        <h1 class="vh-title">Meine Pläne</h1>
+        <div class="vh-actions"><button type="button" class="icon-btn" data-act="new-plan" aria-label="Neuen Plan erstellen">${icon('plus')}</button></div>
+      </header>
+      <div class="view-body">
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">Trainingstage</h2><span class="small muted">${esc(n ? `${n}× pro Woche` : 'keine')}</span></div>
+          <div class="card pad">
+            <div class="tr-wd" role="group" aria-label="Trainingstage">
+              ${WEEKDAYS_SHORT_MON.map((l, i) => {
+                const on_ = weekdays.includes(i + 1);
+                return `<button type="button" class="chip${on_ ? ' active' : ''}" data-wd="${i + 1}" aria-pressed="${on_}">${esc(l)}</button>`;
+              }).join('')}
+            </div>
+            <p class="tr-hint mt-2">An diesen Tagen plant die App automatisch deine Einheiten für diese und nächste Woche – die Plan-Tage wechseln sich der Reihe nach ab. Im Kalender landet erst das fertige Training.</p>
+          </div>
+        </section>
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">Pläne</h2>${plans.length ? `<button type="button" data-act="new-plan">${icon('plus', { size: 16 })}Neu</button>` : ''}</div>
+          ${listHTML}
+        </section>
+      </div>`;
+  };
+
+  const schedule = renderScheduler(render);
+  const offs = [
+    on(root, 'click', '[data-act="new-plan"]', () => createPlanFlow()),
+    on(root, 'click', '[data-wd]', (e, el) => {
+      const n = Number(el.dataset.wd);
+      const cur = trainingWeekdays();
+      const next = cur.includes(n) ? cur.filter((x) => x !== n) : cur.concat([n]);
+      if (!next.length) {
+        toast('Mindestens ein Trainingstag muss bleiben.');
+        return;
+      }
+      haptic();
+      if (setTrainingWeekdays(next)) syncPlanSlots({ force: true });
+    }),
+    store.subscribe('trainingPlans', schedule),
+    store.subscribe('settings', schedule)
+  ];
+  render();
+  if (create) {
+    try { history.replaceState(history.state, '', href({ view: 'plans' })); } catch (e) { /* ignorieren */ }
+    requestAnimationFrame(() => { if (root.isConnected) createPlanFlow(); });
+  }
+  return () => {
+    schedule.stop();
+    offs.forEach((off) => off());
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Plan bearbeiten (Tage, Übungen, Sätze/Wdh.)
+// ---------------------------------------------------------------------------
+
+/** Plan-Tage kopieren, mutieren und speichern. fn(days, plan) → false bricht ab. */
+function mutatePlan(planId, fn, { resync = false } = {}) {
+  const plan = store.get('trainingPlans', planId);
+  if (!plan) return null;
+  const days = planDays(plan).map((d) => ({ ...d, exercises: dayExercises(d).map((e) => ({ ...e })) }));
+  if (fn(days, plan) === false) return null;
+  const saved = store.update('trainingPlans', planId, { days });
+  if (saved && resync) syncPlanSlots();
+  return saved;
+}
+
+function normalizeReps(raw) {
+  const s = String(raw ?? '').replace(/\s+/g, '').replace(/[–—]/g, '-');
+  const m = /^(\d{1,3})(?:-(\d{1,3}))?$/.exec(s);
+  if (!m) return null;
+  const lo = Number(m[1]);
+  const hi = m[2] !== undefined ? Number(m[2]) : null;
+  if (lo <= 0 || (hi !== null && hi < lo)) return null;
+  return hi !== null && hi !== lo ? `${lo}-${hi}` : String(lo);
+}
+
+function planExRowHTML(item, i) {
+  const def = getDef(item.exerciseId);
+  const name = def.missing ? 'Gelöschte Übung' : def.name;
+  const sets = clamp(Math.round(num(item.sets)) || DEFAULT_SETS, 1, MAX_PLAN_SETS);
+  const reps = rangeText(item.reps || def.repRange || '');
+  const unit = unitOf(def) === 'reps' ? '' : unitSuffix(def);
+  return `
+    <button type="button" class="list-item tappable tr-pex" data-act="pex" data-i="${i}">
+      <span class="tr-pex-no num" aria-hidden="true">${i + 1}</span>
+      <span class="li-main">
+        <span class="li-title">${esc(name)}</span>
+        ${def.muscle ? `<span class="li-sub">${esc(def.muscle)}</span>` : ''}
+      </span>
+      <span class="li-end"><span class="tr-pex-sets num">${esc(`${sets} × ${reps || '–'}${unit}`)}</span>${icon('chevron-right', { size: 18 })}</span>
+    </button>`;
+}
+
+function mountPlanEditor(root, planId) {
+  const render = () => {
+    const plan = store.get('trainingPlans', planId);
+    if (!plan) {
+      root.innerHTML = `
+        <header class="view-header compact">
+          <a class="vh-back" href="${esc(href({ view: 'plans' }))}">${icon('chevron-left')}<span>Pläne</span></a>
+          <h1 class="vh-title">Plan nicht gefunden</h1>
+        </header>
+        <div class="view-body">
+          <div class="card"><div class="empty">
+            <div class="empty-icon">${icon('list-checks')}</div>
+            <div class="empty-title">Diesen Plan gibt es nicht (mehr)</div>
+            <div class="empty-text">Er wurde vielleicht gelöscht.</div>
+            <a class="btn" href="${esc(href({ view: 'plans' }))}">Zu meinen Plänen</a>
+          </div></div>
+        </div>`;
+      return;
+    }
+    const active = store.settings().activePlanId === plan.id;
+    const days = planDays(plan);
+    const weekdays = trainingWeekdays();
+
+    const statusHTML = active
+      ? `<div class="card pad tr-plan-status">
+          <span class="tr-plan-status-main">${icon('calendar-check', { size: 18 })}<span><b>Aktiver Plan</b><span class="tr-hint">${esc(weekdays.length ? `Trainingstage: ${weekdayNames(weekdays)} · ${weekdays.length}× pro Woche` : 'Keine Trainingstage festgelegt')}</span></span></span>
+          <a class="btn sm" href="${esc(href({ view: 'plans' }))}">Tage ändern</a>
+        </div>`
+      : `<div class="card pad tr-plan-status off">
+          <p class="tr-hint">Aktiviere den Plan, damit er deine Woche plant und dir zeigt, was heute dran ist.</p>
+          <button type="button" class="btn primary block" data-act="plan-activate">${icon('check', { size: 18 })}Als aktiven Plan nutzen</button>
+        </div>`;
+
+    const daysHTML = days.map((d, di) => {
+      const items = dayExercises(d);
+      return `
+        <article class="card tr-pday" data-day="${esc(d.id)}">
+          <div class="tr-pday-head">
+            <button type="button" class="tr-ex-title" data-act="day-rename">
+              <span class="tr-ex-name">${esc(dayName(d, di))}</span>
+              <span class="tr-ex-meta">${esc(`Tag ${di + 1} · ${plural(items.length, 'Übung', 'Übungen')}`)}</span>
+            </button>
+            <button type="button" class="icon-btn plain sm" data-act="day-menu" aria-label="${esc(`Optionen für ${dayName(d, di)}`)}">${icon('more')}</button>
+          </div>
+          ${items.length ? `<div class="list tr-pday-list">${items.map(planExRowHTML).join('')}</div>` : '<p class="tr-hint tr-pday-empty">Noch keine Übungen an diesem Tag.</p>'}
+          ${items.length < MAX_DAY_EXERCISES ? `<button type="button" class="btn ghost sm block tr-add-set" data-act="day-add-ex">${icon('plus', { size: 18 })}Übung hinzufügen</button>` : ''}
+        </article>`;
+    }).join('');
+
+    root.innerHTML = `
+      <header class="view-header compact">
+        <a class="vh-back" href="${esc(href({ view: 'plans' }))}">${icon('chevron-left')}<span>Pläne</span></a>
+        <h1 class="vh-title"><button type="button" class="tr-title-btn" data-act="plan-rename">${esc(planName(plan))}</button></h1>
+        <div class="vh-sub">${esc(`${active ? 'Aktiv' : 'Nicht aktiv'} · ${plural(days.length, 'Tag', 'Tage')}`)}</div>
+        <div class="vh-actions"><button type="button" class="icon-btn" data-act="plan-menu" aria-label="Weitere Optionen">${icon('more')}</button></div>
+      </header>
+      <div class="view-body">
+        <section class="section">${statusHTML}</section>
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">Plan-Tage</h2><span class="small muted">in dieser Reihenfolge</span></div>
+          <div class="vstack gap-3">${daysHTML || '<div class="card pad"><p class="tr-hint">Noch keine Tage – leg den ersten an.</p></div>'}</div>
+          ${days.length < MAX_PLAN_DAYS ? `<button type="button" class="btn block lg tr-add-ex" data-act="day-add">${icon('plus')}Tag hinzufügen</button>` : ''}
+        </section>
+        <section class="section">
+          <button type="button" class="btn ghost block danger-text" data-act="plan-delete">${icon('trash', { size: 18 })}Plan löschen</button>
+        </section>
+      </div>`;
+  };
+
+  const getDay = (el) => {
+    const card = el.closest('[data-day]');
+    if (!card) return null;
+    const plan = store.get('trainingPlans', planId);
+    if (!plan) return null;
+    const days = planDays(plan);
+    const idx = days.findIndex((d) => d.id === card.dataset.day);
+    return idx === -1 ? null : { plan, days, idx, day: days[idx] };
+  };
+
+  async function renamePlan() {
+    const plan = store.get('trainingPlans', planId);
+    if (!plan) return;
+    const v = await formSheet({
+      title: 'Plan umbenennen',
+      fields: [{ name: 'name', label: 'Name', type: 'text', value: planName(plan), required: true, maxlength: 60 }]
+    });
+    if (!v) return;
+    store.update('trainingPlans', planId, { name: cleanName(v.name) || planName(plan) });
+  }
+
+  async function deletePlan() {
+    const plan = store.get('trainingPlans', planId);
+    if (!plan) return;
+    const ok = await confirmDialog({
+      title: 'Plan löschen?',
+      message: `„${planName(plan)}“ wird gelöscht. Deine bisherigen Workouts bleiben erhalten.`,
+      confirmText: 'Löschen',
+      danger: true
+    });
+    if (!ok) return;
+    const wasActive = store.settings().activePlanId === planId;
+    const removed = store.remove('trainingPlans', planId);
+    if (!removed) return;
+    if (wasActive) store.setSetting('activePlanId', null);
+    syncPlanSlots();
+    navigate('training', { view: 'plans' }, { replace: true });
+    toast('Plan gelöscht', {
+      actionText: 'Rückgängig',
+      onAction: () => {
+        store.restore('trainingPlans', removed);
+        if (wasActive) activatePlan(removed.id);
+        else syncPlanSlots();
+      }
+    });
+  }
+
+  async function planMenu() {
+    const plan = store.get('trainingPlans', planId);
+    if (!plan) return;
+    const active = store.settings().activePlanId === planId;
+    const choice = await actionSheet({
+      title: planName(plan),
+      actions: [
+        { label: 'Umbenennen', value: 'rename', icon: icon('edit') },
+        active
+          ? { label: 'Nicht mehr als aktiven Plan nutzen', value: 'deactivate', icon: icon('x') }
+          : { label: 'Als aktiven Plan nutzen', value: 'activate', icon: icon('check') },
+        { label: 'Plan duplizieren', value: 'copy', icon: icon('copy') },
+        { label: 'Plan löschen', value: 'delete', icon: icon('trash'), danger: true }
+      ]
+    });
+    switch (choice) {
+      case 'rename': renamePlan(); break;
+      case 'activate':
+        activatePlan(planId);
+        toast('Plan aktiviert – deine Woche ist geplant.', { type: 'success' });
+        break;
+      case 'deactivate':
+        activatePlan(null);
+        toast('Kein Plan mehr aktiv');
+        break;
+      case 'copy': {
+        const fresh = store.get('trainingPlans', planId);
+        if (!fresh) break;
+        const copy = store.add('trainingPlans', { name: cleanName(`${planName(fresh)} (Kopie)`), days: cloneDays(fresh.days) });
+        toast('Plan dupliziert', { type: 'success' });
+        navigate('training', { plan: copy.id });
+        break;
+      }
+      case 'delete': deletePlan(); break;
+      default: break;
+    }
+  }
+
+  async function renameDay(L) {
+    const v = await formSheet({
+      title: 'Tag umbenennen',
+      fields: [{ name: 'name', label: 'Name', type: 'text', value: dayName(L.day, L.idx), required: true, maxlength: 40, placeholder: 'z. B. Push' }]
+    });
+    if (!v) return;
+    mutatePlan(planId, (days) => {
+      const d = days.find((x) => x.id === L.day.id);
+      if (!d) return false;
+      d.name = cleanName(v.name, 40) || d.name;
+      return true;
+    });
+  }
+
+  async function addDay() {
+    const plan = store.get('trainingPlans', planId);
+    if (!plan || planDays(plan).length >= MAX_PLAN_DAYS) return;
+    const n = planDays(plan).length;
+    const v = await formSheet({
+      title: 'Tag hinzufügen',
+      fields: [{ name: 'name', label: 'Name', type: 'text', value: `Tag ${String.fromCharCode(65 + n)}`, required: true, maxlength: 40, placeholder: 'z. B. Beine' }],
+      submitText: 'Hinzufügen'
+    });
+    if (!v) return;
+    mutatePlan(planId, (days) => {
+      if (days.length >= MAX_PLAN_DAYS) return false;
+      days.push({ id: newDayId(), name: cleanName(v.name, 40) || `Tag ${days.length + 1}`, exercises: [] });
+      return true;
+    }, { resync: true });
+  }
+
+  async function dayMenu(L) {
+    const total = L.days.length;
+    const name = dayName(L.day, L.idx);
+    const choice = await actionSheet({
+      title: name,
+      actions: [
+        { label: 'Jetzt trainieren', value: 'start', icon: icon('play') },
+        { label: 'Umbenennen', value: 'rename', icon: icon('edit') },
+        { label: 'Nach oben', value: 'up', icon: icon('arrow-up'), disabled: L.idx === 0 },
+        { label: 'Nach unten', value: 'down', icon: icon('arrow-down'), disabled: L.idx >= total - 1 },
+        { label: 'Tag duplizieren', value: 'copy', icon: icon('copy'), disabled: total >= MAX_PLAN_DAYS },
+        { label: 'Tag löschen', value: 'delete', icon: icon('trash'), danger: true, disabled: total <= 1 }
+      ]
+    });
+    if (!choice) return;
+    if (choice === 'start') {
+      if (!(await ensureNoRunning())) return;
+      const plan = store.get('trainingPlans', planId);
+      if (plan && findDay(plan, L.day.id)) startPlanDay(plan, L.day.id);
+      return;
+    }
+    if (choice === 'rename') {
+      renameDay(L);
+      return;
+    }
+    if (choice === 'up' || choice === 'down') {
+      mutatePlan(planId, (days) => {
+        const i = days.findIndex((d) => d.id === L.day.id);
+        const j = i + (choice === 'up' ? -1 : 1);
+        if (i === -1 || j < 0 || j >= days.length) return false;
+        const [d] = days.splice(i, 1);
+        days.splice(j, 0, d);
+        return true;
+      }, { resync: true });
+      return;
+    }
+    if (choice === 'copy') {
+      mutatePlan(planId, (days) => {
+        const i = days.findIndex((d) => d.id === L.day.id);
+        if (i === -1 || days.length >= MAX_PLAN_DAYS) return false;
+        const src = days[i];
+        days.splice(i + 1, 0, { id: newDayId(), name: cleanName(`${dayName(src, i)} (Kopie)`, 40), exercises: dayExercises(src).map((e) => ({ ...e })) });
+        return true;
+      }, { resync: true });
+      return;
+    }
+    if (choice === 'delete') {
+      const count = dayExercises(L.day).length;
+      const ok = await confirmDialog({
+        title: 'Tag löschen?',
+        message: count ? `„${name}“ mit ${plural(count, 'Übung', 'Übungen')} wird aus dem Plan entfernt.` : `„${name}“ wird aus dem Plan entfernt.`,
+        confirmText: 'Löschen',
+        danger: true
+      });
+      if (!ok) return;
+      const before = store.get('trainingPlans', planId);
+      const saved = mutatePlan(planId, (days) => {
+        const i = days.findIndex((d) => d.id === L.day.id);
+        if (i === -1 || days.length <= 1) return false;
+        days.splice(i, 1);
+        return true;
+      }, { resync: true });
+      if (saved && before) {
+        toast(`${name} gelöscht`, {
+          actionText: 'Rückgängig',
+          onAction: () => {
+            if (store.get('trainingPlans', planId)) {
+              store.update('trainingPlans', planId, { days: before.days });
+              syncPlanSlots();
+            }
+          }
+        });
+      }
+    }
+  }
+
+  async function addExercisesToDay(L) {
+    const existing = dayExercises(L.day).map((e) => e.exerciseId);
+    const ids = await pickExercises({ title: `Übungen für ${dayName(L.day, L.idx)}`, exclude: existing, excludeLabel: 'schon an diesem Tag' });
+    if (!ids.length) return;
+    let dropped = 0;
+    mutatePlan(planId, (days) => {
+      const d = days.find((x) => x.id === L.day.id);
+      if (!d) return false;
+      ids.map((id) => getDef(id)).filter((def) => !def.missing).forEach((def) => {
+        if (d.exercises.length >= MAX_DAY_EXERCISES) {
+          dropped++;
+          return;
+        }
+        d.exercises.push({ exerciseId: def.id, sets: DEFAULT_SETS, reps: def.repRange || '8-12' });
+      });
+      return true;
+    });
+    if (dropped) toast(`Höchstens ${MAX_DAY_EXERCISES} Übungen pro Tag – ${plural(dropped, 'Übung wurde', 'Übungen wurden')} nicht hinzugefügt.`);
+  }
+
+  async function editSetsReps(L, i) {
+    const item = dayExercises(L.day)[i];
+    if (!item) return;
+    const def = getDef(item.exerciseId);
+    const v = await formSheet({
+      title: def.missing ? 'Sätze & Ziel' : def.name,
+      fields: [
+        { name: 'sets', label: 'Sätze', type: 'number', step: 1, min: 1, max: MAX_PLAN_SETS, value: clamp(Math.round(num(item.sets)) || DEFAULT_SETS, 1, MAX_PLAN_SETS), required: true, half: true },
+        { name: 'reps', label: `Ziel (${repsHead(def)})`, type: 'text', value: rangeText(item.reps || def.repRange || '').replace('–', '-'), required: true, maxlength: 7, placeholder: 'z. B. 8-12', half: true }
+      ],
+      submitText: 'Speichern'
+    });
+    if (!v) return;
+    const reps = normalizeReps(v.reps);
+    if (!reps) {
+      toast('Gib das Ziel als Zahl oder Bereich an, z. B. „10“ oder „8-12“.');
+      return;
+    }
+    const sets = clamp(Math.round(num(v.sets)) || DEFAULT_SETS, 1, MAX_PLAN_SETS);
+    mutatePlan(planId, (days) => {
+      const d = days.find((x) => x.id === L.day.id);
+      const ex = d ? dayExercises(d)[i] : null;
+      if (!ex || ex.exerciseId !== item.exerciseId) return false;
+      ex.sets = sets;
+      ex.reps = reps;
+      return true;
+    });
+  }
+
+  async function exMenu(L, i) {
+    const items = dayExercises(L.day);
+    const item = items[i];
+    if (!item) return;
+    const def = getDef(item.exerciseId);
+    const choice = await actionSheet({
+      title: def.missing ? 'Gelöschte Übung' : def.name,
+      actions: [
+        ...(def.missing ? [] : [{ label: 'Details, Muskeln & Technik', value: 'info', icon: icon('info') }]),
+        { label: 'Sätze & Wiederholungen', value: 'sets', sub: `${clamp(Math.round(num(item.sets)) || DEFAULT_SETS, 1, MAX_PLAN_SETS)} × ${rangeText(item.reps || def.repRange || '')}`, icon: icon('edit') },
+        { label: 'Nach oben', value: 'up', icon: icon('arrow-up'), disabled: i === 0 },
+        { label: 'Nach unten', value: 'down', icon: icon('arrow-down'), disabled: i >= items.length - 1 },
+        { label: 'Übung ersetzen', value: 'replace', icon: icon('repeat') },
+        { label: 'Übung entfernen', value: 'remove', icon: icon('trash'), danger: true }
+      ]
+    });
+    if (!choice) return;
+    const sameItem = (d) => {
+      const list = dayExercises(d);
+      return list[i] && list[i].exerciseId === item.exerciseId ? list : null;
+    };
+    switch (choice) {
+      case 'info':
+        openExerciseDetail(item.exerciseId);
+        break;
+      case 'sets':
+        editSetsReps(L, i);
+        break;
+      case 'up':
+      case 'down':
+        mutatePlan(planId, (days) => {
+          const d = days.find((x) => x.id === L.day.id);
+          if (!d || !sameItem(d)) return false;
+          d.exercises = dayExercises(d);
+          const j = i + (choice === 'up' ? -1 : 1);
+          if (j < 0 || j >= d.exercises.length) return false;
+          const [moved] = d.exercises.splice(i, 1);
+          d.exercises.splice(j, 0, moved);
+          return true;
+        });
+        break;
+      case 'replace': {
+        const ids = await pickExercises({ title: 'Übung ersetzen', multi: false, exclude: items.map((e) => e.exerciseId), excludeLabel: 'schon an diesem Tag' });
+        const next = ids.length ? getDef(ids[0]) : null;
+        if (!next || next.missing) return;
+        mutatePlan(planId, (days) => {
+          const d = days.find((x) => x.id === L.day.id);
+          if (!d || !sameItem(d)) return false;
+          d.exercises = dayExercises(d);
+          d.exercises[i] = { exerciseId: next.id, sets: d.exercises[i].sets, reps: next.repRange || d.exercises[i].reps || '8-12' };
+          return true;
+        });
+        break;
+      }
+      case 'remove': {
+        const saved = mutatePlan(planId, (days) => {
+          const d = days.find((x) => x.id === L.day.id);
+          if (!d || !sameItem(d)) return false;
+          d.exercises = dayExercises(d);
+          d.exercises.splice(i, 1);
+          return true;
+        });
+        if (saved) {
+          toast(`${def.missing ? 'Übung' : def.name} entfernt`, {
+            actionText: 'Rückgängig',
+            onAction: () => mutatePlan(planId, (days) => {
+              const d = days.find((x) => x.id === L.day.id);
+              if (!d) return false;
+              d.exercises = dayExercises(d);
+              d.exercises.splice(Math.min(i, d.exercises.length), 0, { ...item });
+              return true;
+            })
+          });
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  const schedule = renderScheduler(render);
+  const offs = [
+    on(root, 'click', '[data-act]', (e, el) => {
+      const act = el.dataset.act;
+      switch (act) {
+        case 'plan-rename': renamePlan(); return;
+        case 'plan-menu': planMenu(); return;
+        case 'plan-delete': deletePlan(); return;
+        case 'plan-activate':
+          activatePlan(planId);
+          toast('Plan aktiviert – deine Woche ist geplant.', { type: 'success' });
+          return;
+        case 'day-add': addDay(); return;
+        default: break;
+      }
+      const L = getDay(el);
+      if (!L) return;
+      switch (act) {
+        case 'day-rename': renameDay(L); break;
+        case 'day-menu': dayMenu(L); break;
+        case 'day-add-ex': addExercisesToDay(L); break;
+        case 'pex': exMenu(L, Number(el.dataset.i)); break;
+        default: break;
+      }
+    }),
+    store.subscribe('trainingPlans', schedule),
+    store.subscribe('settings', schedule),
+    store.subscribe('customExercises', schedule)
+  ];
+  render();
+  return () => {
+    schedule.stop();
     offs.forEach((off) => off());
   };
 }
@@ -2832,6 +4449,7 @@ export default {
     const get = (k) => (params && typeof params.get === 'function' ? params.get(k) : null);
     const workoutId = get('workout');
     const exerciseId = get('exercise');
+    const planId = get('plan');
     const view = get('view');
 
     if (workoutId) {
@@ -2842,9 +4460,17 @@ export default {
       return mountOverview(root);
     }
     if (exerciseId) return mountExercise(root, exerciseId);
+    if (planId) return mountPlanEditor(root, planId);
+    if (view === 'plans') return mountPlans(root, { create: get('create') === '1' });
     if (view === 'exercises') return mountLibrary(root);
     if (view === 'bodyweight') return mountBodyweight(root);
     if (view === 'history') return mountHistory(root);
+    if (get('start') === '1') {
+      try { history.replaceState(history.state, '', '#training'); } catch (e) { /* ignorieren */ }
+      const cleanup = mountOverview(root);
+      requestAnimationFrame(() => { if (root.isConnected) openStartFlow(); });
+      return cleanup;
+    }
     return mountOverview(root);
   }
 };

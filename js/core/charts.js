@@ -1,8 +1,13 @@
 // Life – Charts: reine String-Generatoren (SVG/HTML), Farben über CSS-Variablen.
 // Rückgabe immer ein String zum Einfügen per innerHTML (nicht in ein <svg> verschachteln).
 //   ring({ value, max, size=120, stroke=10, label='', sublabel='', color='var(--accent)' })  → <svg class="chart-ring">
-//   bars({ data:[{label,value,highlight}], height=140, goal=null, unit='', color })            → <div class="chart chart-bars">
-//   line({ data:[{label,value}], height=140, unit='', color, showDots=true, smooth=true })     → <div class="chart chart-line">
+//   bars({ data:[{label,value,highlight,color?}], height=140, goal=null, unit='', color,
+//          rangeMin=null, rangeMax=null, avg=null, avgLabel='Ø' })                            → <div class="chart chart-bars">
+//        rangeMin/rangeMax: schattierte Zielzone (nur min → bis oben, nur max → ab 0); avg: Durchschnittslinie
+//   line({ data:[{label,value}], height=140, unit='', color, showDots=true, smooth=true,
+//          rangeMin=null, rangeMax=null, avg=null, avgLabel='Ø' })                            → <div class="chart chart-line">
+//   donut({ data:[{label,value,color}], size=140, stroke, label='', sublabel='', unit='', legend=false })
+//        → <svg class="chart-donut"> bzw. mit legend:true <div class="chart-donut-wrap"> (SVG + Legende)
 //   progress({ value, max, color })                                                             → <div class="progress">
 
 const DEFAULT_COLOR = 'var(--accent)';
@@ -55,6 +60,12 @@ function fmtNum(n) {
 
 function withUnit(n, unit) {
   return unit ? `${fmtNum(n)} ${unit}` : fmtNum(n);
+}
+
+function rangeText(range, unit) {
+  if (range.lo !== null && range.hi !== null) return `Zielbereich ${withUnit(range.lo, unit)} bis ${withUnit(range.hi, unit)}`;
+  if (range.lo !== null) return `Zielbereich ab ${withUnit(range.lo, unit)}`;
+  return `Zielbereich bis ${withUnit(range.hi, unit)}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -118,16 +129,36 @@ export function ring({
 /* ------------------------------------------------------------------ */
 /* Säulen                                                              */
 /* ------------------------------------------------------------------ */
-export function bars({ data = [], height = 140, goal = null, unit = '', color } = {}) {
+function rangeOf(rangeMin, rangeMax) {
+  let lo = isNum(rangeMin) ? Number(rangeMin) : null;
+  let hi = isNum(rangeMax) ? Number(rangeMax) : null;
+  if (lo !== null && hi !== null && lo > hi) [lo, hi] = [hi, lo];
+  return { lo, hi, has: lo !== null || hi !== null };
+}
+
+export function bars({
+  data = [],
+  height = 140,
+  goal = null,
+  unit = '',
+  color,
+  rangeMin = null,
+  rangeMax = null,
+  avg = null,
+  avgLabel = 'Ø'
+} = {}) {
   const items = Array.isArray(data) ? data.filter((d) => d && typeof d === 'object') : [];
   const h = posNum(height, 140);
   const col = safeColor(color);
   const goalVal = isNum(goal) && Number(goal) > 0 ? Number(goal) : null;
+  const range = rangeOf(rangeMin, rangeMax);
+  const avgVal = isNum(avg) && Number(avg) > 0 ? Number(avg) : null;
   const values = items.map((d) => Math.max(0, num(d.value)));
-  const maxVal = Math.max(0, goalVal || 0, ...values);
+  const maxVal = Math.max(0, goalVal || 0, range.lo || 0, range.hi || 0, avgVal || 0, ...values);
   const scale = maxVal > 0 ? maxVal * 1.06 : 1;
   const anyHl = items.some((d) => d.highlight);
   const dense = items.length > 14;
+  const xdense = items.length > 40; // z. B. 91 Tage / 52 Wochen: Lücken minimal, sonst bleiben keine Balken übrig
   const labelStep = items.length > 12 ? Math.ceil(items.length / 7) : 1;
 
   if (!items.length) {
@@ -146,7 +177,7 @@ export function bars({ data = [], height = 140, goal = null, unit = '', color } 
       const val = d.highlight && !zero ? `<span class="cb-val">${esc(fmtNum(v))}</span>` : '';
       return (
         `<div class="cb-col${d.highlight ? ' hl' : ''}${dim ? ' dim' : ''}">` +
-        `<div class="cb-bar${zero ? ' zero' : ''}" style="height:${zero ? 0 : pct}%;background:${esc(col)}">${val}</div>` +
+        `<div class="cb-bar${zero ? ' zero' : ''}" style="height:${zero ? 0 : pct}%;background:${esc(d.color ? safeColor(d.color, col) : col)}">${val}</div>` +
         `</div>`
       );
     })
@@ -160,22 +191,35 @@ export function bars({ data = [], height = 140, goal = null, unit = '', color } 
     })
     .join('');
 
-  let goalHtml = '';
-  if (goalVal) {
-    const gp = r2(clamp((goalVal / scale) * 100, 0, 100));
-    goalHtml =
-      `<div class="cb-layer"><div class="cb-goal" style="bottom:${gp}%">` +
-      `<span class="cb-goal-label">Ziel ${esc(withUnit(goalVal, unit))}</span></div></div>`;
+  const pctOf = (v) => r2(clamp((v / scale) * 100, 0, 100));
+  let layer = '';
+  if (range.has) {
+    const lo = range.lo !== null ? pctOf(range.lo) : 0;
+    const hi = range.hi !== null ? pctOf(range.hi) : 100;
+    layer += `<div class="cb-range${range.hi === null ? ' open-top' : ''}" style="bottom:${lo}%;height:${r2(Math.max(0, hi - lo))}%"></div>`;
   }
+  if (avgVal) {
+    layer +=
+      `<div class="cb-avg" style="bottom:${pctOf(avgVal)}%">` +
+      `<span class="cb-avg-label">${esc(avgLabel)} ${esc(withUnit(avgVal, unit))}</span></div>`;
+  }
+  if (goalVal) {
+    layer +=
+      `<div class="cb-goal" style="bottom:${pctOf(goalVal)}%">` +
+      `<span class="cb-goal-label">Ziel ${esc(withUnit(goalVal, unit))}</span></div>`;
+  }
+  const layerHtml = layer ? `<div class="cb-layer">${layer}</div>` : '';
 
-  const aria = items
+  let aria = items
     .slice(0, 40)
     .map((d, i) => `${d.label ?? ''} ${withUnit(values[i], unit)}`.trim())
     .join(', ');
+  if (avgVal) aria += `. Durchschnitt ${withUnit(avgVal, unit)}`;
+  if (range.has) aria += `. ${rangeText(range, unit)}`;
 
   return (
-    `<div class="chart chart-bars${dense ? ' dense' : ''}" style="--chart-h:${h}px" role="img" aria-label="${esc(aria)}">` +
-    `<div class="cb-plot">${goalHtml}${cols}</div>` +
+    `<div class="chart chart-bars${dense ? ' dense' : ''}${xdense ? ' xdense' : ''}" style="--chart-h:${h}px" role="img" aria-label="${esc(aria)}">` +
+    `<div class="cb-plot">${layerHtml}${cols}</div>` +
     `<div class="cb-labels">${labels}</div>` +
     `</div>`
   );
@@ -235,7 +279,18 @@ function straightPath(pts) {
   return pts.map((p, i) => `${i ? 'L' : 'M'}${r2(p.x)} ${r2(p.y)}`).join('');
 }
 
-export function line({ data = [], height = 140, unit = '', color, showDots = true, smooth = true } = {}) {
+export function line({
+  data = [],
+  height = 140,
+  unit = '',
+  color,
+  showDots = true,
+  smooth = true,
+  rangeMin = null,
+  rangeMax = null,
+  avg = null,
+  avgLabel = 'Ø'
+} = {}) {
   const items = Array.isArray(data) ? data.map((d) => (d && typeof d === 'object' ? d : {})) : [];
   const h = posNum(height, 140);
   const col = safeColor(color);
@@ -263,8 +318,11 @@ export function line({ data = [], height = 140, unit = '', color, showDots = tru
   const vals = valid.map((p) => p.v);
   const dataMin = Math.min(...vals);
   const dataMax = Math.max(...vals);
-  let lo = dataMin;
-  let hi = dataMax;
+  const range = rangeOf(rangeMin, rangeMax);
+  const avgVal = isNum(avg) ? Number(avg) : null;
+  const extra = [range.lo, range.hi, avgVal].filter((v) => v !== null);
+  let lo = Math.min(dataMin, ...extra);
+  let hi = Math.max(dataMax, ...extra);
   if (hi - lo < 1e-9) {
     const pad = Math.max(1, Math.abs(hi) * 0.05);
     lo -= pad;
@@ -272,6 +330,18 @@ export function line({ data = [], height = 140, unit = '', color, showDots = tru
   }
   const yOf = (v) => Y_BOT - ((v - lo) / (hi - lo)) * (Y_BOT - Y_TOP);
   const pts = valid.map((p) => ({ x: xOf(p.i), y: yOf(p.v), i: p.i, v: p.v }));
+
+  let refs = '';
+  if (range.has) {
+    const top = range.hi !== null ? r2(clamp(yOf(range.hi), 0, 100)) : 0;
+    const bottom = range.lo !== null ? r2(clamp(yOf(range.lo), 0, 100)) : 100;
+    refs += `<div class="cl-range" style="top:${top}%;height:${r2(Math.max(0, bottom - top))}%"></div>`;
+  }
+  if (avgVal !== null) {
+    refs +=
+      `<div class="cl-avg" style="top:${r2(clamp(yOf(avgVal), 0, 100))}%">` +
+      `<span class="cl-avg-label">${esc(avgLabel)} ${esc(withUnit(avgVal, unit))}</span></div>`;
+  }
 
   const gid = `lg${(++uidCounter).toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
   const safe = esc(col);
@@ -344,14 +414,100 @@ export function line({ data = [], height = 140, unit = '', color, showDots = tru
   const aria =
     `Verlauf: ${valid.length} ${valid.length === 1 ? 'Wert' : 'Werte'}, zuletzt ${withUnit(lastP.v, unit)}` +
     (lastItem.label ? ` (${lastItem.label})` : '') +
-    `, Minimum ${minLabel}, Maximum ${maxLabel}`;
+    `, Minimum ${minLabel}, Maximum ${maxLabel}` +
+    (avgVal !== null ? `, Durchschnitt ${withUnit(avgVal, unit)}` : '') +
+    (range.has ? `, ${rangeText(range, unit)}` : '');
 
   return (
     `<div class="chart chart-line" style="--chart-h:${h}px" role="img" aria-label="${esc(aria)}">` +
-    `<div class="cl-main"><div class="cl-plot">${grid}${svg}${dots}</div>` +
+    `<div class="cl-main"><div class="cl-plot">${grid}${refs}${svg}${dots}</div>` +
     (labels ? `<div class="cl-labels">${labels}</div>` : '') +
     `</div>${axis}</div>`
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* Donut                                                               */
+/* ------------------------------------------------------------------ */
+const DONUT_PALETTE = [
+  'var(--c-protein)', 'var(--c-carbs)', 'var(--c-fat)', 'var(--c-kcal)',
+  'var(--c-sugar)', 'var(--c-fiber)', 'var(--c-alcohol)', 'var(--c-salt)', 'var(--accent)'
+];
+
+export function donut({
+  data = [],
+  size = 140,
+  stroke = null,
+  label = '',
+  sublabel = '',
+  unit = '',
+  legend = false
+} = {}) {
+  const items = (Array.isArray(data) ? data : [])
+    .filter((d) => d && typeof d === 'object')
+    .map((d, i) => ({
+      label: String(d.label ?? ''),
+      value: Math.max(0, num(d.value)),
+      color: safeColor(d.color, DONUT_PALETTE[i % DONUT_PALETTE.length])
+    }));
+  const s = posNum(size, 140);
+  const sw = clamp(posNum(stroke, Math.round(s * 0.13)), 2, s / 2 - 1);
+  const c = s / 2;
+  const r = (s - sw) / 2;
+  const circ = 2 * Math.PI * r;
+  const total = items.reduce((a, d) => a + d.value, 0);
+  const visible = items.filter((d) => d.value > 0);
+  const gap = visible.length > 1 ? Math.min(circ * 0.012 + sw * 0.35, circ / (visible.length * 4)) : 0;
+
+  let segs = `<circle cx="${c}" cy="${c}" r="${r2(r)}" fill="none" stroke-width="${sw}" style="stroke:var(--track)"/>`;
+  if (total > 0) {
+    let offset = 0;
+    visible.forEach((d) => {
+      const len = (d.value / total) * circ;
+      const dash = Math.max(0.01, len - gap);
+      segs +=
+        `<circle class="donut-seg" cx="${c}" cy="${c}" r="${r2(r)}" fill="none" stroke-width="${sw}" ` +
+        `stroke-linecap="${gap > 0 ? 'butt' : 'round'}" stroke-dasharray="${r2(dash)} ${r2(circ - dash + 1)}" ` +
+        `stroke-dashoffset="${r2(-offset)}" transform="rotate(-90 ${c} ${c})" style="stroke:${esc(d.color)}"/>`;
+      offset += len;
+    });
+  }
+
+  const labelText = String(label ?? '');
+  const subText = String(sublabel ?? '');
+  const labelFs = Math.max(12, Math.round(s * 0.17));
+  const subFs = Math.max(10, Math.round(s * 0.09));
+  let texts = '';
+  if (labelText) {
+    const y = subText ? r2(c - subFs * 0.6) : c;
+    texts +=
+      `<text x="${c}" y="${y}" text-anchor="middle" dominant-baseline="central" ` +
+      `style="font-size:${labelFs}px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;fill:var(--text)">` +
+      `${esc(labelText)}</text>`;
+  }
+  if (subText) {
+    const y = labelText ? r2(c + labelFs * 0.62) : c;
+    texts +=
+      `<text x="${c}" y="${y}" text-anchor="middle" dominant-baseline="central" ` +
+      `style="font-size:${subFs}px;font-weight:500;fill:var(--text-2)">${esc(subText)}</text>`;
+  }
+
+  const pctOf = (v) => (total > 0 ? Math.round((v / total) * 100) : 0);
+  const aria = total > 0
+    ? items.map((d) => `${d.label} ${withUnit(d.value, unit)} (${pctOf(d.value)} %)`).join(', ')
+    : 'Keine Daten';
+  const svg =
+    `<svg class="chart-donut" viewBox="0 0 ${s} ${s}" width="${s}" height="${s}" role="img" aria-label="${esc(aria)}">` +
+    `${segs}${texts}</svg>`;
+  if (!legend) return svg;
+
+  const rows = items
+    .map((d) =>
+      `<li><span class="dl-dot" style="background:${esc(d.color)}"></span>` +
+      `<span class="dl-label">${esc(d.label)}</span>` +
+      `<span class="dl-value">${esc(withUnit(d.value, unit))}${total > 0 ? ` <span class="dim">· ${pctOf(d.value)} %</span>` : ''}</span></li>`)
+    .join('');
+  return `<div class="chart-donut-wrap">${svg}<ul class="donut-legend">${rows}</ul></div>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -370,4 +526,4 @@ export function progress({ value = 0, max = 100, color } = {}) {
   );
 }
 
-export default { ring, bars, line, progress };
+export default { ring, bars, line, donut, progress };

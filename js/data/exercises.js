@@ -1326,7 +1326,199 @@ const RAW_EXERCISES = [
   }
 ];
 
-export const EXERCISES = RAW_EXERCISES.map((e) => ({ unit: 'reps', aliases: [], ...e }));
+// ───────────── ANATOMIE & BEWEGUNGSMUSTER ─────────────
+
+// Muskel-Regionen der Body-Map (js/components/bodymap.js)
+export const MUSCLE_REGIONS = [
+  'chest', 'front-delts', 'side-delts', 'rear-delts', 'biceps', 'triceps', 'forearms', 'abs', 'obliques',
+  'traps', 'lats', 'upper-back', 'lower-back', 'glutes', 'quads', 'hamstrings', 'adductors', 'abductors', 'calves'
+];
+
+export const REGION_LABELS = {
+  chest: 'Brust',
+  'front-delts': 'vordere Schulter',
+  'side-delts': 'seitliche Schulter',
+  'rear-delts': 'hintere Schulter',
+  biceps: 'Bizeps',
+  triceps: 'Trizeps',
+  forearms: 'Unterarme',
+  abs: 'Bauch',
+  obliques: 'seitliche Bauchmuskeln',
+  traps: 'Trapez',
+  lats: 'Latissimus',
+  'upper-back': 'oberer Rücken',
+  'lower-back': 'unterer Rücken',
+  glutes: 'Po',
+  quads: 'Quadrizeps',
+  hamstrings: 'Beinbeuger',
+  adductors: 'Adduktoren',
+  abductors: 'Abduktoren',
+  calves: 'Waden'
+};
+
+// Bewegungsmuster (steuern u. a. die Übungs-Animation in js/components/exanim.js)
+export const PATTERN_LABELS = {
+  'horizontal-press': 'Drücken (horizontal)',
+  'incline-press': 'Schrägdrücken',
+  'vertical-press': 'Drücken über Kopf',
+  fly: 'Fliegende',
+  dip: 'Dips',
+  pulldown: 'Ziehen von oben',
+  pullup: 'Klimmzug',
+  row: 'Rudern',
+  pullover: 'Überzug',
+  shrug: 'Schulterheben',
+  'lateral-raise': 'Seitheben',
+  'front-raise': 'Frontheben',
+  'rear-fly': 'Reverse Fly',
+  'face-pull': 'Face Pull',
+  curl: 'Curl',
+  'triceps-extension': 'Trizepsstrecken',
+  squat: 'Kniebeuge',
+  'leg-press': 'Beinpresse',
+  lunge: 'Ausfallschritt',
+  hinge: 'Hüftbeuge',
+  'hip-thrust': 'Hüftstrecken',
+  'leg-extension': 'Beinstrecken',
+  'leg-curl': 'Beinbeugen',
+  adduction: 'Adduktion',
+  abduction: 'Abduktion',
+  kickback: 'Kickback',
+  calf: 'Wadenheben',
+  crunch: 'Crunch',
+  'leg-raise': 'Bein-/Knieheben',
+  plank: 'Stütz',
+  'anti-rotation': 'Anti-Rotation',
+  rollout: 'Rollout',
+  'wrist-curl': 'Handgelenk-Curl',
+  carry: 'Tragen',
+  cardio: 'Cardio',
+  burpee: 'Burpee',
+  'mountain-climber': 'Mountain Climber'
+};
+
+export const PATTERNS = Object.keys(PATTERN_LABELS);
+
+// id: [pattern, primary, secondary, anim?]  – anim = Variante der Animation (exanim.js)
+const MOTION_TABLE = {
+  'bench-press': ['horizontal-press', ['chest'], ['triceps', 'front-delts'], 'bench'],
+  'incline-bench-press': ['incline-press', ['chest'], ['front-delts', 'triceps'], 'incline'],
+  'db-bench-press': ['horizontal-press', ['chest'], ['triceps', 'front-delts'], 'bench'],
+  'incline-db-press': ['incline-press', ['chest'], ['front-delts', 'triceps'], 'incline'],
+  'chest-press-machine': ['horizontal-press', ['chest'], ['triceps', 'front-delts'], 'chest-machine'],
+  'incline-chest-press-machine': ['incline-press', ['chest'], ['front-delts', 'triceps'], 'incline-machine'],
+  'smith-bench-press': ['horizontal-press', ['chest'], ['triceps', 'front-delts'], 'bench'],
+  'pec-deck': ['fly', ['chest'], ['front-delts'], 'pec-deck'],
+  'cable-crossover': ['fly', ['chest'], ['front-delts'], 'cable-fly'],
+  'db-fly': ['fly', ['chest'], ['front-delts'], 'db-fly'],
+  'push-up': ['horizontal-press', ['chest'], ['triceps', 'front-delts', 'abs'], 'pushup'],
+  'incline-push-up': ['horizontal-press', ['chest'], ['triceps', 'front-delts'], 'pushup-incline'],
+  'dips-chest': ['dip', ['chest'], ['triceps', 'front-delts'], 'dip'],
+
+  'lat-pulldown': ['pulldown', ['lats'], ['biceps', 'upper-back', 'rear-delts'], 'pulldown'],
+  'lat-pulldown-close': ['pulldown', ['lats'], ['biceps', 'upper-back'], 'pulldown'],
+  'assisted-pull-up': ['pullup', ['lats'], ['biceps', 'upper-back'], 'pullup-assisted'],
+  'pull-up': ['pullup', ['lats'], ['biceps', 'upper-back', 'forearms'], 'pullup'],
+  'chin-up': ['pullup', ['lats'], ['biceps', 'upper-back'], 'pullup'],
+  'seated-cable-row': ['row', ['upper-back', 'lats'], ['biceps', 'rear-delts'], 'row-cable'],
+  'seated-row-machine': ['row', ['upper-back', 'lats'], ['biceps', 'rear-delts'], 'row-machine'],
+  'db-row': ['row', ['lats', 'upper-back'], ['biceps', 'rear-delts'], 'row-db'],
+  'barbell-row': ['row', ['upper-back', 'lats'], ['biceps', 'rear-delts', 'lower-back'], 'row-bent'],
+  't-bar-row': ['row', ['upper-back', 'lats'], ['biceps', 'rear-delts', 'lower-back'], 'row-bent'],
+  deadlift: ['hinge', ['lower-back', 'glutes', 'hamstrings'], ['quads', 'traps', 'forearms', 'adductors'], 'deadlift'],
+  'back-extension': ['hinge', ['lower-back'], ['glutes', 'hamstrings'], 'hyper'],
+  'back-extension-machine': ['hinge', ['lower-back'], ['glutes'], 'back-machine'],
+  'straight-arm-pulldown': ['pullover', ['lats'], ['triceps', 'rear-delts'], 'pullover'],
+  shrug: ['shrug', ['traps'], ['forearms'], 'shrug'],
+
+  'shoulder-press-machine': ['vertical-press', ['front-delts'], ['side-delts', 'triceps'], 'ohp-machine'],
+  'db-shoulder-press': ['vertical-press', ['front-delts'], ['side-delts', 'triceps'], 'ohp-seated'],
+  'overhead-press': ['vertical-press', ['front-delts'], ['side-delts', 'triceps', 'abs'], 'ohp-standing'],
+  'lateral-raise': ['lateral-raise', ['side-delts'], ['traps'], 'lat-raise'],
+  'cable-lateral-raise': ['lateral-raise', ['side-delts'], ['traps'], 'lat-raise-cable'],
+  'lateral-raise-machine': ['lateral-raise', ['side-delts'], ['traps'], 'lat-raise-machine'],
+  'reverse-pec-deck': ['rear-fly', ['rear-delts'], ['upper-back', 'traps'], 'rear-fly'],
+  'face-pull': ['face-pull', ['rear-delts'], ['upper-back', 'traps'], 'face-pull'],
+  'front-raise': ['front-raise', ['front-delts'], ['side-delts'], 'front-raise'],
+  'rear-delt-fly': ['rear-fly', ['rear-delts'], ['upper-back', 'traps'], 'rear-fly-db'],
+  'band-pull-apart': ['rear-fly', ['rear-delts'], ['upper-back', 'traps'], 'band-apart'],
+
+  'barbell-curl': ['curl', ['biceps'], ['forearms'], 'curl'],
+  'ez-bar-curl': ['curl', ['biceps'], ['forearms'], 'curl'],
+  'db-curl': ['curl', ['biceps'], ['forearms'], 'curl'],
+  'hammer-curl': ['curl', ['biceps', 'forearms'], [], 'curl'],
+  'cable-curl': ['curl', ['biceps'], ['forearms'], 'curl-cable'],
+  'preacher-curl-machine': ['curl', ['biceps'], ['forearms'], 'curl-preacher'],
+  'incline-db-curl': ['curl', ['biceps'], ['forearms'], 'curl-incline'],
+
+  'triceps-pushdown': ['triceps-extension', ['triceps'], [], 'pushdown'],
+  'overhead-cable-extension': ['triceps-extension', ['triceps'], [], 'overhead-cable'],
+  'skull-crusher': ['triceps-extension', ['triceps'], [], 'skull'],
+  'db-overhead-extension': ['triceps-extension', ['triceps'], [], 'overhead-db'],
+  'dips-machine': ['dip', ['triceps'], ['chest', 'front-delts'], 'dip-machine'],
+  'bench-dips': ['dip', ['triceps'], ['chest', 'front-delts'], 'bench-dip'],
+  'close-grip-bench': ['horizontal-press', ['triceps', 'chest'], ['front-delts'], 'bench'],
+
+  squat: ['squat', ['quads', 'glutes'], ['adductors', 'lower-back', 'hamstrings'], 'squat'],
+  'goblet-squat': ['squat', ['quads', 'glutes'], ['adductors', 'abs'], 'squat-goblet'],
+  'leg-press': ['leg-press', ['quads', 'glutes'], ['adductors', 'hamstrings'], 'leg-press'],
+  'hack-squat': ['squat', ['quads'], ['glutes', 'adductors'], 'squat-machine'],
+  'smith-squat': ['squat', ['quads', 'glutes'], ['adductors'], 'squat-smith'],
+  'leg-extension': ['leg-extension', ['quads'], [], 'leg-ext'],
+  'lying-leg-curl': ['leg-curl', ['hamstrings'], ['calves'], 'leg-curl-lying'],
+  'seated-leg-curl': ['leg-curl', ['hamstrings'], ['calves'], 'leg-curl-seated'],
+  'romanian-deadlift': ['hinge', ['hamstrings', 'glutes'], ['lower-back', 'forearms'], 'rdl'],
+  'db-romanian-deadlift': ['hinge', ['hamstrings', 'glutes'], ['lower-back', 'forearms'], 'rdl'],
+  'walking-lunge': ['lunge', ['quads', 'glutes'], ['adductors', 'hamstrings'], 'lunge'],
+  'bulgarian-split-squat': ['lunge', ['quads', 'glutes'], ['adductors', 'hamstrings'], 'split-squat'],
+  'bodyweight-squat': ['squat', ['quads', 'glutes'], ['adductors'], 'squat-bw'],
+  'step-up': ['lunge', ['quads', 'glutes'], ['hamstrings', 'adductors'], 'step-up'],
+  'adductor-machine': ['adduction', ['adductors'], [], 'adduction'],
+  'hip-thrust': ['hip-thrust', ['glutes'], ['hamstrings', 'quads'], 'hip-thrust'],
+  'glute-bridge': ['hip-thrust', ['glutes'], ['hamstrings'], 'glute-bridge'],
+  'glute-machine': ['hip-thrust', ['glutes'], ['hamstrings'], 'hip-thrust'],
+  'abductor-machine': ['abduction', ['abductors'], ['glutes'], 'abduction'],
+  'cable-kickback': ['kickback', ['glutes'], ['hamstrings'], 'kickback'],
+
+  'standing-calf-raise': ['calf', ['calves'], [], 'calf-standing'],
+  'seated-calf-raise': ['calf', ['calves'], [], 'calf-seated'],
+  'leg-press-calf-raise': ['calf', ['calves'], [], 'calf-legpress'],
+  'bodyweight-calf-raise': ['calf', ['calves'], [], 'calf-standing'],
+
+  crunch: ['crunch', ['abs'], ['obliques'], 'crunch'],
+  plank: ['plank', ['abs'], ['obliques', 'front-delts'], 'plank'],
+  'side-plank': ['plank', ['obliques'], ['abs', 'abductors'], 'side-plank'],
+  'dead-bug': ['leg-raise', ['abs'], ['obliques'], 'dead-bug'],
+  'hanging-knee-raise': ['leg-raise', ['abs'], ['obliques', 'forearms'], 'knee-raise'],
+  'leg-raise': ['leg-raise', ['abs'], ['obliques'], 'leg-raise'],
+  'cable-crunch': ['crunch', ['abs'], ['obliques'], 'cable-crunch'],
+  'ab-machine': ['crunch', ['abs'], ['obliques'], 'ab-machine'],
+  'pallof-press': ['anti-rotation', ['obliques'], ['abs'], 'pallof'],
+  'ab-wheel': ['rollout', ['abs'], ['lats', 'obliques', 'front-delts'], 'rollout'],
+
+  'wrist-curl': ['wrist-curl', ['forearms'], [], 'wrist-curl'],
+  'reverse-curl': ['curl', ['forearms'], ['biceps'], 'curl'],
+  'farmers-walk': ['carry', ['forearms', 'traps'], ['abs', 'obliques', 'glutes'], 'carry'],
+
+  'kettlebell-swing': ['hinge', ['glutes', 'hamstrings'], ['lower-back', 'abs', 'forearms'], 'swing'],
+  burpee: ['burpee', ['quads', 'glutes', 'chest'], ['triceps', 'front-delts', 'abs', 'calves'], 'burpee'],
+  'mountain-climber': ['mountain-climber', ['abs'], ['front-delts', 'obliques', 'quads'], 'mountain-climber'],
+
+  treadmill: ['cardio', ['quads', 'calves'], ['hamstrings', 'glutes'], 'run'],
+  'incline-walk': ['cardio', ['glutes', 'calves'], ['quads', 'hamstrings'], 'walk'],
+  elliptical: ['cardio', ['quads', 'glutes'], ['hamstrings', 'calves'], 'elliptical'],
+  'stationary-bike': ['cardio', ['quads'], ['glutes', 'hamstrings', 'calves'], 'bike'],
+  'rowing-machine': ['cardio', ['lats', 'upper-back', 'quads'], ['glutes', 'hamstrings', 'biceps', 'lower-back'], 'erg'],
+  'stair-climber': ['cardio', ['quads', 'glutes'], ['calves', 'hamstrings'], 'stairs']
+};
+
+function motionFor(id) {
+  const m = MOTION_TABLE[id];
+  if (!m) return { pattern: 'generic', anim: '', regions: { primary: [], secondary: [] } };
+  return { pattern: m[0], anim: m[3] || '', regions: { primary: m[1].slice(), secondary: m[2].slice() } };
+}
+
+export const EXERCISES = RAW_EXERCISES.map((e) => ({ unit: 'reps', aliases: [], ...e, ...motionFor(e.id) }));
 
 const BY_ID = new Map(EXERCISES.map((e) => [e.id, e]));
 
@@ -1795,3 +1987,568 @@ function assistedSuggestion(top, minR, maxR, lo, hi, allAtTop, inc) {
     text: `Ziel heute: ${fmtKg(top)} Unterstützung × ${target} – versuch 1 Wdh. mehr`
   };
 }
+
+// ───────────── BEWEGUNGSMUSTER & REGIONEN (auch für eigene Übungen) ─────────────
+
+const MUSCLE_DEFAULT_REGIONS = {
+  Brust: [['chest'], ['front-delts', 'triceps']],
+  'Rücken': [['lats', 'upper-back'], ['biceps', 'rear-delts']],
+  Schultern: [['front-delts', 'side-delts'], ['triceps']],
+  Bizeps: [['biceps'], ['forearms']],
+  Trizeps: [['triceps'], []],
+  Beine: [['quads', 'glutes'], ['hamstrings', 'adductors']],
+  Po: [['glutes'], ['hamstrings']],
+  Waden: [['calves'], []],
+  Bauch: [['abs'], ['obliques']],
+  Unterarme: [['forearms'], []],
+  'Ganzkörper': [['quads', 'glutes'], ['chest', 'lats', 'abs', 'front-delts']],
+  Cardio: [['quads'], ['glutes', 'hamstrings', 'calves']]
+};
+
+const PATTERN_DEFAULT_REGIONS = {
+  'horizontal-press': [['chest'], ['triceps', 'front-delts']],
+  'incline-press': [['chest'], ['front-delts', 'triceps']],
+  'vertical-press': [['front-delts'], ['side-delts', 'triceps']],
+  fly: [['chest'], ['front-delts']],
+  dip: [['triceps', 'chest'], ['front-delts']],
+  pulldown: [['lats'], ['biceps', 'upper-back']],
+  pullup: [['lats'], ['biceps', 'upper-back']],
+  row: [['upper-back', 'lats'], ['biceps', 'rear-delts']],
+  pullover: [['lats'], ['triceps']],
+  shrug: [['traps'], ['forearms']],
+  'lateral-raise': [['side-delts'], ['traps']],
+  'front-raise': [['front-delts'], ['side-delts']],
+  'rear-fly': [['rear-delts'], ['upper-back', 'traps']],
+  'face-pull': [['rear-delts'], ['upper-back', 'traps']],
+  curl: [['biceps'], ['forearms']],
+  'triceps-extension': [['triceps'], []],
+  squat: [['quads', 'glutes'], ['adductors']],
+  'leg-press': [['quads', 'glutes'], ['adductors']],
+  lunge: [['quads', 'glutes'], ['adductors', 'hamstrings']],
+  hinge: [['hamstrings', 'glutes'], ['lower-back']],
+  'hip-thrust': [['glutes'], ['hamstrings']],
+  'leg-extension': [['quads'], []],
+  'leg-curl': [['hamstrings'], ['calves']],
+  adduction: [['adductors'], []],
+  abduction: [['abductors'], ['glutes']],
+  kickback: [['glutes'], ['hamstrings']],
+  calf: [['calves'], []],
+  crunch: [['abs'], ['obliques']],
+  'leg-raise': [['abs'], ['obliques']],
+  plank: [['abs'], ['obliques']],
+  'anti-rotation': [['obliques'], ['abs']],
+  rollout: [['abs'], ['lats', 'obliques']],
+  'wrist-curl': [['forearms'], []],
+  carry: [['forearms', 'traps'], ['abs', 'obliques']]
+};
+
+// Schlüsselwörter für eigene Übungen (normalisiert, ohne Umlaute) → Bewegungsmuster
+const PATTERN_KEYWORDS = [
+  ['leg-curl', ['beinbeug', 'leg curl']],
+  ['wrist-curl', ['handgelenk', 'wrist']],
+  ['calf', ['wade', 'calf']],
+  ['curl', ['curl', 'bizeps']],
+  ['rear-fly', ['reverse butterfly', 'reverse fly', 'rear delt', 'pull apart']],
+  ['face-pull', ['face pull', 'facepull']],
+  ['incline-press', ['schragbank', 'schrag bank', 'incline press', 'incline bench', 'obere brust']],
+  ['horizontal-press', ['bankdruck', 'bench', 'brustpresse', 'chest press', 'liegestutz', 'push up', 'pushup', 'brustdruck']],
+  ['vertical-press', ['schulterdruck', 'schulterpresse', 'overhead press', 'military', 'shoulder press', 'arnold']],
+  ['fly', ['butterfly', 'fliegend', 'fly', 'flys', 'crossover', 'pec deck']],
+  ['dip', ['dip']],
+  ['pulldown', ['latzug', 'pulldown', 'lat pull', 'latziehen']],
+  ['pullup', ['klimmzug', 'pull up', 'pullup', 'chin up', 'chinup']],
+  ['pullover', ['pullover', 'uberzug', 'straight arm']],
+  ['row', ['rudern', 'row']],
+  ['shrug', ['shrug', 'schulterheben']],
+  ['lateral-raise', ['seitheb', 'lateral raise', 'seitliches heben']],
+  ['front-raise', ['frontheb', 'front raise']],
+  ['triceps-extension', ['trizeps', 'triceps', 'pushdown', 'stirndruck', 'french press', 'skull', 'kickback trizeps']],
+  ['leg-press', ['beinpresse', 'leg press']],
+  ['leg-extension', ['beinstreck', 'leg extension']],
+  ['hip-thrust', ['hip thrust', 'hipthrust', 'glute bridge', 'beckenheben', 'bridge']],
+  ['adduction', ['adduktor']],
+  ['abduction', ['abduktor']],
+  ['kickback', ['kickback']],
+  ['lunge', ['ausfall', 'lunge', 'split squat', 'step up', 'stepup']],
+  ['squat', ['kniebeug', 'squat', 'hackenschmidt']],
+  ['hinge', ['kreuzheb', 'deadlift', 'rdl', 'hyperextension', 'ruckenstreck', 'swing', 'good morning']],
+  ['crunch', ['crunch', 'sit up', 'situp', 'bauchmaschine']],
+  ['leg-raise', ['beinheb', 'knieheb', 'leg raise', 'knee raise', 'dead bug']],
+  ['plank', ['plank', 'stutz', 'seitstutz', 'unterarmstutz']],
+  ['anti-rotation', ['pallof']],
+  ['rollout', ['ab roller', 'rollout', 'ab wheel']],
+  ['carry', ['farmer', 'tragen', 'carry']],
+  ['burpee', ['burpee']],
+  ['mountain-climber', ['mountain climber']]
+];
+
+const CARDIO_KEYWORDS = [
+  ['bike', ['rad', 'bike', 'ergometer', 'spinning', 'cycling']],
+  ['run', ['lauf', 'jogg', 'run', 'sprint']],
+  ['erg', ['ruder', 'rowing']],
+  ['stairs', ['stepper', 'treppe', 'stair']],
+  ['elliptical', ['crosstrainer', 'ellipt']]
+];
+
+const MUSCLE_DEFAULT_PATTERN = {
+  Brust: 'horizontal-press', 'Rücken': 'row', Schultern: 'vertical-press', Bizeps: 'curl', Trizeps: 'triceps-extension',
+  Beine: 'squat', Po: 'hip-thrust', Waden: 'calf', Bauch: 'crunch', Unterarme: 'wrist-curl', Cardio: 'cardio'
+};
+
+function hasKeyword(text, list) {
+  const padded = ` ${text}`;
+  return list.some((k) => padded.includes(` ${k}`));
+}
+
+function validRegionList(list) {
+  return Array.isArray(list) ? [...new Set(list.filter((r) => MUSCLE_REGIONS.includes(r)))] : [];
+}
+
+function cleanRegions(regions) {
+  if (!regions || typeof regions !== 'object') return null;
+  const primary = validRegionList(regions.primary);
+  const secondary = validRegionList(regions.secondary).filter((r) => !primary.includes(r));
+  return primary.length || secondary.length ? { primary, secondary } : null;
+}
+
+function guessPattern(ex) {
+  if (ex.type === 'cardio' || ex.muscle === 'Cardio') return 'cardio';
+  const text = norm(`${ex.name || ''} ${(ex.aliases || []).join(' ')}`);
+  if (text) {
+    for (const [pattern, keys] of PATTERN_KEYWORDS) if (hasKeyword(text, keys)) return pattern;
+  }
+  return MUSCLE_DEFAULT_PATTERN[ex.muscle] || 'generic';
+}
+
+function guessAnim(ex, pattern) {
+  const text = norm(ex.name || '');
+  if (pattern === 'cardio') {
+    for (const [anim, keys] of CARDIO_KEYWORDS) if (hasKeyword(text, keys)) return anim;
+    return 'walk';
+  }
+  if (pattern === 'plank' && text.includes('seit')) return 'side-plank';
+  if (pattern === 'calf' && hasKeyword(text, ['sitz', 'seated'])) return 'calf-seated';
+  if (pattern === 'curl' && hasKeyword(text, ['schrag', 'incline'])) return 'curl-incline';
+  if (pattern === 'curl' && hasKeyword(text, ['scott', 'preacher'])) return 'curl-preacher';
+  if (pattern === 'horizontal-press' && ex.equipment === 'Körpergewicht') return 'pushup';
+  if (pattern === 'lunge' && hasKeyword(text, ['bulgar', 'split'])) return 'split-squat';
+  if (pattern === 'lunge' && hasKeyword(text, ['step'])) return 'step-up';
+  if (pattern === 'hinge' && hasKeyword(text, ['rumän', 'ruman', 'rdl', 'romanian'])) return 'rdl';
+  if (pattern === 'hinge' && hasKeyword(text, ['hyperext', 'ruckenstreck'])) return ex.equipment === 'Maschine' ? 'back-machine' : 'hyper';
+  if (pattern === 'leg-curl' && hasKeyword(text, ['liegend', 'lying'])) return 'leg-curl-lying';
+  if (pattern === 'leg-raise' && hasKeyword(text, ['hang', 'knie'])) return 'knee-raise';
+  return '';
+}
+
+/**
+ * Bewegungsmuster, Animations-Variante und Muskel-Regionen einer Übung.
+ * Funktioniert für Bibliotheks-Übungen (ID oder Objekt) und eigene Übungen ({ name, muscle, equipment, type }).
+ * → { pattern, anim, regions:{ primary:[], secondary:[] } } – nie null.
+ */
+export function exerciseMotion(exerciseOrId) {
+  const ex = typeof exerciseOrId === 'string'
+    ? (findExercise(exerciseOrId) || { id: exerciseOrId })
+    : (exerciseOrId || {});
+  if (!ex.custom && ex.id && MOTION_TABLE[ex.id]) return motionFor(ex.id);
+  const pattern = PATTERNS.includes(ex.pattern) ? ex.pattern : guessPattern(ex);
+  const regions = cleanRegions(ex.regions) || (() => {
+    const d = PATTERN_DEFAULT_REGIONS[pattern] || MUSCLE_DEFAULT_REGIONS[ex.muscle] || [[], []];
+    return { primary: d[0].slice(), secondary: d[1].slice() };
+  })();
+  return { pattern, anim: typeof ex.anim === 'string' && ex.anim ? ex.anim : guessAnim(ex, pattern), regions };
+}
+
+/** Muskel-Regionen einer Übung → { primary, secondary } (nie null, ggf. leere Arrays). */
+export function exerciseRegions(exerciseOrId) {
+  return exerciseMotion(exerciseOrId).regions;
+}
+
+// ───────────── STARTGEWICHT SCHÄTZEN ─────────────
+
+// Geschätzte Maximalkraft (1RM) relativ zum 1RM im Bankdrücken mit der Langhantel.
+// Kurzhantel-/Kabelwerte gelten je Hand bzw. Seite. [Familie, Faktor]
+// Gleiche Familie = gut übertragbar (Konfidenz „mittel“), andere Familie = grobe Schätzung („niedrig“).
+const STRENGTH = {
+  'bench-press': ['press', 1],
+  'smith-bench-press': ['press', 0.95],
+  'db-bench-press': ['press', 0.4],
+  'chest-press-machine': ['press', 1.1],
+  'incline-bench-press': ['press', 0.8],
+  'incline-db-press': ['press', 0.33],
+  'incline-chest-press-machine': ['press', 0.95],
+  'close-grip-bench': ['press', 0.88],
+  'dips-machine': ['press', 1],
+  'pec-deck': ['fly', 0.55],
+  'cable-crossover': ['fly', 0.18],
+  'db-fly': ['fly', 0.16],
+  'overhead-press': ['ohp', 0.65],
+  'shoulder-press-machine': ['ohp', 0.62],
+  'db-shoulder-press': ['ohp', 0.26],
+  'lateral-raise': ['raise', 0.12],
+  'cable-lateral-raise': ['raise', 0.08],
+  'lateral-raise-machine': ['raise', 0.35],
+  'front-raise': ['raise', 0.12],
+  'reverse-pec-deck': ['rear', 0.45],
+  'face-pull': ['rear', 0.35],
+  'rear-delt-fly': ['rear', 0.1],
+  'lat-pulldown': ['pull', 1.15],
+  'lat-pulldown-close': ['pull', 1.15],
+  'straight-arm-pulldown': ['pull', 0.4],
+  'seated-cable-row': ['pull', 1.05],
+  'seated-row-machine': ['pull', 1.1],
+  'db-row': ['pull', 0.45],
+  'barbell-row': ['pull', 0.85],
+  't-bar-row': ['pull', 0.8],
+  deadlift: ['hinge', 1.55],
+  'romanian-deadlift': ['hinge', 1.15],
+  'db-romanian-deadlift': ['hinge', 0.5],
+  'back-extension-machine': ['hinge', 0.9],
+  'kettlebell-swing': ['hinge', 0.35],
+  squat: ['squat', 1.25],
+  'smith-squat': ['squat', 1.2],
+  'hack-squat': ['squat', 1.35],
+  'leg-press': ['squat', 2.6],
+  'goblet-squat': ['squat', 0.4],
+  'walking-lunge': ['squat', 0.25],
+  'bulgarian-split-squat': ['squat', 0.25],
+  'step-up': ['squat', 0.22],
+  'leg-extension': ['legs', 0.75],
+  'lying-leg-curl': ['legs', 0.55],
+  'seated-leg-curl': ['legs', 0.6],
+  'adductor-machine': ['legs', 0.9],
+  'abductor-machine': ['legs', 0.9],
+  'hip-thrust': ['glute', 1.4],
+  'glute-machine': ['glute', 1.2],
+  'cable-kickback': ['glute', 0.2],
+  'standing-calf-raise': ['calf', 1.3],
+  'seated-calf-raise': ['calf', 0.7],
+  'leg-press-calf-raise': ['calf', 2],
+  'barbell-curl': ['arms', 0.45],
+  'ez-bar-curl': ['arms', 0.45],
+  'db-curl': ['arms', 0.2],
+  'hammer-curl': ['arms', 0.22],
+  'cable-curl': ['arms', 0.45],
+  'preacher-curl-machine': ['arms', 0.4],
+  'incline-db-curl': ['arms', 0.16],
+  'reverse-curl': ['arms', 0.33],
+  'triceps-pushdown': ['arms', 0.5],
+  'overhead-cable-extension': ['arms', 0.42],
+  'skull-crusher': ['arms', 0.42],
+  'db-overhead-extension': ['arms', 0.3],
+  shrug: ['grip', 0.6],
+  'farmers-walk': ['grip', 0.55],
+  'wrist-curl': ['grip', 0.12],
+  'cable-crunch': ['core', 0.55],
+  'ab-machine': ['core', 0.55],
+  'pallof-press': ['core', 0.18]
+};
+
+// Familien, aus denen sich die Grundkraft gut ablesen lässt (für familienfremde Schätzungen bevorzugt)
+const ANCHOR_FAMILIES = ['press', 'pull', 'squat', 'hinge', 'ohp'];
+const LOWER_FAMILIES = ['squat', 'hinge', 'legs', 'glute', 'calf'];
+const KB_SIZES = [4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40, 48];
+const MAX_EST_REPS = 15;
+const TARGET_RIR = 2;
+
+const epley = (w, r) => w * (1 + Math.min(r, MAX_EST_REPS) / 30);
+const loadFor = (oneRm, reps) => oneRm / (1 + (Math.min(reps, MAX_EST_REPS) + TARGET_RIR) / 30);
+const kgText = (n) => `${String(round2(n)).replace('.', ',')} kg`;
+
+/** Gewicht auf übliche Abstufungen runden (Langhantel 2,5 kg ab 20 kg, Kurzhantel 1 kg bis 10 kg, dann 2 kg …). */
+export function roundLoad(weight, equipment, mode = 'nearest') {
+  const w = Math.max(0, toNum(weight));
+  const r = mode === 'down' ? Math.floor : Math.round;
+  switch (equipment) {
+    case 'Kurzhantel':
+      return w < 9.5 ? Math.max(1, r(w)) : Math.max(10, r(w / 2) * 2);
+    case 'Kettlebell': {
+      const fit = mode === 'down' ? KB_SIZES.filter((k) => k <= w) : KB_SIZES;
+      const pool = fit.length ? fit : [KB_SIZES[0]];
+      return pool.reduce((best, k) => (Math.abs(k - w) < Math.abs(best - w) ? k : best), pool[0]);
+    }
+    case 'Langhantel':
+      return Math.max(20, r(w / 2.5) * 2.5);
+    case 'SZ-Stange':
+      return Math.max(10, r(w / 2.5) * 2.5);
+    default:
+      return Math.max(2.5, r(w / 2.5) * 2.5);
+  }
+}
+
+function sessionDate(s) {
+  return typeof s?.date === 'string' ? s.date : '';
+}
+
+// Bester Satz (höchstes geschätztes 1RM) der letzten Einheiten einer Übung
+function bestRecent(sessions, count = 3) {
+  const list = (Array.isArray(sessions) ? sessions : [])
+    .filter((s) => s && Array.isArray(s.sets))
+    .sort((a, b) => sessionDate(b).localeCompare(sessionDate(a)))
+    .slice(0, count);
+  let best = null;
+  for (const s of list) {
+    for (const set of usableSets(s.sets)) {
+      if (set.weight <= 0 || set.reps <= 0) continue;
+      const e = epley(set.weight, set.reps);
+      if (!best || e > best.e1rm) best = { e1rm: e, weight: set.weight, reps: set.reps, date: sessionDate(s) };
+    }
+  }
+  return best;
+}
+
+function median(nums) {
+  const s = nums.slice().sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function shortName(ex) {
+  return String(ex.name || '').trim();
+}
+
+/**
+ * Startgewicht für eine Übung schätzen.
+ * historyByExercise: { exerciseId: [{ date, sets:[{weight, reps, done}] }] } (z. B. aus buildExerciseHistory)
+ * bodyweight: kg; options.sex: 'm' | 'f' (für Anfänger-Faustwerte)
+ * → { weight, reps, basis, confidence:'hoch'|'mittel'|'niedrig', text, source:'history'|'related'|'bodyweight', perHand }
+ *   oder null (Übung ohne Zusatzgewicht, Cardio, unbekannte Übung).
+ */
+export function estimateStartWeight(exerciseId, historyByExercise = {}, bodyweight = 75, options = {}) {
+  const ex = typeof exerciseId === 'string' ? findExercise(exerciseId) : exerciseId && exerciseId.id ? findExercise(exerciseId.id) : null;
+  if (!ex) return null;
+  const target = STRENGTH[ex.id];
+  const assisted = !!ex.assisted;
+  if (!assisted && (!target || ex.type !== 'weight')) return null;
+
+  const { lo, hi } = parseRepRange(ex.repRange);
+  const reps = ex.unit === 'reps' ? Math.max(lo, Math.min(hi, Math.round((lo + hi) / 2))) : 12;
+  const bwRaw = toNum(bodyweight);
+  const bwKnown = bwRaw >= 30 && bwRaw <= 300;
+  const bw = bwKnown ? bwRaw : 75;
+  const female = options && options.sex === 'f';
+  const perHand = (ex.equipment === 'Kurzhantel' && !['db-overhead-extension', 'goblet-squat'].includes(ex.id)) ||
+    ['cable-crossover', 'cable-lateral-raise'].includes(ex.id);
+
+  const hist = historyByExercise && typeof historyByExercise === 'object' ? historyByExercise : {};
+  const fam = assisted ? 'pull' : target[0];
+  const factor = assisted ? STRENGTH['lat-pulldown'][1] : target[1];
+
+  // Quellen sammeln
+  const sources = [];
+  for (const id of Object.keys(hist)) {
+    const st = STRENGTH[id];
+    const src = findExercise(id);
+    if (!st || !src || src.assisted || src.type !== 'weight') continue;
+    const best = bestRecent(hist[id]);
+    if (best) sources.push({ id, ex: src, fam: st[0], f: st[1], anchor: best.e1rm / st[1], ...best });
+  }
+  const byRecent = (a, b) => b.date.localeCompare(a.date) || b.e1rm - a.e1rm;
+  const own = sources.find((s) => s.id === ex.id);
+  const sameFam = sources.filter((s) => s.fam === fam && s.id !== ex.id).sort(byRecent);
+  // Anker derselben Körperhälfte zuerst (Oberkörper-Übung → Bank/Rudern/Schulterdrücken, Beine → Kniebeuge/Kreuzheben)
+  const half = (f) => (LOWER_FAMILIES.includes(f) ? 'lower' : 'upper');
+  const anchorAll = sources.filter((s) => s.fam !== fam && ANCHOR_FAMILIES.includes(s.fam));
+  const anchorNear = anchorAll.filter((s) => half(s.fam) === half(fam)).sort(byRecent);
+  const anchorFam = anchorNear.length ? anchorNear : anchorAll.sort(byRecent);
+  const otherFam = sources.filter((s) => s.fam !== fam && !ANCHOR_FAMILIES.includes(s.fam)).sort(byRecent);
+
+  let oneRm;
+  let confidence;
+  let source;
+  let ref = null;
+  if (own && !assisted) {
+    oneRm = own.e1rm;
+    confidence = 'hoch';
+    source = 'history';
+    ref = own;
+  } else {
+    const tier = sameFam.length ? sameFam : anchorFam.length ? anchorFam : otherFam;
+    if (tier.length) {
+      const pick = tier.slice(0, 3);
+      oneRm = median(pick.map((s) => s.anchor)) * factor;
+      confidence = tier === sameFam ? 'mittel' : 'niedrig';
+      source = 'related';
+      ref = pick[0];
+    } else {
+      oneRm = bw * (female ? 0.35 : 0.6) * 0.9 * factor;
+      confidence = 'niedrig';
+      source = 'bodyweight';
+    }
+  }
+
+  const basis = ref
+    ? `${shortName(ref.ex)} ${kgText(ref.weight)} × ${ref.reps}`
+    : `Körpergewicht ${kgText(bw)} (Anfänger-Faustwert)`;
+  const machineNote = ['Maschine', 'Kabelzug', 'Smith-Maschine'].includes(ex.equipment)
+    ? ' Gewichte an Maschinen unterscheiden sich je nach Gerät – nimm die nächstliegende Stufe.'
+    : '';
+
+  if (assisted) {
+    if (!bwKnown && source === 'bodyweight') return null;
+    const capacity = loadFor(oneRm, reps);
+    const assist = Math.max(0, Math.ceil((bw * 0.95 - capacity) / 5) * 5);
+    const text = assist > 0
+      ? `Startwert: ${kgText(assist)} Unterstützung für ${reps} Wdh. – geschätzt aus ${basis}.${machineNote} Weniger Unterstützung = schwerer.`
+      : `Du bist vermutlich stark genug für freie Klimmzüge – starte mit wenig Unterstützung und taste dich heran.`;
+    return { weight: assist, reps, basis, confidence: source === 'bodyweight' ? 'niedrig' : confidence, text, source, perHand: false };
+  }
+
+  const raw = loadFor(oneRm, reps);
+  const weight = roundLoad(raw, ex.equipment, source === 'history' ? 'nearest' : 'down');
+  const hand = perHand ? ' pro Hand' : '';
+  const why = source === 'history'
+    ? `aus deinem letzten Training (${basis}, ca. ${kgText(Math.round(oneRm))} Maximalkraft)`
+    : source === 'related'
+      ? `aus ${basis} (ca. ${kgText(Math.round(oneRm))} Maximalkraft hier)`
+      : `aus deinem Körpergewicht – ein vorsichtiger Anfänger-Faustwert`;
+  const text = `Startgewicht: ${kgText(weight)}${hand} × ${reps}, geschätzt ${why}. Ziel: ${TARGET_RIR} Wdh. Reserve – war es zu leicht, nimm im nächsten Satz mehr.${machineNote}`;
+  return { weight, reps, basis, confidence, text, source, perHand };
+}
+
+// ───────────── VERLAUF-HELFER ─────────────
+
+function workoutSortKey(w) {
+  return `${typeof w.date === 'string' ? w.date : ''}|${String(Number(w.startedAt) || Number(w.createdAt) || 0).padStart(15, '0')}`;
+}
+
+function cleanSets(sets) {
+  return usableSets(sets);
+}
+
+/**
+ * Letzte Leistung einer Übung aus der Workout-Liste.
+ * options.excludeId: Workout-ID überspringen (z. B. das laufende); options.before: nur Workouts vor diesem Datum.
+ * → { date, workoutId, sets:[{weight, reps, done}], bestSet:{weight, reps, done}, e1rm } oder null
+ */
+export function lastPerformance(exerciseId, workouts, { excludeId = null, before = '' } = {}) {
+  if (!exerciseId || !Array.isArray(workouts)) return null;
+  const list = workouts
+    .filter((w) => w && w.id !== excludeId && Array.isArray(w.exercises) && (!before || (typeof w.date === 'string' && w.date < before)))
+    .sort((a, b) => workoutSortKey(b).localeCompare(workoutSortKey(a)));
+  for (const w of list) {
+    const raw = w.exercises
+      .filter((e) => e && e.exerciseId === exerciseId && Array.isArray(e.sets))
+      .flatMap((e) => e.sets);
+    const sets = cleanSets(raw);
+    if (!sets.length) continue;
+    let bestSet = sets[0];
+    let bestScore = -1;
+    for (const s of sets) {
+      const score = s.weight > 0 ? epley(s.weight, s.reps) : s.reps / 1000;
+      if (score > bestScore) { bestScore = score; bestSet = s; }
+    }
+    return {
+      date: typeof w.date === 'string' ? w.date : '',
+      workoutId: w.id ?? null,
+      sets,
+      bestSet,
+      e1rm: bestSet.weight > 0 ? Math.round(epley(bestSet.weight, bestSet.reps) * 10) / 10 : null
+    };
+  }
+  return null;
+}
+
+/** Workouts → { exerciseId: [{ date, sets }] } (neueste zuerst) – passend für estimateStartWeight. */
+export function buildExerciseHistory(workouts, { excludeId = null } = {}) {
+  const out = {};
+  const list = (Array.isArray(workouts) ? workouts : [])
+    .filter((w) => w && w.id !== excludeId && Array.isArray(w.exercises))
+    .sort((a, b) => workoutSortKey(b).localeCompare(workoutSortKey(a)));
+  for (const w of list) {
+    for (const e of w.exercises) {
+      if (!e || !e.exerciseId || !Array.isArray(e.sets)) continue;
+      const sets = cleanSets(e.sets);
+      if (!sets.length) continue;
+      (out[e.exerciseId] = out[e.exerciseId] || []).push({ date: typeof w.date === 'string' ? w.date : '', sets });
+    }
+  }
+  return out;
+}
+
+// ───────────── SPLIT-VORLAGEN (für Trainingspläne) ─────────────
+
+const planEx = (exerciseId, sets, reps) => ({ exerciseId, sets, reps });
+
+export const SPLIT_TEMPLATES = [
+  {
+    id: 'fullbody-ab', name: 'Ganzkörper A/B', short: 'Ganzkörper', daysPerWeek: 3, weekdays: [1, 3, 5], level: 'anfaenger', recommended: true,
+    description: 'Der beste Einstieg: Jeder Muskel kommt 3× pro Woche dran – du lernst die Technik schnell und wirst stetig stärker. Tag A und B im Wechsel, z. B. Mo/Mi/Fr.',
+    days: [
+      {
+        id: 'a', name: 'Ganzkörper A', focus: 'Beine, Brust, Rücken',
+        exercises: [
+          planEx('leg-press', 3, '10-12'), planEx('chest-press-machine', 3, '8-12'), planEx('lat-pulldown', 3, '8-12'),
+          planEx('seated-leg-curl', 2, '10-12'), planEx('lateral-raise', 2, '12-15'), planEx('cable-curl', 2, '10-15'), planEx('plank', 2, '20-45')
+        ]
+      },
+      {
+        id: 'b', name: 'Ganzkörper B', focus: 'Beine, Schultern, Rücken',
+        exercises: [
+          planEx('goblet-squat', 3, '8-12'), planEx('seated-row-machine', 3, '8-12'), planEx('shoulder-press-machine', 3, '8-12'),
+          planEx('db-romanian-deadlift', 3, '8-12'), planEx('pec-deck', 2, '12-15'), planEx('triceps-pushdown', 2, '10-15'), planEx('ab-machine', 2, '10-15')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'upper-lower', name: 'Oberkörper/Unterkörper', short: 'OK/UK', daysPerWeek: 4, weekdays: [1, 2, 4, 5], level: 'anfaenger',
+    description: 'Vier kurze Einheiten pro Woche, jeder Muskel 2× – ideal nach den ersten 2–3 Monaten Ganzkörper. Z. B. Mo/Di/Do/Fr.',
+    days: [
+      {
+        id: 'upper-a', name: 'Oberkörper A', focus: 'Brust, Rücken, Schultern, Arme',
+        exercises: [
+          planEx('bench-press', 3, '6-10'), planEx('lat-pulldown', 3, '8-12'), planEx('shoulder-press-machine', 3, '8-12'),
+          planEx('seated-cable-row', 3, '8-12'), planEx('lateral-raise', 2, '12-15'), planEx('triceps-pushdown', 2, '10-15'), planEx('db-curl', 2, '8-12')
+        ]
+      },
+      {
+        id: 'lower-a', name: 'Unterkörper A', focus: 'Beine, Po, Waden, Bauch',
+        exercises: [
+          planEx('leg-press', 3, '10-12'), planEx('romanian-deadlift', 3, '8-10'), planEx('leg-extension', 2, '10-15'),
+          planEx('seated-leg-curl', 3, '10-12'), planEx('standing-calf-raise', 3, '10-15'), planEx('cable-crunch', 2, '10-15')
+        ]
+      },
+      {
+        id: 'upper-b', name: 'Oberkörper B', focus: 'Brust, Rücken, Schultern, Arme',
+        exercises: [
+          planEx('incline-chest-press-machine', 3, '8-12'), planEx('seated-row-machine', 3, '8-12'), planEx('db-shoulder-press', 3, '8-12'),
+          planEx('assisted-pull-up', 3, '6-10'), planEx('reverse-pec-deck', 2, '12-15'), planEx('hammer-curl', 2, '8-12'), planEx('overhead-cable-extension', 2, '10-15')
+        ]
+      },
+      {
+        id: 'lower-b', name: 'Unterkörper B', focus: 'Beine, Po, Waden, Bauch',
+        exercises: [
+          planEx('squat', 3, '6-10'), planEx('hip-thrust', 3, '8-12'), planEx('lying-leg-curl', 3, '10-12'),
+          planEx('walking-lunge', 2, '8-12'), planEx('seated-calf-raise', 3, '12-15'), planEx('hanging-knee-raise', 2, '8-15')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'ppl', name: 'Push/Pull/Beine', short: 'PPL', daysPerWeek: 3, weekdays: [1, 3, 5], level: 'anfaenger',
+    description: 'Drücken, Ziehen und Beine an getrennten Tagen – klar strukturiert. 3× pro Woche als Einstieg, später 6× (jeder Muskel 2× pro Woche).',
+    days: [
+      {
+        id: 'push', name: 'Push', focus: 'Brust, Schultern, Trizeps',
+        exercises: [
+          planEx('bench-press', 3, '6-10'), planEx('shoulder-press-machine', 3, '8-12'), planEx('incline-chest-press-machine', 3, '8-12'),
+          planEx('lateral-raise', 3, '12-15'), planEx('triceps-pushdown', 3, '10-15'), planEx('overhead-cable-extension', 2, '10-15')
+        ]
+      },
+      {
+        id: 'pull', name: 'Pull', focus: 'Rücken, hintere Schulter, Bizeps',
+        exercises: [
+          planEx('lat-pulldown', 3, '8-12'), planEx('seated-row-machine', 3, '8-12'), planEx('seated-cable-row', 2, '10-12'),
+          planEx('face-pull', 3, '12-15'), planEx('ez-bar-curl', 3, '8-12'), planEx('hammer-curl', 2, '8-12')
+        ]
+      },
+      {
+        id: 'legs', name: 'Beine', focus: 'Beine, Po, Waden, Bauch',
+        exercises: [
+          planEx('leg-press', 3, '10-12'), planEx('db-romanian-deadlift', 3, '8-12'), planEx('leg-extension', 2, '10-15'),
+          planEx('seated-leg-curl', 3, '10-12'), planEx('standing-calf-raise', 3, '10-15'), planEx('ab-machine', 2, '10-15')
+        ]
+      }
+    ]
+  }
+];

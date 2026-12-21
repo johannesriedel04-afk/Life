@@ -1,0 +1,121 @@
+/* Übungs-Darstellung (Agent 2): Körperkarte (.bm-*) und Bewegungsanimation (.exa-*).
+   Farben der SVGs sind inline über CSS-Variablen gesetzt; hier nur Layout und Feinschliff.
+   Die Animations-Grundregeln werden zusätzlich von exanim.js in <style id="exa-style"> gesetzt. */
+
+/* ---------- Körperkarte ---------- */
+.bm-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.bm-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.bm-wrap .bm-svg {
+  width: min(100%, 300px);
+}
+
+.bm-svg .bm-m {
+  transition: fill-opacity 0.2s ease;
+}
+
+.bm-svg .bm-label {
+  font-family: inherit;
+}
+
+.bm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
+  font-size: var(--fs-xs, 12px);
+  color: var(--text-2);
+}
+
+.bm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bm-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.bm-dot-secondary {
+  opacity: 0.45;
+}
+
+.bm-text {
+  margin: 0;
+  font-size: var(--fs-sm, 14px);
+  line-height: 1.4;
+  color: var(--text-2);
+  text-align: center;
+}
+
+/* ---------- Animation ---------- */
+.exa-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  max-width: 260px;
+  margin: 0 auto;
+  border-radius: var(--radius, 16px);
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.exa-wrap .exa-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.exa-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.exa-svg .exa-a {
+  transform-box: view-box;
+}
+
+/* Kleine Vorschau, z. B. in Listen */
+.exa-thumb {
+  display: inline-flex;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.exa-thumb .exa-svg {
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exa-svg .exa-a {
+    animation: none !important;
+  }
+
+  .bm-svg .bm-m {
+    transition: none;
+  }
+}

@@ -421,3 +421,55 @@ html[data-accent="mono"] .v-settings .st-inline-icon {
     height: 30px;
   }
 }
+
+/* ==========================================================================
+   V2: Schalter-Zeilen, Grenzwerte, Trainingstage, Datenschutz
+   ========================================================================== */
+.v-settings .st-switch-row {
+  align-items: center;
+}
+
+.v-settings .st-switch-row .li-main {
+  padding: 2px 0;
+}
+
+.v-settings .st-switch-row .li-sub.wrap,
+.v-settings .st-field .li-sub {
+  white-space: normal;
+}
+
+.v-settings .st-limit-icon {
+  background: var(--fill);
+  background: color-mix(in srgb, var(--goal-color, var(--accent)) 18%, transparent);
+  color: var(--goal-color, var(--text));
+}
+
+.v-settings .st-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.v-settings .st-wd {
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.v-settings .st-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.v-settings .st-privacy p {
+  line-height: 1.45;
+}
+
+@media (max-width: 360px) {
+  .v-settings .st-weekdays {
+    gap: 4px;
+  }
+}

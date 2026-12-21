@@ -1,41 +1,67 @@
 /* Life – Service Worker
    App-Dateien: stale-while-revalidate (offline voll nutzbar).
+   Update: neue VERSION → install (precache) → skipWaiting → activate (alte Caches weg) → clients.claim.
+   app.js zeigt dann „Neue Version geladen“ mit „Neu laden“. Daten (localStorage/IndexedDB) bleiben unberührt.
    Open Food Facts & unpkg: network-first mit Laufzeit-Cache als Offline-Fallback. */
 
-const VERSION = 'life-v2';
+const VERSION = 'life-v3';
 const CACHE = VERSION;
 const RUNTIME = `${VERSION}-runtime`;
 const RUNTIME_MAX_ENTRIES = 150;
 
+// Alle App-Dateien. Nicht vorhandene Dateien sind optional (Installation bricht NICHT ab).
 const APP_FILES = [
   './',
   'index.html',
   'manifest.webmanifest',
+  // CSS
   'css/tokens.css',
   'css/base.css',
   'css/components.css',
   'css/views/home.css',
   'css/views/training.css',
+  'css/views/exercise.css',
   'css/views/food.css',
+  'css/views/food-extra.css',
   'css/views/calendar.css',
   'css/views/notes.css',
+  'css/views/finance.css',
   'css/views/settings.css',
+  // Core
   'js/app.js',
   'js/core/store.js',
   'js/core/ui.js',
   'js/core/date.js',
   'js/core/icons.js',
   'js/core/charts.js',
+  'js/core/media.js',
+  'js/core/goals.js',
+  // Komponenten
+  'js/components/bodymap.js',
+  'js/components/exanim.js',
+  // Daten
   'js/data/exercises.js',
   'js/data/foods.js',
+  'js/data/supplements.js',
+  'js/data/nutrition-ref.js',
+  'js/data/drinks.js',
+  // Dienste
   'js/services/foodapi.js',
   'js/services/scanner.js',
+  'js/services/csvimport.js',
+  // Ansichten
   'js/views/home.js',
   'js/views/training.js',
   'js/views/food.js',
+  'js/views/food-stats.js',
+  'js/views/food-drinks.js',
+  'js/views/food-supps.js',
+  'js/views/food-pantry.js',
   'js/views/calendar.js',
   'js/views/notes.js',
+  'js/views/finance.js',
   'js/views/settings.js',
+  // Icons
   'icons/apple-touch-icon.png',
   'icons/icon.svg',
   'icons/icon-192.png',
@@ -44,7 +70,8 @@ const APP_FILES = [
 ];
 
 // Zwingend nötig für den Offline-Start; schlägt einer fehl, wird die Installation abgebrochen.
-const REQUIRED = ['index.html', 'js/app.js', 'js/core/store.js', 'js/core/ui.js'];
+// Alle übrigen Dateien sind optional: fehlen sie (404) oder schlägt der Abruf fehl, wird nur übersprungen.
+const REQUIRED = ['index.html', 'js/app.js', 'js/core/store.js', 'js/core/ui.js', 'js/core/goals.js'];
 
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;
 
@@ -87,6 +114,17 @@ async function precache() {
   await Promise.all(icons.map((href) => cacheFile(cache, href).catch(() => null)));
 }
 
+/** Alle offenen App-Fenster neu laden (Daten liegen sicher im localStorage/IndexedDB). */
+async function reloadWindows() {
+  try {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: false });
+    await Promise.all(wins.map((client) => {
+      if (typeof client.navigate !== 'function') return null;
+      return client.navigate(client.url).catch(() => null);
+    }));
+  } catch (e) { /* nicht unterstützt – app.js-Hinweis „Neu laden“ bleibt */ }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(precache().then(() => self.skipWaiting()));
 });
@@ -94,11 +132,16 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
+    // V1 (life-v1/-v2) hat kein „bei Ansichtswechsel neu laden“: Offene V1-Seiten würden sonst
+    // neue Views mit alten Core-Modulen mischen. Die werden nach dem Wechsel einmal neu geladen.
+    const fromLegacy = keys.some((k) => /^life-v[12](-runtime)?$/.test(k));
     await Promise.all(keys.filter((k) => k !== CACHE && k !== RUNTIME).map((k) => caches.delete(k)));
     if (self.registration.navigationPreload) {
       try { await self.registration.navigationPreload.disable(); } catch (e) { /* ignorieren */ }
     }
     await self.clients.claim();
+    // Nicht abwarten: die Navigation braucht den bereits aktiven Worker (sonst Deadlock im activate).
+    if (fromLegacy) setTimeout(reloadWindows, 0);
   })());
 });
 

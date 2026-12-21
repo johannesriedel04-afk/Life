@@ -1,9 +1,9 @@
 // App-Einstieg: Router, Tabbar, Theme, Service Worker, Erst-Start.
 import { store } from './core/store.js';
 import { icon } from './core/icons.js';
-import { esc, toast, navigate as uiNavigate, closeAllSheets } from './core/ui.js';
+import { esc, toast, fmt, navigate as uiNavigate, closeAllSheets } from './core/ui.js';
 
-export const ROUTES = ['home', 'training', 'food', 'calendar', 'notes', 'settings'];
+export const ROUTES = ['home', 'training', 'food', 'calendar', 'notes', 'finance', 'settings'];
 const DEFAULT_ROUTE = 'home';
 
 const TABS = [
@@ -11,7 +11,8 @@ const TABS = [
   { route: 'training', icon: 'dumbbell', label: 'Training' },
   { route: 'food', icon: 'food', label: 'Essen' },
   { route: 'calendar', icon: 'calendar', label: 'Kalender' },
-  { route: 'notes', icon: 'notes', label: 'Notizen' }
+  { route: 'notes', icon: 'notes', label: 'Notizen' },
+  { route: 'finance', icon: 'wallet', label: 'Finanzen' }
 ];
 
 const THEMES = ['black', 'graphite', 'light'];
@@ -84,6 +85,10 @@ function setActiveTab(route) {
 let renderToken = 0;
 let currentCleanup = null;
 let currentRoute = null;
+// true, sobald ein neuer Service Worker aktiv ist: beim nächsten Ansichtswechsel neu laden,
+// damit nie alte Core-Module mit neuen Views gemischt werden.
+let updateReady = false;
+let reloading = false;
 
 function parseHash() {
   const raw = (location.hash || '').replace(/^#\/?/, '');
@@ -115,6 +120,7 @@ function loadView(route) {
     case 'food': return import('./views/food.js');
     case 'calendar': return import('./views/calendar.js');
     case 'notes': return import('./views/notes.js');
+    case 'finance': return import('./views/finance.js');
     case 'settings': return import('./views/settings.js');
     default: return import('./views/home.js');
   }
@@ -155,6 +161,11 @@ function showError(route, error) {
 }
 
 async function render() {
+  if (updateReady && currentRoute !== null && !reloading) {
+    reloading = true;
+    location.reload();
+    return;
+  }
   const token = ++renderToken;
   const { route, params, valid } = parseHash();
 
@@ -247,6 +258,17 @@ function bindGlobalEvents() {
 
   window.addEventListener('offline', () => toast('Du bist offline – alles Lokale funktioniert weiter.'));
 
+  // store.js: neues Körpergewicht + „Ziele automatisch anpassen“ → Tagesziele neu berechnet.
+  window.addEventListener('store:goals', (e) => {
+    const detail = e.detail || {};
+    if (!Number(detail.kg)) return;
+    toast(`Ziele an ${fmt.num(detail.kg, 1)} kg angepasst`, {
+      actionText: 'Ansehen',
+      onAction: () => navigate('settings'),
+      duration: 5000
+    });
+  });
+
   store.subscribe('settings', () => applyTheme(store.settings()));
 }
 
@@ -258,21 +280,129 @@ function registerServiceWorker() {
   const allowed = location.protocol === 'https:' || localHosts.includes(location.hostname) || location.hostname.endsWith('.localhost');
   if (!allowed) return;
 
+  // Neue Version: sw.js ruft skipWaiting() + clients.claim() auf → 'controllerchange'.
+  // Dann Hinweis mit „Neu laden“, damit die neuen Dateien sofort sichtbar werden.
   const hadController = Boolean(navigator.serviceWorker.controller);
   let notified = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || notified) return;
+  const announceUpdate = () => {
+    if (notified) return;
     notified = true;
-    toast('Neue Version installiert.', { actionText: 'Neu laden', onAction: () => location.reload(), duration: 8000 });
+    updateReady = true;
+    toast('Neue Version geladen', { actionText: 'Neu laden', onAction: () => location.reload(), duration: 15000 });
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return; // Erstinstallation: nichts anzukündigen
+    announceUpdate();
   });
 
-  const doRegister = () => {
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch((err) => {
-      console.warn('Service Worker konnte nicht registriert werden:', err);
-    });
+  let registration = null;
+  let lastCheck = 0;
+  const checkForUpdate = () => {
+    if (!registration || Date.now() - lastCheck < 60 * 1000) return;
+    lastCheck = Date.now();
+    registration.update().catch(() => { /* offline – später erneut */ });
   };
+
+  const doRegister = () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .then((reg) => {
+        registration = reg;
+        lastCheck = Date.now();
+        // Wartet schon eine neue Version (z. B. aus früherer Sitzung)? → sofort aktivieren lassen.
+        if (reg.waiting && navigator.serviceWorker.controller) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              worker.postMessage({ type: 'SKIP_WAITING' });
+            }
+          });
+        });
+      })
+      .catch((err) => {
+        console.warn('Service Worker konnte nicht registriert werden:', err);
+      });
+  };
+  // Home-Bildschirm-Apps bleiben oft tagelang im Hintergrund → beim Zurückkehren nach Updates schauen.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdate();
+  });
+  window.addEventListener('online', checkForUpdate);
   if (document.readyState === 'complete') doRegister();
   else window.addEventListener('load', doRegister, { once: true });
+}
+
+// ---------- iPhone: Safe-Area & Tastatur ----------
+
+/** Safe-Area oben per Mess-Element prüfen (env() kann in manchen iOS-Versionen im Standalone-Modus 0 liefern). */
+function measureSafeTop() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top, 0px);visibility:hidden;pointer-events:none';
+  document.body.append(probe);
+  const h = probe.getBoundingClientRect().height;
+  probe.remove();
+  return Number.isFinite(h) ? h : 0;
+}
+
+/** Bekannte Statusleisten-Höhen (Punkte) nach Bildschirmhöhe im Hochformat. */
+function guessStatusBarHeight() {
+  const sh = Math.max(screen.width || 0, screen.height || 0);
+  if (sh >= 956 || sh === 874) return 62;           // iPhone 16 Pro / Pro Max
+  if (sh === 852 || sh === 932) return 59;          // iPhone 14 Pro – 16 / Plus / Pro Max (Dynamic Island)
+  if (sh === 844 || sh === 926) return 47;          // iPhone 12 – 14 (Notch)
+  if (sh === 812 || sh === 896) return 44;          // iPhone X – 11 (Notch)
+  if (sh >= 1024) return 24;                        // iPad
+  return 20;                                        // iPhone SE / 8 und kleiner
+}
+
+function applySafeAreaFallback() {
+  const root = document.documentElement;
+  const standalone = navigator.standalone === true ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches);
+  const isIOS = /iP(hone|od|ad)/.test(navigator.platform || '') ||
+    (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1);
+  if (!standalone || !isIOS) {
+    root.style.removeProperty('--safe-top-fallback');
+    return;
+  }
+  const portrait = (window.innerHeight || 0) >= (window.innerWidth || 0);
+  if (!portrait) {
+    root.style.removeProperty('--safe-top-fallback');
+    return;
+  }
+  if (measureSafeTop() < 1) root.style.setProperty('--safe-top-fallback', `${guessStatusBarHeight()}px`);
+  else root.style.removeProperty('--safe-top-fallback');
+}
+
+/**
+ * iOS-Standalone-Bug: Nach dem Schließen der Tastatur bleibt die Seite manchmal nach oben verschoben –
+ * dann rutscht der (sticky) Header unter die Statusleiste. Sobald die Tastatur weg ist, Scroll-Position
+ * neu setzen, damit iOS den Viewport wieder korrekt ausrichtet.
+ */
+function bindViewportFix() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  let timer = null;
+  const isEditing = () => {
+    const a = document.activeElement;
+    return Boolean(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable));
+  };
+  const realign = () => {
+    timer = null;
+    if (isEditing()) return;
+    if (Math.abs((vv.scale || 1) - 1) > 0.01) return; // Nutzer hat gezoomt
+    if (document.body.classList.contains('sheet-open')) return; // ui.js sperrt gerade das Scrollen
+    const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const y = Math.min(window.scrollY || 0, max);
+    if (vv.offsetTop > 0.5 || (window.scrollY || 0) > max + 0.5) window.scrollTo(window.scrollX || 0, y);
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(realign, 120);
+  };
+  vv.addEventListener('resize', schedule);
+  document.addEventListener('focusout', schedule);
 }
 
 // ---------- Start ----------
@@ -287,6 +417,9 @@ function firstStart() {
 
 function init() {
   applyTheme(store.settings());
+  applySafeAreaFallback();
+  window.addEventListener('orientationchange', () => setTimeout(applySafeAreaFallback, 300));
+  bindViewportFix();
   firstStart();
   renderTabbar();
   bindGlobalEvents();

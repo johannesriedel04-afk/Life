@@ -1,8 +1,10 @@
-// Einstellungen: Darstellung, Profil & Ziele, Training, Daten, Info.
+// Einstellungen: Darstellung, Profil & Ernährung, Ziele, Training, Daten & Datenschutz, Info.
 import { store, APP_VERSION } from '../core/store.js';
-import { esc, openSheet, confirmDialog, toast, navigate, fmt, haptic, debounce } from '../core/ui.js';
+import { esc, openSheet, confirmDialog, actionSheet, toast, navigate, fmt, haptic, debounce } from '../core/ui.js';
 import { icon } from '../core/icons.js';
 import { todayISO, fmtDate, isoFromTs } from '../core/date.js';
+import { computeGoals, GOAL_PRESETS, ACTIVITY_LEVELS, activityLevel, FIBER_GOAL, SALT_MAX } from '../core/goals.js';
+import { exportImages, importImages, imageUsage, clearImages, mediaSupported } from '../core/media.js';
 
 const THEMES = [
   { id: 'black', label: 'Schwarz' },
@@ -20,11 +22,12 @@ const ACCENTS = [
   { id: 'pink', label: 'Pink' }
 ];
 
-const GOALS = [
-  { id: 'bulk', label: 'Aufbauen', desc: 'Leichter Kalorienüberschuss (+300 kcal) für Muskelaufbau.', adj: 300 },
-  { id: 'cut', label: 'Definieren', desc: 'Kaloriendefizit (−400 kcal), um Fett zu verlieren und Muskeln zu halten.', adj: -400 },
-  { id: 'maintain', label: 'Halten', desc: 'Kalorien auf Erhaltung – Gewicht stabil halten.', adj: 0 },
-  { id: 'recomp', label: 'Recomp', desc: 'Kalorien auf Erhaltung, viel Protein – Muskeln auf- und Fett abbauen.', adj: 0 }
+const GOALS = GOAL_PRESETS;
+
+const DIETS = [
+  { id: 'omnivore', label: 'Alles', desc: 'Vorschläge mit Fleisch, Fisch und pflanzlichen Lebensmitteln.' },
+  { id: 'vegetarian', label: 'Vegetarisch', desc: 'Kein Fleisch, kein Fisch – Vorschläge und Suche filtern danach.' },
+  { id: 'vegan', label: 'Vegan', desc: 'Rein pflanzlich – keine tierischen Produkte in Vorschlägen.' }
 ];
 
 const WEEK_STARTS = [
@@ -37,11 +40,17 @@ const SEXES = [
   { id: 'f', label: 'Weiblich' }
 ];
 
-const ACTIVITY_FACTOR = 1.55;
-const PROTEIN_PER_KG = 2.0;
-const FAT_PER_KG = 0.9;
+const WEEKDAYS = [
+  { id: 1, short: 'Mo', long: 'Montag' },
+  { id: 2, short: 'Di', long: 'Dienstag' },
+  { id: 3, short: 'Mi', long: 'Mittwoch' },
+  { id: 4, short: 'Do', long: 'Donnerstag' },
+  { id: 5, short: 'Fr', long: 'Freitag' },
+  { id: 6, short: 'Sa', long: 'Samstag' },
+  { id: 7, short: 'So', long: 'Sonntag' }
+];
 
-/** Zahlenfelder: Schlüssel → Grenzen und Darstellung */
+/** Zahlenfelder: Schlüssel → Grenzen und Darstellung. optional:true → leer = automatisch (null). */
 const NUM_FIELDS = {
   bodyweight: { min: 30, max: 300, digits: 1, label: 'Körpergewicht' },
   heightCm: { min: 100, max: 250, digits: 0, label: 'Größe' },
@@ -50,9 +59,15 @@ const NUM_FIELDS = {
   proteinGoal: { min: 0, max: 500, digits: 0, label: 'Protein' },
   carbsGoal: { min: 0, max: 1000, digits: 0, label: 'Kohlenhydrate' },
   fatGoal: { min: 0, max: 400, digits: 0, label: 'Fett' },
+  fiberGoal: { min: 0, max: 150, digits: 0, label: 'Ballaststoffe', optional: true },
+  sugarMax: { min: 0, max: 500, digits: 0, label: 'Zucker', optional: true },
+  saltMax: { min: 0, max: 30, digits: 1, label: 'Salz', optional: true },
   restTimer: { min: 15, max: 600, digits: 0, label: 'Pausen-Timer' },
   trainingGoal: { min: 1, max: 14, digits: 0, label: 'Wochenziel' }
 };
+
+const PROFILE_KEYS = ['bodyweight', 'heightCm', 'age'];
+const MACRO_KEYS = ['kcalGoal', 'proteinGoal', 'carbsGoal', 'fatGoal'];
 
 const REST_PRESETS = [60, 90, 120, 180];
 
@@ -64,6 +79,7 @@ function safeIcon(name, opts) {
 }
 
 function numStr(value, digits) {
+  if (value === null || value === undefined || value === '') return '';
   const n = Number(value);
   if (!Number.isFinite(n)) return '';
   const factor = 10 ** digits;
@@ -76,24 +92,27 @@ function parseNum(str) {
 
 // ---------- Berechnung ----------
 
-/** Mifflin-St-Jeor × 1,55 + Ziel-Anpassung; Makros aus Körpergewicht. */
+/** Kompatibel zu V1: Ziele aus dem Profil (Formel in core/goals.js). goal = Ziel-Objekt. */
 export function calcGoals(s) {
-  const kg = Number(s.bodyweight) || 75;
-  const cm = Number(s.heightCm) || 180;
-  const age = Number(s.age) || 20;
-  const sexAdj = s.sex === 'f' ? -161 : 5;
-  const bmr = 10 * kg + 6.25 * cm - 5 * age + sexAdj;
-  const tdee = bmr * ACTIVITY_FACTOR;
-  const goal = GOALS.find((g) => g.id === s.goal) || GOALS[0];
-  const kcal = Math.max(1200, Math.round((tdee + goal.adj) / 10) * 10);
-  const protein = Math.round(PROTEIN_PER_KG * kg);
-  const fat = Math.round(FAT_PER_KG * kg);
-  const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
-  return { bmr: Math.round(bmr), tdee: Math.round(tdee), adj: goal.adj, goal, kcal, protein, fat, carbs };
+  const r = computeGoals(s);
+  const goal = GOALS.find((g) => g.id === r.goal) || GOALS[0];
+  return { ...r, goal };
 }
 
 function macroKcal(p, c, f) {
   return Math.round((Number(p) || 0) * 4 + (Number(c) || 0) * 4 + (Number(f) || 0) * 9);
+}
+
+function weekdaysOf(s) {
+  const raw = Array.isArray(s.trainingWeekdays) ? s.trainingWeekdays : [];
+  const days = Array.from(new Set(raw.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7)));
+  return days.sort((a, b) => a - b);
+}
+
+function weekdaysText(days) {
+  if (!days.length) return 'Keine Trainingstage gewählt';
+  const names = days.map((d) => (WEEKDAYS.find((w) => w.id === d) || {}).short).filter(Boolean);
+  return `${days.length}× pro Woche · ${names.join(', ')}`;
 }
 
 // ---------- Hilfen ----------
@@ -114,17 +133,23 @@ function latestBodyweight() {
 }
 
 function fmtBytes(bytes) {
-  if (bytes < 1024) return `${fmt.num(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${fmt.num(bytes / 1024, bytes < 10240 ? 1 : 0)} KB`;
-  return `${fmt.num(bytes / (1024 * 1024), 1)} MB`;
+  const b = Number(bytes) || 0;
+  if (b < 1024) return `${fmt.num(b)} B`;
+  if (b < 1024 * 1024) return `${fmt.num(b / 1024, b < 10240 ? 1 : 0)} KB`;
+  return `${fmt.num(b / (1024 * 1024), 1)} MB`;
 }
 
-function backupFileName() {
-  return `life-backup-${todayISO()}.json`;
+function backupFileName(withPhotos) {
+  return `life-backup-${todayISO()}${withPhotos ? '-mit-fotos' : ''}.json`;
 }
 
-function backupJSON() {
-  return JSON.stringify(store.exportAll(), null, 2);
+async function buildBackup(withPhotos) {
+  const backup = store.exportAll();
+  if (withPhotos && mediaSupported()) {
+    const images = await exportImages();
+    if (Object.keys(images).length) backup.images = images;
+  }
+  return JSON.stringify(backup, null, withPhotos ? 0 : 2);
 }
 
 async function copyText(text) {
@@ -154,7 +179,8 @@ function backupSummary(parsed) {
   const when = parsed.exportedAt ? new Date(parsed.exportedAt) : null;
   const date = when && !Number.isNaN(when.getTime()) ? fmtDate(isoFromTs(when.getTime()), 'numeric') : 'unbekanntem Datum';
   const n = parsed.stats.items;
-  return `Backup vom ${date} · ${fmt.num(n)} ${n === 1 ? 'Eintrag' : 'Einträge'}`;
+  const photos = Number(parsed.stats.images) || 0;
+  return `Backup vom ${date} · ${fmt.num(n)} ${n === 1 ? 'Eintrag' : 'Einträge'}${photos ? ` · ${fmt.num(photos)} ${photos === 1 ? 'Foto' : 'Fotos'}` : ''}`;
 }
 
 // ---------- Rendering ----------
@@ -185,8 +211,8 @@ function accentDots(s) {
   }).join('');
 }
 
-function segmented(name, options, current) {
-  return `<div class="segmented" role="radiogroup" data-seg="${name}">
+function segmented(name, options, current, label) {
+  return `<div class="segmented" role="radiogroup" data-seg="${name}"${label ? ` aria-label="${esc(label)}"` : ''}>
     ${options.map((o) => {
     const on = String(o.id) === String(current);
     return `<button type="button" class="${on ? 'active' : ''}" data-value="${esc(String(o.id))}" role="radio" aria-checked="${on}">${esc(o.label)}</button>`;
@@ -208,6 +234,20 @@ function numberRow(key, label, unit, s, iconName) {
     </label>`;
 }
 
+function limitRow(key, label, unit, iconName, colorVar, sub) {
+  const f = NUM_FIELDS[key];
+  return `
+    <label class="list-item st-field" style="--goal-color: var(${colorVar})">
+      <span class="li-icon st-limit-icon">${safeIcon(iconName)}</span>
+      <span class="li-main"><span class="li-title">${esc(label)}</span><span class="li-sub">${esc(sub)}</span></span>
+      <span class="li-end st-input-wrap">
+        <input class="st-input num" type="text" inputmode="${f.digits ? 'decimal' : 'numeric'}" enterkeyhint="done" autocomplete="off"
+          data-key="${key}" aria-label="${esc(label)}">
+        <span class="st-unit">${esc(unit)}</span>
+      </span>
+    </label>`;
+}
+
 function goalCard(key, label, unit, colorVar) {
   return `
     <label class="card pad st-goal" style="--goal-color: var(${colorVar})">
@@ -219,6 +259,17 @@ function goalCard(key, label, unit, colorVar) {
     </label>`;
 }
 
+function switchRow(key, iconName, title, sub, on) {
+  return `
+    <div class="list-item st-switch-row">
+      <span class="li-icon">${safeIcon(iconName)}</span>
+      <span class="li-main"><span class="li-title wrap">${esc(title)}</span>${sub ? `<span class="li-sub wrap" data-ref="${key}Sub">${esc(sub)}</span>` : ''}</span>
+      <span class="li-end">
+        <button type="button" class="switch" role="switch" data-switch="${key}" aria-checked="${on ? 'true' : 'false'}" aria-label="${esc(title)}"></button>
+      </span>
+    </div>`;
+}
+
 function dataRow(act, iconName, title, sub, danger = false) {
   return `
     <button type="button" class="list-item tappable${danger ? ' st-danger' : ''}" data-act="${act}">
@@ -228,7 +279,16 @@ function dataRow(act, iconName, title, sub, danger = false) {
     </button>`;
 }
 
+function weekdayChips(s) {
+  const days = weekdaysOf(s);
+  return WEEKDAYS.map((d) => {
+    const on = days.includes(d.id);
+    return `<button type="button" class="chip st-wd${on ? ' active' : ''}" data-wd="${d.id}" role="checkbox" aria-checked="${on}" aria-label="${esc(d.long)}">${esc(d.short)}</button>`;
+  }).join('');
+}
+
 function template(s) {
+  const act = activityLevel(s.activity);
   return `
     <header class="view-header">
       <a class="vh-back" href="#home" data-act="back">${safeIcon('chevron-left')}<span>Home</span></a>
@@ -264,13 +324,25 @@ function template(s) {
         <div class="card pad mt-3 vstack">
           <div>
             <div class="st-label small muted">Geschlecht</div>
-            ${segmented('sex', SEXES, s.sex)}
+            ${segmented('sex', SEXES, s.sex, 'Geschlecht')}
           </div>
           <div>
             <div class="st-label small muted">Ziel</div>
-            ${segmented('goal', GOALS, s.goal)}
+            ${segmented('goal', GOALS, s.goal, 'Ziel')}
             <p class="tiny muted mt-2" data-ref="goalDesc"></p>
           </div>
+          <div>
+            <div class="st-label small muted">Ernährungsweise</div>
+            ${segmented('diet', DIETS, s.diet, 'Ernährungsweise')}
+            <p class="tiny muted mt-2" data-ref="dietDesc"></p>
+          </div>
+        </div>
+        <div class="list mt-3">
+          <button type="button" class="list-item tappable" data-act="activity">
+            <span class="li-icon">${safeIcon('activity')}</span>
+            <span class="li-main"><span class="li-title">Aktivität</span><span class="li-sub" data-ref="activitySub">${esc(act.desc)}</span></span>
+            <span class="li-end muted"><span data-ref="activityLabel">${esc(act.label)}</span>${safeIcon('chevron-right', { size: 18 })}</span>
+          </button>
         </div>
       </section>
 
@@ -279,6 +351,9 @@ function template(s) {
           <h2 class="section-title">Tagesziele</h2>
           <button type="button" data-act="calc">${safeIcon('sparkles', { size: 16 })}Berechnen</button>
         </div>
+        <div class="list mb-3">
+          ${switchRow('autoGoals', 'refresh', 'Ziele automatisch an Gewicht anpassen', 'Neues Körpergewicht oder Profil → Kalorien und Makros werden neu berechnet.', s.autoGoals)}
+        </div>
         <div class="grid-2">
           ${goalCard('kcalGoal', 'Kalorien', 'kcal', '--c-kcal')}
           ${goalCard('proteinGoal', 'Protein', 'g', '--c-protein')}
@@ -286,12 +361,23 @@ function template(s) {
           ${goalCard('fatGoal', 'Fett', 'g', '--c-fat')}
         </div>
         <p class="tiny muted mt-2" data-ref="macroHint"></p>
+        <div class="list mt-3">
+          ${limitRow('fiberGoal', 'Ballaststoffe', 'g', 'leaf', '--c-fiber', 'Mindestens · leer = automatisch')}
+          ${limitRow('sugarMax', 'Zucker', 'g', 'droplet', '--c-sugar', 'Höchstens · leer = automatisch')}
+          ${limitRow('saltMax', 'Salz', 'g', 'alert', '--c-salt', 'Höchstens · leer = automatisch')}
+        </div>
+        <p class="tiny muted mt-2">Richtwerte nach DGE/WHO: mind. ${esc(fmt.num(FIBER_GOAL))} g Ballaststoffe, Zucker max. 10 % der Kalorien, Salz max. ${esc(fmt.num(SALT_MAX))} g.</p>
         <button type="button" class="btn block mt-3" data-act="calc">${safeIcon('target', { size: 18 })}Ziele aus Profil berechnen</button>
       </section>
 
       <section class="section">
         <div class="section-head"><h2 class="section-title">Training</h2></div>
-        <div class="card pad vstack">
+        <div class="card pad">
+          <div class="st-label small muted">Trainingstage</div>
+          <div class="st-weekdays" role="group" aria-label="Trainingstage" data-ref="weekdays">${weekdayChips(s)}</div>
+          <p class="tiny muted mt-2 num" data-ref="weekdaysText"></p>
+        </div>
+        <div class="card pad vstack mt-3">
           <div class="hstack">
             <span class="st-rest-icon">${safeIcon('timer')}</span>
             <div class="spacer">
@@ -312,22 +398,29 @@ function template(s) {
             <span class="small muted num" data-ref="restText"></span>
           </div>
         </div>
-        <div class="list mt-3">
-          ${numberRow('trainingGoal', 'Trainings pro Woche', 'Ziel', s, 'target')}
-        </div>
         <div class="card pad mt-3">
           <div class="st-label small muted">Woche beginnt am</div>
-          ${segmented('weekStart', WEEK_STARTS, Number(s.weekStart) === 0 ? 0 : 1)}
+          ${segmented('weekStart', WEEK_STARTS, Number(s.weekStart) === 0 ? 0 : 1, 'Woche beginnt am')}
         </div>
       </section>
 
       <section class="section">
-        <div class="section-head"><h2 class="section-title">Daten</h2></div>
-        <div class="list">
+        <div class="section-head"><h2 class="section-title">Daten & Datenschutz</h2></div>
+        <div class="card pad st-privacy">
+          <span class="st-install-icon ok">${safeIcon('shield-check')}</span>
+          <div>
+            <div class="bold">Alle Daten bleiben auf diesem Gerät</div>
+            <p class="small muted mt-1">Kein Konto, keine Cloud, kein Tracking. Nur die Online-Suche und der Barcode-Scan fragen Open Food Facts nach Produktdaten – deine Einträge werden dabei nie gesendet. Sichere regelmäßig ein Backup.</p>
+          </div>
+        </div>
+        <div class="list mt-3">
           ${dataRow('export', 'download', 'Backup exportieren', 'Als JSON-Datei speichern')}
-          ${dataRow('copy', 'copy', 'In Zwischenablage kopieren', 'Backup als Text')}
+          ${dataRow('copy', 'copy', 'In Zwischenablage kopieren', 'Backup als Text (ohne Fotos)')}
           ${dataRow('import-file', 'upload', 'Backup-Datei importieren', 'JSON-Datei auswählen')}
           ${dataRow('import-text', 'note', 'Backup aus Text einfügen', 'Kopierten Backup-Text einfügen')}
+        </div>
+        <div class="list mt-3${mediaSupported() ? '' : ' hidden'}">
+          ${switchRow('backupPhotos', 'image', 'Fotos ins Backup aufnehmen', 'Fotos deiner Gerichte werden mitgesichert – die Datei wird größer.', s.backupPhotos)}
         </div>
         <input type="file" accept="application/json,.json,text/plain" class="hidden" data-ref="fileInput" tabindex="-1" aria-hidden="true">
         <p class="tiny muted mt-2" data-ref="usage"></p>
@@ -351,7 +444,7 @@ function template(s) {
             <span class="li-end muted" data-ref="offline"></span>
           </div>
           <div class="list-item">
-            <span class="li-icon">${safeIcon('book')}</span>
+            <span class="li-icon">${safeIcon('smartphone')}</span>
             <span class="li-main"><span class="li-title">Speicherort</span><span class="li-sub">Deine Daten bleiben nur auf diesem Gerät.</span></span>
             <span class="li-end muted" data-ref="storage"></span>
           </div>
@@ -397,8 +490,8 @@ export default {
   mount(root) {
     const unsubs = [];
     let refs = {};
-
-    const $ = (sel) => root.querySelector(sel);
+    let alive = true;
+    let busy = false;
 
     function collectRefs() {
       refs = {};
@@ -415,6 +508,7 @@ export default {
     // Werte & Zustände aus den Settings übernehmen, ohne fokussierte Felder zu überschreiben.
     function sync() {
       const s = store.settings();
+      const calc = computeGoals(s);
 
       root.querySelectorAll('[data-theme-opt]').forEach((b) => {
         const on = b.dataset.themeOpt === s.theme;
@@ -427,23 +521,44 @@ export default {
         b.setAttribute('aria-checked', String(on));
       });
       root.querySelectorAll('[data-seg]').forEach((seg) => {
-        const current = s[seg.dataset.seg];
+        const key = seg.dataset.seg;
+        const current = key === 'weekStart' ? (Number(s.weekStart) === 0 ? 0 : 1) : s[key];
         seg.querySelectorAll('button').forEach((b) => {
           const on = b.dataset.value === String(current);
           b.classList.toggle('active', on);
           b.setAttribute('aria-checked', String(on));
         });
       });
+      root.querySelectorAll('[data-switch]').forEach((sw) => {
+        sw.setAttribute('aria-checked', s[sw.dataset.switch] ? 'true' : 'false');
+      });
 
+      const placeholders = { fiberGoal: calc.fiber, sugarMax: calc.sugarMax, saltMax: calc.saltMax };
       root.querySelectorAll('input[data-key]').forEach((input) => {
-        if (document.activeElement === input) return;
         const key = input.dataset.key;
+        if (placeholders[key] !== undefined) input.placeholder = numStr(placeholders[key], NUM_FIELDS[key].digits);
+        if (document.activeElement === input) return;
         if (key === 'name') input.value = s.name || '';
         else if (NUM_FIELDS[key]) input.value = numStr(s[key], NUM_FIELDS[key].digits);
       });
 
       const goal = GOALS.find((g) => g.id === s.goal) || GOALS[0];
       if (refs.goalDesc) refs.goalDesc.textContent = goal.desc;
+      const diet = DIETS.find((d) => d.id === s.diet) || DIETS[1];
+      if (refs.dietDesc) refs.dietDesc.textContent = diet.desc;
+      const act = activityLevel(s.activity);
+      if (refs.activityLabel) refs.activityLabel.textContent = act.label;
+      if (refs.activitySub) refs.activitySub.textContent = `${act.desc} · Faktor ${fmt.num(act.value, 3)}`;
+
+      if (refs.weekdays) {
+        const days = weekdaysOf(s);
+        refs.weekdays.querySelectorAll('[data-wd]').forEach((c) => {
+          const on = days.includes(Number(c.dataset.wd));
+          c.classList.toggle('active', on);
+          c.setAttribute('aria-checked', String(on));
+        });
+        if (refs.weekdaysText) refs.weekdaysText.textContent = weekdaysText(days);
+      }
 
       if (refs.restText) refs.restText.textContent = `${fmt.mmss(s.restTimer)} min`;
       if (refs.restChips) {
@@ -489,17 +604,37 @@ export default {
         </div>`;
     }
 
-    function updateStats() {
-      if (refs.usage) {
-        const { bytes, items } = store.usage();
-        refs.usage.textContent = `${fmt.num(items)} ${items === 1 ? 'Eintrag' : 'Einträge'} gespeichert · ca. ${fmtBytes(bytes)}`;
-      }
+    async function updateStats() {
       if (refs.install) refs.install.innerHTML = installHTML();
       if (refs.offline) {
         const active = 'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller);
         refs.offline.textContent = active ? 'Aktiv' : 'Nicht aktiv';
       }
       if (refs.storage) refs.storage.textContent = store.persistent ? 'Gerät' : 'Nur temporär';
+      if (!refs.usage) return;
+      const { bytes, items } = store.usage();
+      const base = `${fmt.num(items)} ${items === 1 ? 'Eintrag' : 'Einträge'} gespeichert · ca. ${fmtBytes(bytes)}`;
+      refs.usage.textContent = base;
+      if (!mediaSupported()) return;
+      const media = await imageUsage();
+      if (!alive || !refs.usage) return;
+      if (media.count) {
+        refs.usage.textContent = `${base} · ${fmt.num(media.count)} ${media.count === 1 ? 'Foto' : 'Fotos'} (${fmtBytes(media.bytes)})`;
+      }
+    }
+
+    // ---------- Automatische Ziele ----------
+
+    /** Bei aktivem autoGoals Ziele aus dem Profil neu berechnen. */
+    function autoRecalc() {
+      const s = store.settings();
+      if (!s.autoGoals) return;
+      const r = computeGoals(s);
+      const patch = { kcalGoal: r.kcal, proteinGoal: r.protein, carbsGoal: r.carbs, fatGoal: r.fat };
+      const changed = Object.keys(patch).some((k) => Number(s[k]) !== patch[k]);
+      if (!changed) return;
+      store.setSettings(patch);
+      toast(`Ziele neu berechnet: ${fmt.kcal(r.kcal)}, ${fmt.num(r.protein)} g Protein`);
     }
 
     // ---------- Speichern ----------
@@ -514,6 +649,10 @@ export default {
       }
       const f = NUM_FIELDS[key];
       if (!f) return;
+      if (f.optional && input.value.trim() === '') {
+        if (s[key] !== null && s[key] !== undefined) store.setSetting(key, null);
+        return;
+      }
       const v = parseNum(input.value);
       if (v === null || v < f.min || v > f.max) {
         input.value = numStr(s[key], f.digits);
@@ -524,10 +663,20 @@ export default {
       const factor = 10 ** f.digits;
       const value = Math.round(v * factor) / factor;
       input.value = numStr(value, f.digits);
-      if (value === Number(s[key])) return;
-      // Eigene Tagesziele gesetzt → Willkommens-Karte auf Home ist erledigt.
-      if (/^(kcal|protein|carbs|fat)Goal$/.test(key) && !s.onboarded) store.setSettings({ [key]: value, onboarded: true });
-      else store.setSetting(key, value);
+      if (value === Number(s[key]) && s[key] !== null) return;
+      if (MACRO_KEYS.includes(key)) {
+        // Eigene Tagesziele gesetzt → Willkommens-Karte auf Home ist erledigt.
+        store.setSettings(s.onboarded ? { [key]: value } : { [key]: value, onboarded: true });
+        if (s.autoGoals) {
+          toast('Eigenes Ziel gespeichert. Die Automatik rechnet beim nächsten Wiegen neu.', {
+            actionText: 'Automatik aus',
+            onAction: () => store.setSetting('autoGoals', false)
+          });
+        }
+        return;
+      }
+      store.setSetting(key, value);
+      if (PROFILE_KEYS.includes(key)) autoRecalc();
     }
 
     function commitFocused() {
@@ -544,12 +693,44 @@ export default {
       haptic();
     }
 
+    function toggleWeekday(day) {
+      const s = store.settings();
+      const days = weekdaysOf(s);
+      const next = days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b);
+      if (!next.length) {
+        toast('Mindestens ein Trainingstag bleibt ausgewählt.');
+        return;
+      }
+      haptic();
+      store.setSettings({ trainingWeekdays: next, trainingGoal: next.length });
+    }
+
+    async function chooseActivity() {
+      commitFocused();
+      const s = store.settings();
+      const current = activityLevel(s.activity);
+      const value = await actionSheet({
+        title: 'Wie aktiv bist du?',
+        actions: ACTIVITY_LEVELS.map((a) => ({
+          label: a.label,
+          sub: `${a.desc} · Faktor ${fmt.num(a.value, 3)}`,
+          icon: safeIcon(a.value === current.value ? 'circle-check' : 'circle', { size: 18 }),
+          value: a.value
+        }))
+      });
+      if (value === null || value === undefined || !alive) return;
+      if (Number(value) === Number(s.activity)) return;
+      store.setSetting('activity', Number(value));
+      autoRecalc();
+    }
+
     // ---------- Ziele berechnen ----------
 
     function openCalc() {
       commitFocused();
       const s = store.settings();
       const r = calcGoals(s);
+      const act = activityLevel(r.activity);
       const sexLabel = (SEXES.find((x) => x.id === s.sex) || SEXES[0]).label.toLowerCase();
       const adjText = r.adj === 0 ? '± 0 kcal' : `${r.adj > 0 ? '+' : '−'} ${fmt.num(Math.abs(r.adj))} kcal`;
       const body = `
@@ -560,7 +741,7 @@ export default {
               <span class="li-end num">${esc(fmt.kcal(r.bmr))}</span>
             </div>
             <div class="list-item">
-              <span class="li-main"><span class="li-title">Gesamtumsatz</span><span class="li-sub">× ${esc(fmt.num(ACTIVITY_FACTOR, 2))} (mäßig aktiv, 3–5× Training/Woche)</span></span>
+              <span class="li-main"><span class="li-title">Gesamtumsatz</span><span class="li-sub">× ${esc(fmt.num(r.activity, 3))} (${esc(act.label.toLowerCase())}, ${esc(act.desc)})</span></span>
               <span class="li-end num">${esc(fmt.kcal(r.tdee))}</span>
             </div>
             <div class="list-item">
@@ -576,7 +757,7 @@ export default {
             <div class="card pad stat st-calc-stat" style="--goal-color: var(--c-protein)">
               <div class="stat-value num">${esc(fmt.num(r.protein))}<span class="stat-unit"> g</span></div>
               <div class="stat-label">Protein</div>
-              <div class="tiny dim">${esc(fmt.num(PROTEIN_PER_KG, 1))} g/kg</div>
+              <div class="tiny dim">${esc(fmt.num(r.proteinPerKg, 1))} g/kg</div>
             </div>
             <div class="card pad stat st-calc-stat" style="--goal-color: var(--c-carbs)">
               <div class="stat-value num">${esc(fmt.num(r.carbs))}<span class="stat-unit"> g</span></div>
@@ -586,7 +767,21 @@ export default {
             <div class="card pad stat st-calc-stat" style="--goal-color: var(--c-fat)">
               <div class="stat-value num">${esc(fmt.num(r.fat))}<span class="stat-unit"> g</span></div>
               <div class="stat-label">Fett</div>
-              <div class="tiny dim">${esc(fmt.num(FAT_PER_KG, 1))} g/kg</div>
+              <div class="tiny dim">${esc(fmt.num(r.fatPerKg, 1))} g/kg</div>
+            </div>
+          </div>
+          <div class="list">
+            <div class="list-item">
+              <span class="li-main"><span class="li-title">Ballaststoffe</span><span class="li-sub">Mindestens</span></span>
+              <span class="li-end num">${esc(fmt.num(r.fiber))} g</span>
+            </div>
+            <div class="list-item">
+              <span class="li-main"><span class="li-title">Zucker</span><span class="li-sub">Höchstens 10 % der Kalorien</span></span>
+              <span class="li-end num">${esc(fmt.num(r.sugarMax))} g</span>
+            </div>
+            <div class="list-item">
+              <span class="li-main"><span class="li-title">Salz</span><span class="li-sub">Höchstens</span></span>
+              <span class="li-end num">${esc(fmt.num(r.saltMax, 1))} g</span>
             </div>
           </div>
           <p class="tiny muted">
@@ -610,23 +805,28 @@ export default {
 
     // ---------- Backup ----------
 
-    function exportFile() {
+    async function exportFile() {
+      if (busy) return;
+      busy = true;
+      const withPhotos = Boolean(store.settings().backupPhotos) && mediaSupported();
       try {
-        const json = backupJSON();
+        const json = await buildBackup(withPhotos);
         const blob = new Blob([json], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = backupFileName();
+        a.download = backupFileName(withPhotos);
         a.rel = 'noopener';
         a.style.display = 'none';
         document.body.append(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
-        toast('Backup erstellt.');
+        toast(withPhotos ? `Backup mit Fotos erstellt (${fmtBytes(blob.size)}).` : 'Backup erstellt.');
       } catch (e) {
         toast('Backup konnte nicht erstellt werden.', { type: 'error' });
+      } finally {
+        busy = false;
       }
     }
 
@@ -646,7 +846,7 @@ export default {
     }
 
     async function copyBackup() {
-      const text = backupJSON();
+      const text = JSON.stringify(store.exportAll(), null, 2);
       const ok = await copyText(text);
       if (ok) toast('Backup in die Zwischenablage kopiert.');
       else showManualCopy(text);
@@ -665,12 +865,21 @@ export default {
       try {
         const res = store.importAll(parsed, { mode });
         store.seedDefaults();
-        if (mode === 'replace') {
-          toast(`Backup wiederhergestellt · ${fmt.num(res.items)} Einträge.`, { type: 'success' });
-        } else {
-          toast(`Zusammengeführt · ${fmt.num(res.added)} neu, ${fmt.num(res.updated)} aktualisiert.`, { type: 'success' });
+        let photos = 0;
+        if (parsed.images && mediaSupported()) {
+          try {
+            photos = await importImages(parsed.images);
+          } catch (err) {
+            toast('Fotos konnten nicht importiert werden – die Daten schon.', { type: 'error', duration: 5000 });
+          }
         }
-        render();
+        const photoText = photos ? ` · ${fmt.num(photos)} ${photos === 1 ? 'Foto' : 'Fotos'}` : '';
+        if (mode === 'replace') {
+          toast(`Backup wiederhergestellt · ${fmt.num(res.items)} Einträge${photoText}.`, { type: 'success' });
+        } else {
+          toast(`Zusammengeführt · ${fmt.num(res.added)} neu, ${fmt.num(res.updated)} aktualisiert${photoText}.`, { type: 'success' });
+        }
+        if (alive) render();
         return true;
       } catch (e) {
         toast(e.message || 'Import fehlgeschlagen.', { type: 'error', duration: 5000 });
@@ -698,20 +907,23 @@ export default {
             <div class="list">
               <button type="button" class="list-item tappable" data-mode="merge">
                 <span class="li-icon">${safeIcon('repeat')}</span>
-                <span class="li-main"><span class="li-title">Zusammenführen</span><span class="li-sub">Neue Einträge hinzufügen, vorhandene behalten. Einstellungen bleiben.</span></span>
+                <span class="li-main"><span class="li-title">Zusammenführen</span><span class="li-sub wrap">Neue Einträge hinzufügen, vorhandene behalten. Einstellungen bleiben.</span></span>
               </button>
               <button type="button" class="list-item tappable st-danger" data-mode="replace">
                 <span class="li-icon">${safeIcon('trash')}</span>
-                <span class="li-main"><span class="li-title">Alles ersetzen</span><span class="li-sub">Aktuelle Daten und Einstellungen werden überschrieben.</span></span>
+                <span class="li-main"><span class="li-title">Alles ersetzen</span><span class="li-sub wrap">Aktuelle Daten und Einstellungen werden überschrieben.</span></span>
               </button>
             </div>
           </div>`
       });
+      let running = false;
       sheet.body.addEventListener('click', async (e) => {
         const btn = e.target instanceof Element ? e.target.closest('[data-mode]') : null;
-        if (!btn) return;
+        if (!btn || running) return;
+        running = true;
         haptic();
         const done = await runImport(parsed, btn.dataset.mode);
+        running = false;
         if (done) sheet.close();
       });
     }
@@ -721,7 +933,7 @@ export default {
       const file = input.files && input.files[0];
       input.value = '';
       if (!file) return;
-      if (file.size > 20 * 1024 * 1024) {
+      if (file.size > 120 * 1024 * 1024) {
         toast('Die Datei ist zu groß für ein Backup.', { type: 'error' });
         return;
       }
@@ -758,7 +970,7 @@ export default {
     async function wipeAll() {
       const first = await confirmDialog({
         title: 'Alle Daten löschen?',
-        message: 'Training, Ernährung, Kalender, Notizen und Einstellungen werden von diesem Gerät entfernt.\nTipp: Exportiere vorher ein Backup.',
+        message: 'Training, Ernährung, Kalender, Notizen, Finanzen, Fotos und Einstellungen werden von diesem Gerät entfernt.\nTipp: Exportiere vorher ein Backup.',
         confirmText: 'Weiter',
         danger: true
       });
@@ -772,7 +984,8 @@ export default {
       if (!second) return;
       store.clearAll();
       store.seedDefaults();
-      render();
+      if (mediaSupported()) await clearImages();
+      if (alive) render();
       toast('Alle Daten wurden gelöscht.');
     }
 
@@ -799,7 +1012,24 @@ export default {
         haptic();
         const key = segBtn.closest('[data-seg]').dataset.seg;
         const raw = segBtn.dataset.value;
-        store.setSetting(key, key === 'weekStart' ? (Number(raw) === 0 ? 0 : 1) : raw);
+        const value = key === 'weekStart' ? (Number(raw) === 0 ? 0 : 1) : raw;
+        if (String(store.settings()[key]) === String(value)) return;
+        store.setSetting(key, value);
+        if (key === 'sex' || key === 'goal') autoRecalc();
+        return;
+      }
+      const sw = t.closest('[data-switch]');
+      if (sw) {
+        haptic();
+        const key = sw.dataset.switch;
+        const next = !store.settings()[key];
+        store.setSetting(key, next);
+        if (key === 'autoGoals' && next) autoRecalc();
+        return;
+      }
+      const wd = t.closest('[data-wd]');
+      if (wd) {
+        toggleWeekday(Number(wd.dataset.wd));
         return;
       }
       const restChip = t.closest('[data-rest]');
@@ -821,6 +1051,10 @@ export default {
           haptic();
           openCalc();
           break;
+        case 'activity':
+          haptic();
+          chooseActivity();
+          break;
         case 'rest-dec':
           setRest(Number(store.settings().restTimer) - 15);
           break;
@@ -833,6 +1067,7 @@ export default {
             store.setSetting('bodyweight', Math.round(kg * 10) / 10);
             haptic();
             toast('Körpergewicht übernommen.');
+            autoRecalc();
           }
           break;
         }
@@ -875,9 +1110,10 @@ export default {
       }
     });
 
+    // Nach Antippen eines Zahlenfelds (Nutzeraktion) den Inhalt markieren.
     root.addEventListener('focusin', (e) => {
       const t = e.target;
-      if (t instanceof HTMLInputElement && t.dataset.key && t.dataset.key !== 'name') {
+      if (t instanceof HTMLInputElement && t.dataset.key && t.dataset.key !== 'name' && t.value) {
         setTimeout(() => { try { t.select(); } catch (err) { /* ignorieren */ } }, 0);
       }
     });
@@ -896,6 +1132,7 @@ export default {
     render();
 
     return () => {
+      alive = false;
       commitFocused();
       refreshStats.cancel();
       unsubs.forEach((u) => u());

@@ -1,0 +1,822 @@
+/* ==========================================================================
+   Essen-Insights (Agent 6): Statistik, Alkohol, Supplements, Vorrat
+   Nur .fx-*-Selektoren. Sheets hängen am <body> (nicht in .v-food) –
+   deshalb ist hier nichts an .v-food gebunden. Kein Eingriff in .view-header.
+   ========================================================================== */
+
+/* Ampel-Farben: Gelb für „zu wenig“ (eigener Ton, --warning ist Orange) */
+.fx-stats,
+.fx-drinks,
+.fx-supps,
+.fx-pantry,
+.fx-drink-sheet,
+.fx-supps-mgr,
+.fx-supp-detail,
+.fx-cat-list,
+.fx-receipt,
+.fx-cook-detail {
+  --fx-yellow: #ffd60a;
+  --fx-yellow-soft: rgba(255, 214, 10, 0.16);
+  --fx-info: var(--c-protein);
+}
+
+html[data-theme="light"] .fx-stats,
+html[data-theme="light"] .fx-drinks,
+html[data-theme="light"] .fx-supps,
+html[data-theme="light"] .fx-pantry,
+html[data-theme="light"] .fx-drink-sheet,
+html[data-theme="light"] .fx-supps-mgr,
+html[data-theme="light"] .fx-supp-detail,
+html[data-theme="light"] .fx-cat-list,
+html[data-theme="light"] .fx-receipt,
+html[data-theme="light"] .fx-cook-detail {
+  --fx-yellow: #9a7400;
+  --fx-yellow-soft: rgba(196, 150, 0, 0.14);
+}
+
+/* ---------- Allgemein ---------- */
+.fx-card {
+  margin-top: 14px;
+}
+
+.fx-mt {
+  margin-top: 12px;
+}
+
+.fx-mb {
+  margin-bottom: 12px;
+}
+
+.fx-ct {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fx-ct > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-ct-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fx-head-note {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.fx-sub-head {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-2);
+}
+
+.fx-sub-head:first-child {
+  margin-top: 4px;
+}
+
+.fx-muted-line {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.fx-text {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.fx-source {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+.fx-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.fx-note > svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--text-2);
+}
+
+.fx-note b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* In Karten: Listen leicht abgesetzt statt doppelter Rahmen */
+.fx-card .list {
+  background: var(--fill);
+  border-color: transparent;
+}
+
+/* Hauptbereich eines Listeneintrags als Button (neben einem .check) */
+.fx-supp-main,
+.fx-pa-main {
+  align-self: stretch;
+  min-height: 44px;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+}
+
+/* ---------- Ampel-Töne ---------- */
+.fx-rate,
+.fx-ov-rate,
+.fx-exp {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.fx-rate {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--fill);
+  font-size: 13px;
+}
+
+.fx-exp {
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--fill);
+}
+
+.fx-rate.ok,
+.fx-ov-rate.ok,
+.fx-exp.ok {
+  color: var(--success);
+}
+
+.fx-rate.ok,
+.fx-exp.ok {
+  background: var(--success-soft);
+}
+
+.fx-rate.low,
+.fx-ov-rate.low,
+.fx-exp.low {
+  color: var(--fx-yellow);
+}
+
+.fx-rate.low,
+.fx-exp.low {
+  background: var(--fx-yellow-soft);
+}
+
+.fx-rate.high,
+.fx-ov-rate.high,
+.fx-exp.high {
+  color: var(--danger);
+}
+
+.fx-rate.high,
+.fx-exp.high {
+  background: var(--danger-soft);
+}
+
+.fx-rate.info,
+.fx-ov-rate.info {
+  color: var(--fx-info);
+}
+
+.fx-rate.info {
+  background: color-mix(in srgb, var(--fx-info) 16%, transparent);
+}
+
+.fx-exp.none {
+  color: var(--text-2);
+}
+
+.fx-light {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--fill-3);
+}
+
+.fx-light.ok { background: var(--success); }
+.fx-light.low { background: var(--fx-yellow); }
+.fx-light.high { background: var(--danger); }
+.fx-light.info { background: var(--fx-info); }
+
+/* ==========================================================================
+   Statistik
+   ========================================================================== */
+.fx-stats {
+  padding-bottom: 8px;
+}
+
+.fx-range {
+  width: 100%;
+}
+
+.fx-range > button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+  white-space: nowrap;
+}
+
+.fx-period {
+  margin-top: 10px;
+}
+
+.fx-period > button:not(.icon-btn)[tabindex="-1"] {
+  cursor: default;
+}
+
+.fx-period > .icon-btn:disabled {
+  opacity: 0.3;
+}
+
+.fx-nutrients {
+  margin-top: 12px;
+  padding-bottom: 2px;
+}
+
+.fx-nutrients .chip .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.fx-big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.fx-big-val {
+  font-family: var(--font-display);
+  font-size: var(--fs-3xl);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.fx-big-o {
+  margin-right: 2px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.fx-big-val .stat-unit {
+  font-size: 17px;
+}
+
+.fx-big-sub {
+  margin: 6px 0 14px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.fx-empty-sm {
+  padding: 20px 8px;
+}
+
+.fx-explain {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.fx-explain-head {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+/* Alkohol-Kennzahlen */
+.fx-alc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fx-alc-cell {
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+}
+
+.fx-alc-val {
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.fx-alc-val.ok { color: var(--success); }
+.fx-alc-val.low { color: var(--fx-yellow); }
+.fx-alc-val.high { color: var(--danger); }
+
+.fx-alc-label {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+/* Übersicht (Ampel-Liste) */
+.fx-ov-row.current {
+  background: var(--fill);
+}
+
+.fx-ov-end {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+}
+
+.fx-ov-val {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* Makro-Verteilung */
+.fx-macro .chart-donut-wrap {
+  margin: 0 auto;
+}
+
+/* Top-Lebensmittel */
+.fx-rank {
+  flex-shrink: 0;
+  width: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-3);
+}
+
+.fx-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--track);
+  overflow: hidden;
+}
+
+.fx-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.fx-top-end {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  color: var(--text);
+}
+
+.fx-top-sub {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* Tage */
+.fx-days .li-end .num {
+  color: var(--text);
+}
+
+/* ==========================================================================
+   Alkohol (Tageskarte + Sheets)
+   ========================================================================== */
+.fx-drink-stats,
+.fx-drink-preview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fx-drink-stats {
+  margin-bottom: 12px;
+}
+
+.fx-drink-preview {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+}
+
+.fx-drink-stats .stat-label,
+.fx-drink-preview .stat-label {
+  font-size: 12px;
+}
+
+.fx-drink-list {
+  margin-bottom: 12px;
+}
+
+.fx-quick {
+  margin-top: 12px;
+}
+
+/* Scroll-Chips in einer Karte (.card.pad = 16px) bis an den Kartenrand */
+.fx-card .fx-quick.chips.scroll {
+  margin-left: -16px;
+  margin-right: -16px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.fx-drink-search {
+  margin-bottom: 10px;
+}
+
+.fx-type-chips {
+  margin-bottom: 12px;
+}
+
+.fx-drink-results .fx-sub-head:first-child {
+  margin-top: 4px;
+}
+
+.fx-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: -6px 0 6px;
+}
+
+.fx-drink-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fx-drink-head .li-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+
+.fx-stepper {
+  width: 100%;
+}
+
+.fx-stepper > input {
+  flex: 1 1 auto;
+}
+
+.fx-meal-seg {
+  width: 100%;
+}
+
+.fx-meal-seg > button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+/* ==========================================================================
+   Supplements
+   ========================================================================== */
+.fx-supp-row.done .li-title {
+  text-decoration: none;
+  color: var(--text-2);
+}
+
+.fx-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.fx-warn > svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+
+.fx-warn b {
+  font-weight: 600;
+}
+
+.fx-warn.warn {
+  background: var(--fx-yellow-soft);
+}
+
+.fx-warn.warn > svg {
+  color: var(--fx-yellow);
+}
+
+.fx-warn.high {
+  background: var(--danger-soft);
+}
+
+.fx-warn.high > svg {
+  color: var(--danger);
+}
+
+/* 30-Tage-Punkte in der Verwaltung */
+.fx-dots {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 3px;
+  margin-top: 7px;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.fx-dots > i {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fill-3);
+}
+
+.fx-dots > i.on {
+  background: var(--success);
+}
+
+.fx-dots > i.today {
+  box-shadow: 0 0 0 1.5px var(--text-2);
+}
+
+.fx-dim-list {
+  opacity: 0.6;
+}
+
+.fx-rec-row .btn.sm {
+  flex-shrink: 0;
+  min-width: 44px;
+  padding: 0 10px;
+}
+
+/* 30-Tage-Kalender im Detail */
+.fx-cal-head,
+.fx-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.fx-cal-head {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-3);
+}
+
+.fx-cal-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  min-height: 32px;
+  border-radius: 50%;
+  background: var(--fill);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.fx-cal-cell.on {
+  background: var(--success);
+  color: #000;
+  font-weight: 600;
+}
+
+.fx-cal-cell.today {
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+
+.fx-cal-cell.empty {
+  background: transparent;
+}
+
+/* Referenzwerte */
+.fx-ref-rows {
+  margin-top: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.fx-ref-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 10px 12px;
+}
+
+.fx-ref-row + .fx-ref-row {
+  border-top: 1px solid var(--border);
+}
+
+.fx-ref-k {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.fx-ref-v {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.fx-ref-note {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+.fx-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   Vorrat
+   ========================================================================== */
+.fx-pa-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fx-pa-add > .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fx-pa-add-btn {
+  flex: 0 0 auto;
+  width: 48px;
+  padding: 0;
+}
+
+.fx-pa-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fx-pa-tools > .search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fx-pa-receipt {
+  flex: 0 0 auto;
+  padding: 0 14px;
+}
+
+.fx-pa-row .li-end {
+  max-width: 45%;
+}
+
+.fx-cook-end {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.fx-have {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.fx-have.full {
+  color: var(--success);
+}
+
+.fx-have-bar {
+  display: block;
+  width: 56px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--track);
+  overflow: hidden;
+}
+
+.fx-have-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-2);
+}
+
+.fx-cook .fx-have.full + .fx-have-bar > i {
+  background: var(--success);
+}
+
+.fx-ing-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.fx-ing.have .fx-ing-mark {
+  color: var(--success);
+}
+
+.fx-ing:not(.have) .li-sub {
+  color: var(--fx-yellow);
+}
+
+/* Kassenbon */
+.fx-receipt-text {
+  min-height: 200px;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.fx-receipt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.fx-receipt-head .link {
+  min-height: 44px;
+}
+
+.fx-rc-row.off .li-title {
+  color: var(--text-3);
+}
+
+@media (max-width: 360px) {
+  .fx-big-val {
+    font-size: var(--fs-2xl);
+  }
+
+  .fx-pa-receipt > span {
+    display: none;
+  }
+}

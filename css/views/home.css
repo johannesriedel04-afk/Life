@@ -4,6 +4,11 @@
   padding-bottom: 40px;
 }
 
+/* kompakter als der Standard-Abstand */
+.v-home .section {
+  margin-top: 22px;
+}
+
 .v-home .vh-title .hm-name {
   color: var(--text-2);
 }
@@ -19,29 +24,12 @@
   vertical-align: 3px;
 }
 
-.v-home .hm-foot {
-  margin: 8px 4px 0;
-}
-
-.v-home .hm-subhead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 18px 4px 8px;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-2);
-}
-
 /* ---------- Laufendes Workout ---------- */
 .v-home .hm-live {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-top: 8px;
-  margin-bottom: 4px;
+  margin-top: 10px;
   background: var(--card-2);
   border-color: var(--border-strong);
   overflow: hidden;
@@ -123,7 +111,7 @@
 
 /* ---------- Onboarding ---------- */
 .v-home .hm-onboard {
-  margin-top: 8px;
+  margin-top: 10px;
   padding: 20px;
   background: var(--card-2);
 }
@@ -170,7 +158,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 20px;
+  margin-top: 16px;
 }
 
 .v-home .hm-qa {
@@ -357,17 +345,81 @@
   gap: 12px;
 }
 
-.v-home .hm-train-head .badge {
-  margin-top: 6px;
-  height: 24px;
-  padding: 0 10px;
+.v-home .hm-next {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-home .hm-next-kicker {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.v-home .hm-next.today .hm-next-kicker {
+  color: var(--accent);
+}
+
+.v-home .hm-next-title {
+  margin-top: 3px;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.v-home .hm-next-sub {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.v-home .hm-week-count {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.v-home .hm-wc-val {
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.v-home .hm-wc-val span {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.v-home .hm-wc-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.v-home .hm-week-count.reached .hm-wc-label {
+  color: var(--success);
+  font-weight: 600;
 }
 
 .v-home .hm-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
-  margin-top: 18px;
+  margin-top: 16px;
 }
 
 .v-home .hm-day {
@@ -410,6 +462,22 @@
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
+.v-home .hm-day.planned .hm-day-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  opacity: 0.75;
+}
+
+.v-home .hm-day.planned:not(.future):not(.today) .hm-day-dot {
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  opacity: 0.5;
+}
+
+.v-home .hm-day.planned.today .hm-day-dot {
+  opacity: 1;
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px var(--accent-soft);
+}
+
 .v-home .hm-day-label {
   font-size: 11px;
   font-weight: 500;
@@ -437,101 +505,8 @@
   background: var(--fill);
 }
 
-.v-home .hm-last .li-sub:first-child {
-  margin-top: 0;
-  margin-bottom: 1px;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-
-.v-home .hm-last-empty .li-sub {
-  white-space: normal;
-}
-
 .v-home .hm-train-btn {
   margin-top: 14px;
-}
-
-/* ---------- Kalender ---------- */
-.v-home .hm-ev {
-  gap: 12px;
-  min-height: 56px;
-}
-
-.v-home .list-item.hm-ev + .list-item.hm-ev::before {
-  left: 84px;
-}
-
-.v-home .hm-ev-time {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  flex-shrink: 0;
-  width: 58px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--text);
-}
-
-.v-home .hm-ev-time .hm-ev-start:only-child {
-  font-size: 13px;
-}
-
-.v-home .hm-ev-time .hm-ev-start:not(.num) {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-
-.v-home .hm-ev-end {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-3);
-}
-
-.v-home .hm-ev-bar {
-  align-self: stretch;
-  flex-shrink: 0;
-  width: 3px;
-  margin: 2px 0;
-  border-radius: 2px;
-  background: var(--cat-c);
-}
-
-.v-home .hm-ev .li-sub {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.v-home .hm-ev .li-sub svg {
-  flex-shrink: 0;
-  color: var(--text-3);
-}
-
-.v-home .hm-ev.now {
-  background: color-mix(in srgb, var(--cat-c) 10%, transparent);
-}
-
-.v-home .hm-ev.past {
-  opacity: 0.45;
-}
-
-.v-home .hm-ev.compact {
-  min-height: 48px;
-}
-
-.v-home .hm-now {
-  height: 22px;
-  padding: 0 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-size: 11px;
-}
-
-.v-home .hm-tomorrow .hm-ev-time {
-  color: var(--text-2);
 }
 
 /* Leere / Hinweis-Karten (Kalender, To-dos) */
@@ -642,4 +617,682 @@
 
 .v-home .hm-review-note {
   margin: 10px 4px 0;
+}
+
+/* ---------- Deadlines (rot = heute/überfällig, gelb = morgen) ---------- */
+.v-home {
+  --hm-yellow: #ffd60a;
+  --hm-yellow-soft: rgba(255, 214, 10, 0.13);
+  --hm-yellow-line: rgba(255, 214, 10, 0.38);
+}
+
+.v-home:is(html[data-theme="light"] *) {
+  --hm-yellow: #9a7400;
+  --hm-yellow-soft: rgba(255, 204, 0, 0.16);
+  --hm-yellow-line: rgba(204, 160, 0, 0.45);
+}
+
+.v-home .hm-deadlines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.v-home .hm-banner {
+  --hm-tone: var(--danger);
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  background: var(--danger-soft);
+  overflow: hidden;
+}
+
+.v-home .hm-banner.yellow {
+  --hm-tone: var(--hm-yellow);
+  border-color: var(--hm-yellow-line);
+  background: var(--hm-yellow-soft);
+}
+
+.v-home .hm-banner-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 10px 12px 6px 14px;
+  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-home .hm-banner-head:active {
+  opacity: 0.7;
+}
+
+.v-home .hm-banner-ico {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--hm-tone);
+}
+
+.v-home .hm-banner-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--hm-tone);
+}
+
+.v-home .hm-dl-chev {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.v-home .hm-dl-list {
+  padding: 0 0 4px;
+}
+
+.v-home .hm-dl-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 12px 4px 17px;
+  color: var(--text);
+}
+
+.v-home a.hm-dl-row:active {
+  background: var(--fill);
+}
+
+.v-home .hm-dl-row + .hm-dl-row {
+  border-top: 1px solid color-mix(in srgb, var(--hm-tone) 18%, transparent);
+}
+
+.v-home .hm-dl-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  color: var(--hm-tone);
+}
+
+.v-home .hm-dl-row .check.sm {
+  border-color: var(--hm-tone);
+}
+
+.v-home .hm-dl-row .check.sm.on {
+  background: var(--hm-tone);
+  border-color: var(--hm-tone);
+  color: #000;
+}
+
+.v-home .hm-banner.red .hm-dl-row .check.sm.on,
+html[data-theme="light"] .v-home .hm-banner.yellow .hm-dl-row .check.sm.on {
+  color: #fff; /* helles Theme: dunkles Gelb (#9a7400) → weißer Haken statt schwarz */
+}
+
+.v-home .hm-dl-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  color: var(--text);
+}
+
+.v-home .hm-dl-text {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-home .hm-dl-row .check.on + .hm-dl-main .hm-dl-text {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.v-home .hm-dl-meta {
+  margin-top: 1px;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-home .hm-banner-more {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px 6px 51px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hm-tone);
+}
+
+/* Klausur-Countdown (≤ 7 Tage) */
+.v-home .hm-countdown {
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  overflow: hidden;
+}
+
+.v-home .hm-cd-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 8px 12px 8px 10px;
+  color: var(--text);
+}
+
+.v-home .hm-cd-row + .hm-cd-row {
+  border-top: 1px solid var(--border);
+}
+
+.v-home .hm-cd-row:active {
+  background: var(--fill);
+}
+
+.v-home .hm-cd-days {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--cat-c) 16%, transparent);
+  color: var(--cat-c);
+  line-height: 1;
+}
+
+.v-home .hm-cd-days b {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.v-home .hm-cd-days span {
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.v-home .hm-cd-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-home .hm-cd-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-home .hm-cd-meta {
+  margin-top: 1px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.v-home .hm-countdown .hm-banner-more {
+  padding-left: 66px;
+  color: var(--text-2);
+}
+
+/* ---------- Termine heute ---------- */
+.v-home .hm-today {
+  margin-top: 10px;
+  overflow: hidden;
+}
+
+.v-home .hm-today-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 12px 10px 14px;
+  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-home .hm-today-head:active {
+  background: var(--fill);
+}
+
+.v-home .hm-today-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text-2);
+}
+
+.v-home .hm-today-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-home .hm-today-title {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.v-home .hm-today-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Zeitleiste */
+.v-home .hm-tl {
+  padding: 0 14px 6px;
+}
+
+.v-home .hm-tl-track {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--track);
+}
+
+.v-home .hm-tl-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-pill);
+  background: var(--cat-c);
+  opacity: 0.9;
+}
+
+.v-home .hm-tl-seg.past {
+  opacity: 0.35;
+}
+
+.v-home .hm-tl-now {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--card);
+}
+
+.v-home .hm-tl-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+/* Terminliste */
+.v-home .hm-evs {
+  padding: 2px 0 4px;
+}
+
+.v-home .hm-ev {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 5px 12px 5px 14px;
+  color: var(--text);
+}
+
+.v-home .hm-ev:active {
+  background: var(--fill);
+}
+
+.v-home .hm-ev-time {
+  flex-shrink: 0;
+  width: 50px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.v-home .hm-ev-start:not(.num) {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.v-home .hm-ev-bar {
+  align-self: stretch;
+  flex-shrink: 0;
+  width: 3px;
+  margin: 3px 0;
+  border-radius: 2px;
+  background: var(--cat-c);
+}
+
+.v-home .hm-ev-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-home .hm-ev-title {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-home .hm-ev-sub {
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-home .hm-ev.now {
+  background: color-mix(in srgb, var(--cat-c) 10%, transparent);
+}
+
+.v-home .hm-ev.past {
+  opacity: 0.45;
+}
+
+.v-home .hm-now {
+  height: 22px;
+  padding: 0 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+}
+
+.v-home .hm-today-more {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px 4px 88px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-home .hm-tomorrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.v-home .hm-tomorrow svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.v-home .hm-tomorrow:active {
+  background: var(--fill);
+}
+
+/* ---------- Lernplan ---------- */
+.v-home .hm-study {
+  overflow: hidden;
+}
+
+.v-home .hm-study.single {
+  display: flex;
+  align-items: center;
+}
+
+.v-home .hm-study.single .hm-study-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 56px;
+}
+
+.v-home .hm-study-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  align-self: stretch;
+}
+
+.v-home .hm-study-link:active {
+  background: var(--fill);
+}
+
+.v-home .hm-study-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 8px 12px 4px 14px;
+  color: var(--text);
+}
+
+.v-home .hm-study-head:active {
+  opacity: 0.7;
+}
+
+.v-home .hm-study-ico {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.v-home .hm-study.done .hm-study-ico {
+  color: var(--success);
+}
+
+.v-home .hm-study-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.v-home .hm-study-list {
+  padding-bottom: 4px;
+}
+
+.v-home .hm-study-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 12px 6px 16px;
+}
+
+.v-home .hm-study-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-home .hm-study-subject {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-home .hm-study-note {
+  margin-top: 1px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-home .hm-study-row.done .hm-study-subject {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+/* ---------- Fälligkeit in der To-do-Liste ---------- */
+.v-home .hm-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-home .hm-due.danger {
+  color: var(--danger);
+}
+
+.v-home .hm-due.warning {
+  color: var(--hm-yellow);
+}
+
+/* ---------- Finanzen ---------- */
+.v-home .hm-fin {
+  padding: 14px 16px;
+}
+
+.v-home .hm-fin-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.v-home .hm-fin-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--text-2);
+}
+
+.v-home .hm-fin-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-home .hm-fin-label {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.v-home .hm-fin-val {
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.v-home .hm-fin-sub {
+  margin-top: 10px;
+}
+
+.v-home .hm-fin-cmp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-home .hm-fin-cmp.up {
+  color: var(--warning);
+}
+
+.v-home .hm-fin-cmp.down {
+  color: var(--success);
+}
+
+.v-home .hm-fin-prev {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.v-home .hm-fin-budget {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.v-home .hm-fin-budget-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.v-home .hm-fin-budget-head .num {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.v-home .hm-fin-budget-head .num.danger-text {
+  color: var(--danger);
+}
+
+@media (max-width: 359px) {
+  .v-home .hm-ev-time {
+    width: 44px;
+  }
+  .v-home .hm-today-more {
+    padding-left: 80px;
+  }
+}
+
+/* Begrüßung mit Name darf umbrechen statt abgeschnitten zu werden */
+.v-home .vh-title {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.v-home .vh-title .hm-name {
+  white-space: nowrap;
 }

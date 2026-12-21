@@ -1,9 +1,13 @@
 // Open Food Facts – Barcode-Lookup und Online-Suche (kein API-Key, CORS erlaubt).
 //
 // FoodItem:
-// { name, brand, barcode, per100:{kcal,protein,carbs,fat}, servingG:Number|null,
-//   image:String|'', source:'off', incomplete:Boolean }
+// { name, brand, barcode, per100:{kcal,protein,carbs,fat,sugar,fiber,salt}, servingG:Number|null,
+//   image:String|'', source:'off', incomplete:Boolean, diet:'vegan'|'vegetarian'|'meat'|'' }
 // incomplete = true, wenn OFF keine Energieangabe hat (Werte bitte vom Nutzer prüfen lassen).
+// sugar/fiber/salt sind null, wenn OFF sie nicht kennt („nicht erfasst“) – nie NaN.
+//   salt = salt_100g, sonst sodium_100g × 2,5.
+// diet laut OFF-Labels/Zutatenanalyse: 'meat' = nicht vegetarisch (Fleisch, Fisch, Gelatine …),
+//   '' = unbekannt. Nur ein Hinweis – OFF-Daten können unvollständig sein.
 //
 // Fehler werden als Error mit deutscher Meldung geworfen; err.code ist einer von
 // 'offline' | 'timeout' | 'network' | 'http' | 'busy' | 'aborted'.
@@ -15,7 +19,8 @@ const SAL_BASE = 'https://search.openfoodfacts.org';
 
 const PRODUCT_FIELDS = [
   'code', 'product_name', 'product_name_de', 'generic_name', 'brands', 'nutriments',
-  'serving_quantity', 'serving_size', 'image_front_small_url'
+  'serving_quantity', 'serving_size', 'image_front_small_url',
+  'labels_tags', 'ingredients_analysis_tags'
 ].join(',');
 
 const SEARCH_FIELDS = PRODUCT_FIELDS + ',countries_tags';
@@ -131,6 +136,36 @@ function macro(nutriments, key) {
   return round(Math.min(v, 100), 1);
 }
 
+// Optionaler Nährwert pro 100 g: null, wenn nicht angegeben.
+function optMacro(nutriments, key, digits = 1) {
+  const v = toNum(nutriments[`${key}_100g`]);
+  if (v === null || v < 0) return null;
+  return round(Math.min(v, 100), digits);
+}
+
+function readSalt(nutriments) {
+  const salt = optMacro(nutriments, 'salt', 2);
+  if (salt !== null) return salt;
+  const sodium = toNum(nutriments.sodium_100g); // in g pro 100 g
+  if (sodium === null || sodium < 0) return null;
+  return round(Math.min(sodium * 2.5, 100), 2);
+}
+
+function tagList(v) {
+  return Array.isArray(v) ? v.map((t) => String(t).toLowerCase()) : [];
+}
+
+function readDiet(p) {
+  const labels = tagList(p.labels_tags);
+  const analysis = tagList(p.ingredients_analysis_tags);
+  if (labels.includes('en:vegan')) return 'vegan';
+  if (analysis.includes('en:non-vegetarian')) return 'meat';
+  if (labels.includes('en:vegetarian')) return 'vegetarian';
+  if (analysis.includes('en:vegan')) return 'vegan';
+  if (analysis.includes('en:vegetarian')) return 'vegetarian';
+  return '';
+}
+
 function readKcal(nutriments) {
   let kcal = toNum(nutriments['energy-kcal_100g']);
   // Fehlt kcal (oder steht dort 0, obwohl kJ angegeben sind), aus kJ umrechnen.
@@ -170,6 +205,11 @@ function normalizeProduct(p, fallbackCode = '') {
   const protein = macro(n, 'proteins');
   const carbs = macro(n, 'carbohydrates');
   const fat = macro(n, 'fat');
+  const fiber = optMacro(n, 'fiber');
+  const salt = readSalt(n);
+  let sugar = optMacro(n, 'sugars');
+  // Zucker ist Teil der Kohlenhydrate – offensichtliche Tippfehler in OFF abfangen.
+  if (sugar !== null && carbs > 0 && sugar > carbs) sugar = carbs;
 
   let name = cleanText(p.product_name_de) || cleanText(p.product_name) || cleanText(p.generic_name);
   const hasMacros = protein > 0 || carbs > 0 || fat > 0;
@@ -182,11 +222,12 @@ function normalizeProduct(p, fallbackCode = '') {
     name,
     brand,
     barcode,
-    per100: { kcal: kcal ?? 0, protein, carbs, fat },
+    per100: { kcal: kcal ?? 0, protein, carbs, fat, sugar, fiber, salt },
     servingG: readServing(p),
     image: readImage(p.image_front_small_url),
     source: 'off',
-    incomplete: kcal === null
+    incomplete: kcal === null,
+    diet: readDiet(p)
   };
 }
 

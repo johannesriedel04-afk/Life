@@ -1,22 +1,44 @@
-// Notizen: Listen-Übersicht mit globaler Suche, Checklisten (schnelles Hinzufügen, Abhaken,
-// Swipe-to-delete, Vorschläge) und freie Notizen mit Vollbild-Editor.
+// Notizen: Listen-Übersicht mit globaler Suche und Bearbeiten-Modus (umbenennen, Symbol, löschen,
+// sortieren), Checklisten (schnelles Hinzufügen mit Datumserkennung, Abhaken, Fälligkeit,
+// Swipe-to-delete, Vorschläge, Verschieben zwischen Listen) und freie Notizen mit Vollbild-Editor.
 
 import { store } from '../core/store.js';
-import { esc, on, openSheet, confirmDialog, toast, formSheet, actionSheet, navigate, buildHash, debounce, haptic } from '../core/ui.js';
+import { esc, on, openSheet, confirmDialog, toast, actionSheet, navigate, buildHash, debounce, haptic } from '../core/ui.js';
 import { icon } from '../core/icons.js';
-import { todayISO, isoFromTs, daysBetween, fmtDate, weekdayLong } from '../core/date.js';
+import {
+  todayISO, isoFromTs, daysBetween, fmtDate, weekdayLong, weekdayShort, addDays, startOfWeek,
+  isValidISO, weekdayIndexMon
+} from '../core/date.js';
 
-const LIST_ICONS = ['cart', 'check-square', 'film', 'gift', 'note', 'star', 'heart', 'book', 'list', 'sparkles', 'map-pin'];
+const LIST_ICONS = [
+  'cart', 'check-square', 'list-checks', 'film', 'gift', 'note', 'star', 'heart', 'book', 'book-open',
+  'graduation-cap', 'briefcase', 'calendar', 'home', 'dumbbell', 'food', 'shopping-bag', 'flag',
+  'bookmark', 'music', 'car', 'tag', 'list', 'sparkles', 'map-pin'
+];
 const ICON_LABELS = {
   cart: 'Einkaufswagen',
   check: 'Haken',
   'check-square': 'Abhak-Kästchen',
+  'list-checks': 'Checkliste',
   film: 'Film',
   gift: 'Geschenk',
   note: 'Notiz',
   star: 'Stern',
   heart: 'Herz',
   book: 'Buch',
+  'book-open': 'Offenes Buch',
+  'graduation-cap': 'Uni',
+  briefcase: 'Arbeit',
+  calendar: 'Kalender',
+  home: 'Zuhause',
+  dumbbell: 'Training',
+  food: 'Essen',
+  'shopping-bag': 'Einkaufstasche',
+  flag: 'Fahne',
+  bookmark: 'Lesezeichen',
+  music: 'Musik',
+  car: 'Auto',
+  tag: 'Etikett',
   list: 'Liste',
   sparkles: 'Funkeln',
   'map-pin': 'Ort'
@@ -188,6 +210,133 @@ function relTime(ts) {
   return fmtDate(iso, 'numeric');
 }
 
+// ---------- Fälligkeit ----------
+
+/** Gültiges Fälligkeitsdatum oder '' (alte Einträge ohne Feld, kaputte Werte). */
+function dueOf(n) {
+  const d = n && typeof n.due === 'string' ? n.due.trim() : '';
+  return isValidISO(d) ? d : '';
+}
+
+/** 'Fr, 20.12.' bzw. mit Jahr, wenn nicht im aktuellen Jahr. */
+function dueDateText(due, today = todayISO()) {
+  const base = `${weekdayShort(due)}, ${fmtDate(due, 'short')}`;
+  return due.slice(0, 4) === today.slice(0, 4) ? base : `${base}${due.slice(0, 4)}`;
+}
+
+/** → { level:'over'|'today'|'soon'|'later', text, label } | null */
+function dueInfo(due, today = todayISO()) {
+  if (!isValidISO(due)) return null;
+  const diff = daysBetween(today, due);
+  if (diff < 0) {
+    const text = diff === -1 ? 'Überfällig seit gestern' : `Überfällig seit ${-diff} Tagen`;
+    return { level: 'over', text, label: `${text} (${dueDateText(due, today)})` };
+  }
+  if (diff === 0) return { level: 'today', text: 'Heute', label: 'Heute fällig' };
+  if (diff === 1) return { level: 'soon', text: 'Morgen', label: 'Morgen fällig' };
+  const text = dueDateText(due, today);
+  return { level: 'later', text, label: `Fällig am ${fmtDate(due, 'long')}` };
+}
+
+/** Kurzer Text für Hinweise: 'Heute', 'Morgen', 'Fr, 20.12.' */
+function dueShort(due, today = todayISO()) {
+  const diff = daysBetween(today, due);
+  if (diff === 0) return 'Heute';
+  if (diff === 1) return 'Morgen';
+  if (diff === 2) return `Übermorgen (${dueDateText(due, today)})`;
+  return dueDateText(due, today);
+}
+
+const nextWeekISO = (today = todayISO()) => addDays(startOfWeek(today, 1), 7);
+
+const WEEKDAY_WORDS = {
+  montag: 1, mo: 1, dienstag: 2, di: 2, mittwoch: 3, mi: 3, donnerstag: 4, do: 4,
+  freitag: 5, fr: 5, samstag: 6, sa: 6, sonnabend: 6, sonntag: 7, so: 7
+};
+
+function nextWeekday(target, today, strict) {
+  const cur = weekdayIndexMon(today) + 1;
+  let diff = (target - cur + 7) % 7;
+  if (diff === 0 && strict) diff = 7;
+  return addDays(today, diff);
+}
+
+const DUE_PATTERNS = [
+  // 'heute', 'morgen', 'übermorgen' – optional mit 'bis', 'für', 'am', 'spätestens'
+  {
+    re: /(?:^|\s)(?:(?:bis|für|fuer|spätestens|spaetestens)\s+)?(heute|morgen|übermorgen|uebermorgen)$/iu,
+    // 'am Morgen', 'guten Morgen', 'jeden Morgen' meinen die Tageszeit, kein Datum.
+    reject: /(?:^|\s)(?:am|jeden|den|guten|diesen|vom|zum|frühen|früh|heute|gestern)$/iu,
+    due: (m, today) => {
+      const w = m[1].toLowerCase();
+      if (w === 'heute') return today;
+      if (w === 'morgen') return addDays(today, 1);
+      return addDays(today, 2);
+    }
+  },
+  // 'nächste Woche', 'bis nächste Woche' → Montag der nächsten Woche
+  {
+    re: /(?:^|\s)(?:(?:bis|für|fuer)\s+)?(?:(?:zur|zum)\s+)?(?:nächste|naechste|nächsten|naechsten|kommende|kommenden)\s+woche$/iu,
+    due: (m, today) => nextWeekISO(today)
+  },
+  // 'bis zum Wochenende', 'am Wochenende' → Samstag (am Wochenende selbst: heute)
+  {
+    re: /(?:^|\s)(?:(?:bis|am|übers|uebers|für|fuer)\s+)?(?:zum\s+)?wochenende$/iu,
+    due: (m, today) => {
+      const wd = weekdayIndexMon(today) + 1;
+      return wd >= 6 ? today : nextWeekday(6, today, false);
+    }
+  },
+  // 'bis Freitag', 'am Fr', 'bis nächsten Montag'
+  {
+    re: /(?:^|\s)(?:bis|am|für|fuer|spätestens|spaetestens)\s+(?:(?:zum|kommenden|nächsten|naechsten)\s+)?(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag|mo|di|mi|do|fr|sa|so)\.?$/iu,
+    due: (m, today) => {
+      const strict = /nächsten|naechsten|kommenden/i.test(m[0]);
+      return nextWeekday(WEEKDAY_WORDS[m[1].toLowerCase()], today, strict);
+    }
+  },
+  // 'bis 20.12.', 'am 3.1.2027', 'bis zum 20.12'
+  {
+    re: /(?:^|\s)(?:bis|am|für|fuer|spätestens|spaetestens)\s+(?:zum\s+)?(\d{1,2})\.(\d{1,2})\.?(\d{2}|\d{4})?$/iu,
+    due: (m, today) => {
+      const day = Number(m[1]);
+      const month = Number(m[2]);
+      const pad = (n) => String(n).padStart(2, '0');
+      let year = m[3] ? Number(m[3].length === 2 ? `20${m[3]}` : m[3]) : Number(today.slice(0, 4));
+      let iso = `${year}-${pad(month)}-${pad(day)}`;
+      if (!isValidISO(iso)) return '';
+      if (!m[3] && iso < today) {
+        year += 1;
+        iso = `${year}-${pad(month)}-${pad(day)}`;
+        if (!isValidISO(iso)) return '';
+      }
+      return iso;
+    }
+  }
+];
+
+/**
+ * Erkennt eine Fälligkeit am Ende eines Schnell-Eintrags.
+ * 'Hausarbeit abgeben bis Freitag' → { text:'Hausarbeit abgeben', due:'2026-12-18', phrase:'bis Freitag' }
+ * Ohne Treffer (oder wenn danach kein Text übrig bliebe) → null.
+ */
+export function parseDueSuffix(raw, today = todayISO()) {
+  const src = cleanText(raw);
+  if (!src) return null;
+  const trimmed = src.replace(/[\s.,;:!?–-]+$/u, '');
+  for (const p of DUE_PATTERNS) {
+    const m = p.re.exec(trimmed);
+    if (!m) continue;
+    const due = p.due(m, today);
+    if (!due || !isValidISO(due)) continue;
+    const text = trimmed.slice(0, m.index).replace(/[\s,;:–-]+$/u, '').trim();
+    if (p.reject && p.reject.test(text)) continue;
+    if (!text) return null;
+    return { text, due, phrase: src.slice(m.index).trim() };
+  }
+  return null;
+}
+
 // ---------- Daten-Helfer ----------
 
 function getLists() {
@@ -211,9 +360,22 @@ function groupByList(notes) {
 const openTs = (n) => numOr0(n.openedAt) || numOr0(n.createdAt);
 const doneTs = (n) => numOr0(n.doneAt) || numOr0(n.updatedAt);
 
-function sortOpen(items) {
-  return items.slice().sort((a, b) =>
-    (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || (openTs(a) - openTs(b)));
+/** Offene Einträge: Angeheftete zuerst; mit byDue danach nach Fälligkeit (ohne Datum ans Ende). */
+function sortOpen(items, byDue = false) {
+  return items.slice().sort((a, b) => {
+    const pin = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (pin) return pin;
+    if (byDue) {
+      const da = dueOf(a);
+      const db = dueOf(b);
+      if (da !== db) {
+        if (!da) return 1;
+        if (!db) return -1;
+        return da < db ? -1 : 1;
+      }
+    }
+    return openTs(a) - openTs(b);
+  });
 }
 
 function sortDone(items) {
@@ -240,10 +402,44 @@ function listFlavor(list) {
 
 function listMeta(list, items) {
   if (list.kind === 'notes') return items.length ? plural(items.length, 'Notiz', 'Notizen') : 'Noch leer';
-  const open = items.filter((n) => !n.done).length;
+  const openItems = items.filter((n) => !n.done);
+  const open = openItems.length;
   const done = items.length - open;
-  if (open) return `${open} offen${done ? ` · ${done} erledigt` : ''}`;
+  if (open) {
+    const today = todayISO();
+    const due = openItems.filter((n) => { const d = dueOf(n); return d && d <= today; }).length;
+    return `${open} offen${due ? ` · ${due} fällig` : ''}${done ? ` · ${done} erledigt` : ''}`;
+  }
   return done ? 'Alles erledigt' : 'Noch leer';
+}
+
+/**
+ * Offene Einträge mit Fälligkeit im Zeitraum (inklusiv), sortiert nach Datum.
+ * dueItems('0000-01-01', todayISO()) liefert auch alle überfälligen.
+ * → [{ id, text, due, listId, listName, listIcon, pinned }]
+ */
+export function dueItems(fromIso, toIso) {
+  const from = typeof fromIso === 'string' && fromIso ? fromIso : '0000-01-01';
+  const to = typeof toIso === 'string' && toIso ? toIso : '9999-12-31';
+  const lists = new Map(store.all('noteLists').map((l) => [l.id, l]));
+  return store.where('notes', (n) => {
+    if (n.done) return false;
+    const d = dueOf(n);
+    return Boolean(d) && d >= from && d <= to && lists.has(n.list) && lists.get(n.list).kind !== 'notes';
+  })
+    .sort((a, b) => (dueOf(a) < dueOf(b) ? -1 : dueOf(a) > dueOf(b) ? 1 : numOr0(a.createdAt) - numOr0(b.createdAt)))
+    .map((n) => {
+      const list = lists.get(n.list);
+      return {
+        id: n.id,
+        text: String(n.text ?? ''),
+        due: dueOf(n),
+        listId: n.list,
+        listName: String(list.name ?? ''),
+        listIcon: list.icon || 'list',
+        pinned: Boolean(n.pinned)
+      };
+    });
 }
 
 function notePlaceholder(list) {
@@ -326,13 +522,27 @@ function itemHTML(n, opts = {}) {
   if (n.done) cls.push('done');
   if (isPending) cls.push(opts.pending ? 'nt-checking' : 'nt-unchecking');
   if (opts.arrive) cls.push('nt-arrive');
+  const due = dueOf(n);
+  let dueHTML = '';
+  let dueLabel = '';
+  if (due) {
+    if (n.done) {
+      dueLabel = `war fällig am ${fmtDate(due, 'long')}`;
+      dueHTML = `<span class="nt-due nt-due-done">${icon('calendar', { size: 12 })}${esc(dueDateText(due))}</span>`;
+    } else {
+      const info = dueInfo(due);
+      dueLabel = info.label;
+      dueHTML = `<span class="nt-due nt-due-${info.level}">${icon(info.level === 'over' ? 'alert' : 'calendar', { size: 12 })}${esc(info.text)}</span>`;
+    }
+  }
   return `<div class="${cls.join(' ')}" data-id="${esc(n.id)}">
     <button type="button" class="nt-del" data-act="delete-item" tabindex="-1" aria-hidden="true">${icon('trash', { size: 20 })}<span>Löschen</span></button>
     <div class="nt-row">
       <button type="button" class="check${on ? ' on' : ''}" role="checkbox" aria-checked="${on}" data-act="toggle" aria-label="${esc(shorten(n.text, 60))}: ${on ? 'wieder öffnen' : 'abhaken'}"></button>
-      <button type="button" class="li-main nt-main" data-act="edit" aria-label="${esc(shorten(n.text, 60))} bearbeiten">
+      <button type="button" class="li-main nt-main" data-act="edit" aria-label="${esc(shorten(n.text, 60))} bearbeiten${dueLabel ? `, ${esc(dueLabel)}` : ''}">
         <span class="li-title wrap">${highlight(n.text, terms)}</span>
         ${noteText ? `<span class="li-sub wrap nt-note">${highlight(noteText, terms)}</span>` : ''}
+        ${dueHTML}
       </button>
       <span class="li-end">
         ${n.pinned ? `<span class="nt-pin" role="img" aria-label="Angeheftet">${icon('pin', { size: 16 })}</span>` : ''}
@@ -373,7 +583,7 @@ function listCardHTML(list, items) {
     preview = sorted.slice(0, PREVIEW_MAX).map((n) => noteTitle(n.text));
     more = sorted.length - preview.length;
   } else {
-    const open = sortOpen(items.filter((n) => !n.done));
+    const open = sortOpen(items.filter((n) => !n.done), Boolean(list.sortDue));
     preview = open.slice(0, PREVIEW_MAX).map((n) => n.text);
     more = open.length - preview.length;
   }
@@ -428,33 +638,178 @@ function setDone(itemId, done) {
   store.update('notes', itemId, done ? { done: true, doneAt: Date.now() } : { done: false, doneAt: null });
 }
 
-async function editItem(itemId) {
+/** Eintrag-Sheet: Text, Notiz, Fälligkeit, Anheften, Verschieben nach …, Löschen. */
+function editItem(itemId) {
   const item = itemId ? store.get('notes', itemId) : null;
   if (!item) return;
   const list = store.get('noteLists', item.list);
-  const res = await formSheet({
+  const targets = getLists().filter((l) => l.kind !== 'notes');
+  let due = dueOf(item);
+  let pinned = Boolean(item.pinned);
+  const uid = `nti-${store.uid()}`;
+  const QUICK = [
+    { key: 'today', label: 'Heute', date: () => todayISO() },
+    { key: 'tomorrow', label: 'Morgen', date: () => addDays(todayISO(), 1) },
+    { key: 'week', label: 'Nächste Woche', date: () => nextWeekISO() }
+  ];
+
+  const moveField = targets.length > 1 && targets.some((l) => l.id === item.list)
+    ? `<div class="field">
+        <label for="${uid}-list">Verschieben nach …</label>
+        <select class="select" id="${uid}-list">
+          ${targets.map((l) => `<option value="${esc(l.id)}"${l.id === item.list ? ' selected' : ''}>${esc(l.name)}${l.id === item.list ? ' (aktuelle Liste)' : ''}</option>`).join('')}
+        </select>
+      </div>`
+    : '';
+
+  const body = `<form class="nt-itemform" novalidate autocomplete="off">
+    <div class="field">
+      <label for="${uid}-text">Eintrag</label>
+      <input class="input" id="${uid}-text" type="text" maxlength="${MAX_TEXT}" value="${esc(item.text || '')}" enterkeyhint="done" autocapitalize="sentences" autocomplete="off">
+      <div class="field-error nt-text-err hidden" role="alert">Der Eintrag darf nicht leer sein.</div>
+    </div>
+    <div class="field">
+      <label for="${uid}-note">Notiz</label>
+      <textarea class="textarea" id="${uid}-note" rows="3" maxlength="${MAX_NOTE}" placeholder="${esc(notePlaceholder(list))}">${esc(item.note || '')}</textarea>
+    </div>
+    <div class="field">
+      <div class="nt-due-head">
+        <label for="${uid}-due">Fällig</label>
+        <span class="nt-due-rel" aria-live="polite"></span>
+      </div>
+      <input class="input nt-due-input" id="${uid}-due" type="date" value="${esc(due)}">
+      <div class="chips nt-due-chips" role="group" aria-label="Schnellauswahl Fälligkeit">
+        ${QUICK.map((q) => `<button type="button" class="chip" data-due="${q.key}">${esc(q.label)}</button>`).join('')}
+        <button type="button" class="chip nt-due-clear" data-due="clear">${icon('x')}Entfernen</button>
+      </div>
+    </div>
+    <div class="nt-switchrow">
+      <span class="nt-switchrow-text">
+        <span class="nt-switchrow-title" id="${uid}-pinl">Oben anheften</span>
+        <span class="nt-switchrow-sub">Bleibt über den anderen Einträgen</span>
+      </span>
+      <button type="button" class="switch" role="switch" aria-checked="${pinned}" aria-labelledby="${uid}-pinl" data-act="pin"></button>
+    </div>
+    ${moveField}
+  </form>`;
+  const footer = `<button type="button" class="btn danger" data-act="delete">Löschen</button>
+    <button type="button" class="btn primary" data-act="save">Speichern</button>`;
+
+  const sheet = openSheet({
     title: 'Eintrag bearbeiten',
-    fields: [
-      { name: 'text', label: 'Eintrag', type: 'text', value: item.text || '', required: true, maxlength: MAX_TEXT },
-      { name: 'note', label: 'Notiz', type: 'textarea', value: item.note || '', placeholder: notePlaceholder(list), rows: 3, maxlength: MAX_NOTE },
-      { name: 'pinned', label: 'Oben anheften', type: 'checkbox', value: Boolean(item.pinned) }
-    ],
-    onDelete: true
+    body,
+    footer,
+    className: 'v-notes nt-sheet nt-item-sheet'
   });
-  if (!res) return;
-  if (res.__delete) {
-    deleteItem(itemId);
-    return;
-  }
-  const current = store.get('notes', itemId);
-  if (!current) {
-    toast('Der Eintrag wurde inzwischen gelöscht.');
-    return;
-  }
-  store.update('notes', itemId, {
-    text: cleanText(res.text) || current.text,
-    note: String(res.note || '').trim().slice(0, MAX_NOTE),
-    pinned: Boolean(res.pinned)
+
+  const form = sheet.body.querySelector('form');
+  const textIn = form.querySelector(`#${uid}-text`);
+  const noteIn = form.querySelector(`#${uid}-note`);
+  const dueIn = form.querySelector('.nt-due-input');
+  const rel = form.querySelector('.nt-due-rel');
+  const listSel = form.querySelector(`#${uid}-list`);
+  const err = form.querySelector('.nt-text-err');
+  const pinBtn = form.querySelector('[data-act="pin"]');
+
+  const syncDue = () => {
+    if (dueIn.value !== due) dueIn.value = due;
+    form.querySelectorAll('[data-due]').forEach((c) => {
+      const q = QUICK.find((x) => x.key === c.dataset.due);
+      const active = Boolean(q && due && q.date() === due);
+      c.classList.toggle('active', active);
+      c.setAttribute('aria-pressed', String(active));
+    });
+    form.querySelector('[data-due="clear"]').disabled = !due;
+    const info = due ? dueInfo(due) : null;
+    rel.className = `nt-due-rel${info ? ` nt-due-${info.level}` : ''}`;
+    rel.textContent = info ? (info.level === 'later' ? fmtDate(due, 'long') : info.text) : 'Kein Datum';
+  };
+  syncDue();
+
+  dueIn.addEventListener('change', () => {
+    due = isValidISO(dueIn.value) ? dueIn.value : '';
+    syncDue();
+  });
+  dueIn.addEventListener('input', () => {
+    if (isValidISO(dueIn.value) || !dueIn.value) {
+      due = dueIn.value || '';
+      syncDue();
+    }
+  });
+  textIn.addEventListener('input', () => {
+    if (!textIn.value.trim()) return;
+    textIn.classList.remove('invalid');
+    textIn.removeAttribute('aria-invalid');
+    err.classList.add('hidden');
+  });
+
+  const save = () => {
+    const text = cleanText(textIn.value);
+    if (!text) {
+      textIn.classList.add('invalid');
+      textIn.setAttribute('aria-invalid', 'true');
+      err.classList.remove('hidden');
+      haptic(30);
+      return;
+    }
+    const current = store.get('notes', itemId);
+    if (!current) {
+      sheet.close();
+      toast('Der Eintrag wurde inzwischen gelöscht.');
+      return;
+    }
+    const patch = {};
+    if (text !== current.text) patch.text = text;
+    const note = String(noteIn.value || '').trim().slice(0, MAX_NOTE);
+    if (note !== String(current.note || '')) patch.note = note;
+    if (pinned !== Boolean(current.pinned)) patch.pinned = pinned;
+    if (due !== dueOf(current)) patch.due = due;
+    const prevList = current.list;
+    const target = listSel ? listSel.value : prevList;
+    const targetList = target !== prevList ? store.get('noteLists', target) : null;
+    if (targetList && targetList.kind !== 'notes') patch.list = target;
+    sheet.close();
+    if (!Object.keys(patch).length) return;
+    store.update('notes', itemId, patch);
+    haptic();
+    if (patch.list) {
+      toast(`Nach „${shorten(targetList.name, 28)}“ verschoben`, {
+        actionText: 'Rückgängig',
+        onAction: () => {
+          if (store.get('notes', itemId) && store.get('noteLists', prevList)) store.update('notes', itemId, { list: prevList });
+        }
+      });
+    }
+  };
+
+  textIn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save(); }
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); save(); });
+
+  sheet.el.addEventListener('click', (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+    const chip = t.closest('[data-due]');
+    if (chip && !chip.disabled) {
+      const q = QUICK.find((x) => x.key === chip.dataset.due);
+      due = q ? q.date() : '';
+      syncDue();
+      haptic();
+      return;
+    }
+    const act = t.closest('[data-act]');
+    if (!act) return;
+    if (act.dataset.act === 'pin') {
+      pinned = !pinned;
+      pinBtn.setAttribute('aria-checked', String(pinned));
+      haptic();
+    } else if (act.dataset.act === 'save') {
+      save();
+    } else if (act.dataset.act === 'delete') {
+      sheet.close();
+      deleteItem(itemId);
+    }
   });
 }
 
@@ -468,11 +823,12 @@ async function clearDone(listId) {
     danger: true
   });
   if (!ok) return;
-  const removed = done.map((n) => store.remove('notes', n.id)).filter(Boolean);
+  const removed = store.removeMany('notes', done.map((n) => n.id));
+  if (!removed.length) return;
   haptic();
   toast(removed.length === 1 ? '1 Eintrag gelöscht' : `${removed.length} Einträge gelöscht`, {
     actionText: 'Rückgängig',
-    onAction: () => removed.forEach((n) => store.restore('notes', n))
+    onAction: () => store.restoreMany('notes', removed)
   });
 }
 
@@ -489,29 +845,73 @@ async function deleteList(listId) {
     danger: true
   });
   if (!ok) return false;
-  const removedItems = items.map((n) => store.remove('notes', n.id)).filter(Boolean);
+  const removedItems = items.length ? store.removeMany('notes', items.map((n) => n.id)) : [];
   const removedList = store.remove('noteLists', listId);
   haptic();
   toast(`„${shorten(list.name, 28)}“ gelöscht`, {
     actionText: 'Rückgängig',
     onAction: () => {
       if (removedList) store.restore('noteLists', removedList);
-      removedItems.forEach((n) => store.restore('notes', n));
+      if (removedItems.length) store.restoreMany('notes', removedItems);
     }
   });
   return true;
 }
 
-function moveList(listId, dir) {
+/** Speichert eine neue Reihenfolge (ids in Wunschreihenfolge, fehlende hinten an). */
+function saveListOrder(ids) {
   const lists = getLists();
-  const i = lists.findIndex((l) => l.id === listId);
-  const j = i + dir;
-  if (i < 0 || j < 0 || j >= lists.length) return;
-  [lists[i], lists[j]] = [lists[j], lists[i]];
-  lists.forEach((l, idx) => {
-    if (numOr0(l.order) !== idx || l.order === undefined) store.update('noteLists', l.id, { order: idx });
+  const known = new Map(lists.map((l) => [l.id, l]));
+  const ordered = ids.filter((id) => known.has(id));
+  lists.forEach((l) => { if (!ordered.includes(l.id)) ordered.push(l.id); });
+  const patches = [];
+  ordered.forEach((id, idx) => {
+    const l = known.get(id);
+    if (l.order !== idx) patches.push({ id, order: idx });
   });
+  if (patches.length) store.updateMany('noteLists', patches);
+}
+
+function moveList(listId, dir) {
+  const ids = getLists().map((l) => l.id);
+  const i = ids.indexOf(listId);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  saveListOrder(ids);
   haptic();
+}
+
+/** Benennt eine Liste um. → true bei Erfolg (leer → false, Name bleibt). */
+function renameList(listId, raw) {
+  const list = store.get('noteLists', listId);
+  if (!list) return false;
+  const name = cleanText(raw, MAX_LIST_NAME);
+  if (!name) return false;
+  if (name !== list.name) store.update('noteLists', listId, { name });
+  return true;
+}
+
+/** Symbol-Auswahl für eine Liste (Bearbeiten-Modus). */
+function pickListIcon(listId) {
+  const list = store.get('noteLists', listId);
+  if (!list) return;
+  const cur = list.icon || 'list';
+  const icons = LIST_ICONS.includes(cur) ? LIST_ICONS : [cur, ...LIST_ICONS];
+  const sheet = openSheet({
+    title: `Symbol für „${shorten(list.name, 24)}“`,
+    body: `<div class="nt-iconpick" role="radiogroup" aria-label="Symbol">
+      ${icons.map((n) => `<button type="button" class="nt-iconopt${n === cur ? ' active' : ''}" role="radio" aria-checked="${n === cur}" data-icon="${esc(n)}" aria-label="${esc(ICON_LABELS[n] || n)}">${icon(n)}</button>`).join('')}
+    </div>`,
+    className: 'v-notes nt-sheet'
+  });
+  sheet.body.addEventListener('click', (e) => {
+    const opt = e.target instanceof Element ? e.target.closest('.nt-iconopt') : null;
+    if (!opt) return;
+    haptic();
+    if (opt.dataset.icon !== cur && store.get('noteLists', listId)) store.update('noteLists', listId, { icon: opt.dataset.icon });
+    sheet.close();
+  });
 }
 
 /** Formular für neue/bestehende Liste → Promise<{name, icon, kind}|null> */
@@ -556,7 +956,6 @@ function listFormSheet(existing) {
       body,
       footer,
       className: 'v-notes nt-sheet',
-      autofocus: existing ? null : 'input.input',
       onClose: () => resolve(result)
     });
 
@@ -572,7 +971,6 @@ function listFormSheet(existing) {
         input.setAttribute('aria-invalid', 'true');
         err.classList.remove('hidden');
         haptic(30);
-        input.focus();
         return;
       }
       result = { name, icon: selIcon, kind };
@@ -624,14 +1022,16 @@ function listFormSheet(existing) {
   });
 }
 
-async function createList() {
+/** Neue Liste anlegen; open:false bleibt in der Übersicht (Bearbeiten-Modus). */
+async function createList({ open = true } = {}) {
   const res = await listFormSheet(null);
   if (!res) return;
   const lists = getLists();
   const order = lists.length ? Math.max(...lists.map((l) => numOr0(l.order))) + 1 : 0;
   const created = store.add('noteLists', { name: res.name, icon: res.icon, kind: res.kind, order });
   haptic();
-  navigate('notes', { list: created.id });
+  if (open) navigate('notes', { list: created.id });
+  else toast(`„${shorten(created.name, 28)}“ angelegt`, { type: 'success' });
 }
 
 async function editList(listId) {
@@ -654,8 +1054,11 @@ function listAsText(list) {
     const body = sortNotes(items).map((n) => String(n.text || '').trim()).filter(Boolean).join('\n\n———\n\n');
     return `${list.name}\n\n${body}`;
   }
-  const open = sortOpen(items.filter((n) => !n.done));
-  const line = (n) => `• ${n.text}${n.note ? ` (${cleanText(n.note, MAX_NOTE)})` : ''}`;
+  const open = sortOpen(items.filter((n) => !n.done), Boolean(list.sortDue));
+  const line = (n) => {
+    const due = dueOf(n);
+    return `• ${n.text}${due ? ` – bis ${dueDateText(due)}` : ''}${n.note ? ` (${cleanText(n.note, MAX_NOTE)})` : ''}`;
+  };
   const rows = (open.length ? open : sortDone(items)).map(line);
   return `${list.name}\n${rows.join('\n')}`;
 }
@@ -679,13 +1082,20 @@ async function shareList(listId) {
       return;
     }
   } catch (e) { /* Fallback unten */ }
-  const sheet = openSheet({
+  openSheet({
     title: list.name,
     body: `<textarea class="textarea" readonly rows="10" aria-label="Liste als Text">${esc(text)}</textarea>
       <p class="small muted mt-2">Markiere den Text und kopiere ihn.</p>`
   });
-  const ta = sheet.body.querySelector('textarea');
-  try { ta.focus({ preventScroll: true }); ta.select(); } catch (e) { /* ignorieren */ }
+}
+
+function toggleSortDue(listId) {
+  const list = store.get('noteLists', listId);
+  if (!list) return;
+  const next = !list.sortDue;
+  store.update('noteLists', listId, { sortDue: next });
+  haptic();
+  toast(next ? 'Sortiert nach Fälligkeit' : 'Sortiert wie hinzugefügt');
 }
 
 /** '…'-Menü einer Liste. inside: true innerhalb der Liste, false in der Übersicht. */
@@ -702,6 +1112,12 @@ async function openListMenu(listId, { inside = false, onDeleted = null } = {}) {
   const actions = [{ label: 'Liste bearbeiten', sub: 'Name, Symbol und Typ', value: 'edit', icon: icon('edit') }];
   if (inside) {
     if (isCheck) {
+      actions.push({
+        label: 'Nach Fälligkeit sortieren',
+        sub: list.sortDue ? 'An – Fällige stehen oben' : 'Aus – Reihenfolge wie hinzugefügt',
+        value: 'sort-due',
+        icon: icon('calendar')
+      });
       actions.push({
         label: 'Erledigte löschen',
         sub: doneCount ? plural(doneCount, 'Eintrag', 'Einträge') : 'Keine erledigten Einträge',
@@ -728,6 +1144,9 @@ async function openListMenu(listId, { inside = false, onDeleted = null } = {}) {
     case 'up': moveList(listId, -1); break;
     case 'down': moveList(listId, 1); break;
     case 'clear-done': clearDone(listId); break;
+    case 'sort-due':
+      toggleSortDue(listId);
+      break;
     case 'share': shareList(listId); break;
     case 'reset-history':
       store.update('noteLists', listId, { history: {} });
@@ -769,7 +1188,6 @@ function openNoteEditor({ listId, noteId = null }) {
     body,
     full: true,
     className: 'v-notes nt-sheet nt-editor-sheet',
-    autofocus: original ? null : '.nt-editor',
     onClose: () => finish()
   });
 
@@ -1044,14 +1462,139 @@ function overviewSub(lists) {
   return `${plural(lists.length, 'Liste', 'Listen')}${open ? ` · ${open} offen` : ''}`;
 }
 
+// ---------- Bearbeiten-Modus der Übersicht ----------
+
+function editListHTML(lists) {
+  if (!lists.length) {
+    return emptyHTML({
+      iconName: 'notes',
+      title: 'Keine Listen',
+      text: 'Leg eine neue Liste an.',
+      action: `<button type="button" class="btn primary" data-act="new-list-stay">${icon('plus')}Neue Liste</button>`
+    });
+  }
+  const byList = groupByList(store.all('notes'));
+  const rows = lists.map((l, i) => {
+    const name = String(l.name ?? '');
+    const label = shorten(name, 40) || 'Liste';
+    return `<div class="list-item nt-edrow" data-id="${esc(l.id)}">
+      <button type="button" class="nt-ed-del" data-act="ed-delete" aria-label="„${esc(label)}“ löschen">${icon('minus', { size: 16 })}</button>
+      <button type="button" class="li-icon nt-licon nt-ed-icon" data-act="ed-icon" aria-label="Symbol von „${esc(label)}“ ändern">${icon(l.icon || 'list')}</button>
+      <span class="nt-ed-main">
+        <input class="nt-ed-name" type="text" value="${esc(name)}" maxlength="${MAX_LIST_NAME}" aria-label="Name der Liste" enterkeyhint="done" autocapitalize="sentences" autocomplete="off" spellcheck="false">
+        <span class="nt-ed-meta">${esc(listMeta(l, byList.get(l.id) || []))}</span>
+      </span>
+      <span class="nt-ed-move">
+        <button type="button" class="nt-ed-arrow" data-act="ed-up" aria-label="„${esc(label)}“ nach oben"${i === 0 ? ' disabled' : ''}>${icon('chevron-up', { size: 18 })}</button>
+        <button type="button" class="nt-ed-arrow" data-act="ed-down" aria-label="„${esc(label)}“ nach unten"${i === lists.length - 1 ? ' disabled' : ''}>${icon('chevron-down', { size: 18 })}</button>
+      </span>
+      <span class="nt-grip" aria-hidden="true">${icon('grip-vertical', { size: 20 })}</span>
+    </div>`;
+  }).join('');
+  return `<p class="nt-edit-hint">Tippe auf einen Namen zum Umbenennen oder auf ein Symbol zum Ändern. Zum Sortieren am Griff ziehen oder die Pfeile nutzen.</p>
+    <div class="list nt-edlist">${rows}</div>
+    <button type="button" class="btn ghost block nt-newlist" data-act="new-list-stay">${icon('plus')}Neue Liste</button>`;
+}
+
+/** Ziehen-zum-Sortieren am Griff (.nt-grip) per Pointer Events. */
+function setupReorder(container, { onDrop, onState }) {
+  let st = null;
+
+  const onDown = (e) => {
+    const grip = e.target instanceof Element ? e.target.closest('.nt-grip') : null;
+    if (!grip || st || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const row = grip.closest('.nt-edrow');
+    if (!row || !container.contains(row)) return;
+    e.preventDefault();
+    const rows = Array.from(container.querySelectorAll('.nt-edrow'));
+    const rects = rows.map((r) => r.getBoundingClientRect());
+    const from = rows.indexOf(row);
+    if (from === -1) return;
+    st = { row, rows, rects, from, to: from, y0: e.clientY, pid: e.pointerId, h: rects[from].height };
+    try { grip.setPointerCapture(e.pointerId); } catch (err) { /* ignorieren */ }
+    row.classList.add('nt-dragging');
+    container.classList.add('nt-reordering');
+    onState(true);
+    haptic();
+  };
+
+  const onMove = (e) => {
+    if (!st || e.pointerId !== st.pid) return;
+    if (e.cancelable) e.preventDefault();
+    const { rows, rects, from, h } = st;
+    const minDy = rects[0].top - rects[from].top;
+    const maxDy = rects[rects.length - 1].bottom - rects[from].bottom;
+    const dy = Math.max(minDy, Math.min(maxDy, e.clientY - st.y0));
+    st.row.style.transform = `translateY(${dy}px)`;
+    const center = rects[from].top + rects[from].height / 2 + dy;
+    let to = from;
+    rects.forEach((r, i) => {
+      const mid = r.top + r.height / 2;
+      if (i < from && center < mid) to = Math.min(to, i);
+      if (i > from && center > mid) to = Math.max(to, i);
+    });
+    if (to === st.to) return;
+    st.to = to;
+    haptic(5);
+    rows.forEach((r, i) => {
+      if (i === from) return;
+      let shift = 0;
+      if (from < to && i > from && i <= to) shift = -h;
+      else if (from > to && i >= to && i < from) shift = h;
+      r.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  };
+
+  const finish = (e, commit) => {
+    if (!st || (e && e.pointerId !== st.pid)) return;
+    const { rows, from, to, row } = st;
+    st = null;
+    rows.forEach((r) => { r.style.transform = ''; });
+    row.classList.remove('nt-dragging');
+    container.classList.remove('nt-reordering');
+    const ids = rows.map((r) => r.dataset.id);
+    const changed = commit && from !== to;
+    if (changed) {
+      const [moved] = ids.splice(from, 1);
+      ids.splice(to, 0, moved);
+    }
+    onState(false);
+    if (changed) onDrop(ids);
+  };
+  const onUp = (e) => finish(e, true);
+  const onCancel = (e) => finish(e, false);
+
+  container.addEventListener('pointerdown', onDown);
+  container.addEventListener('pointermove', onMove);
+  container.addEventListener('pointerup', onUp);
+  container.addEventListener('pointercancel', onCancel);
+  container.addEventListener('lostpointercapture', onUp);
+
+  return {
+    get active() { return Boolean(st); },
+    destroy() {
+      finish(null, false);
+      container.removeEventListener('pointerdown', onDown);
+      container.removeEventListener('pointermove', onMove);
+      container.removeEventListener('pointerup', onUp);
+      container.removeEventListener('pointercancel', onCancel);
+      container.removeEventListener('lostpointercapture', onUp);
+    }
+  };
+}
+
 function mountOverview(root) {
   let query = '';
+  let editing = false;
+  let deferred = false;
+
   root.innerHTML = `
     <header class="view-header">
       <h1 class="vh-title">Notizen</h1>
       <div class="vh-sub nt-sub"></div>
       <div class="vh-actions">
-        <button type="button" class="icon-btn" data-act="new-list" aria-label="Neue Liste">${icon('plus')}</button>
+        <button type="button" class="nt-editbtn" data-act="toggle-edit" aria-pressed="false">Bearbeiten</button>
+        <button type="button" class="icon-btn nt-addlist" data-act="new-list" aria-label="Neue Liste">${icon('plus')}</button>
       </div>
     </header>
     <div class="view-body">
@@ -1067,19 +1610,69 @@ function mountOverview(root) {
 
   const input = root.querySelector('.nt-search-input');
   const clearBtn = root.querySelector('[data-act="clear-search"]');
+  const searchForm = root.querySelector('.nt-searchform');
+  const editBtn = root.querySelector('.nt-editbtn');
+  const addBtn = root.querySelector('.nt-addlist');
   const content = root.querySelector('.nt-content');
   const sub = root.querySelector('.nt-sub');
 
+  const typingInContent = () => {
+    const a = document.activeElement;
+    return Boolean(a && a instanceof HTMLInputElement && content.contains(a));
+  };
+
+  let reorder = null;
+
   const render = () => {
+    // Nicht neu zeichnen, während ein Name getippt oder gezogen wird (Fokus/Position bliebe sonst nicht erhalten).
+    if (editing && ((reorder && reorder.active) || typingInContent())) {
+      deferred = true;
+      return;
+    }
+    deferred = false;
     const lists = getLists();
+    editBtn.classList.toggle('hidden', !lists.length && !editing);
+    editBtn.textContent = editing ? 'Fertig' : 'Bearbeiten';
+    editBtn.classList.toggle('done', editing);
+    editBtn.setAttribute('aria-pressed', String(editing));
+    addBtn.classList.toggle('hidden', editing);
+    searchForm.classList.toggle('hidden', editing);
+    root.classList.toggle('nt-editing', editing);
+    if (editing) {
+      sub.textContent = 'Listen bearbeiten';
+      content.innerHTML = editListHTML(lists);
+      return;
+    }
     sub.textContent = overviewSub(lists);
     content.innerHTML = query.trim() ? searchHTML(query) : overviewHTML(lists);
   };
   const sched = createScheduler(render);
+  const flushDeferred = () => {
+    if (!deferred) return;
+    setTimeout(() => { if (deferred) sched.schedule(); }, 0);
+  };
+
+  reorder = setupReorder(content, {
+    onDrop: (ids) => saveListOrder(ids),
+    onState: (active) => { if (!active) flushDeferred(); }
+  });
 
   const setQuery = (q) => {
     query = q;
     clearBtn.classList.toggle('hidden', !q);
+    render();
+  };
+
+  const setEditing = (on) => {
+    if (editing === on) return;
+    if (!on && typingInContent()) document.activeElement.blur();
+    editing = on;
+    if (on && query) {
+      input.value = '';
+      query = '';
+      clearBtn.classList.add('hidden');
+    }
+    haptic();
     render();
   };
 
@@ -1091,18 +1684,59 @@ function mountOverview(root) {
       setQuery('');
     }
   });
-  root.querySelector('.nt-searchform').addEventListener('submit', (e) => {
+  searchForm.addEventListener('submit', (e) => {
     e.preventDefault();
     input.blur();
   });
+  // Tippen auf „Suche leeren“ soll eine offene Tastatur nicht schließen (aber auch keine öffnen).
+  clearBtn.addEventListener('mousedown', (e) => e.preventDefault());
+
+  // Umbenennen im Bearbeiten-Modus: übernehmen beim Verlassen des Feldes bzw. mit Enter.
+  const onNameChange = (e) => {
+    const el = e.target;
+    if (!(el instanceof HTMLInputElement) || !el.classList.contains('nt-ed-name')) return;
+    const row = el.closest('.nt-edrow');
+    const id = row ? row.dataset.id : null;
+    const list = id ? store.get('noteLists', id) : null;
+    if (!list) return;
+    if (!renameList(id, el.value)) {
+      el.value = list.name || '';
+      toast('Eine Liste braucht einen Namen.');
+    }
+  };
+  const onNameKey = (e) => {
+    const el = e.target;
+    if (!(el instanceof HTMLInputElement) || !el.classList.contains('nt-ed-name')) return;
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      el.blur();
+    } else if (e.key === 'Escape') {
+      const list = store.get('noteLists', el.closest('.nt-edrow').dataset.id);
+      if (list) el.value = list.name || '';
+      e.stopPropagation();
+      el.blur();
+    }
+  };
+  const onFocusOut = () => flushDeferred();
+  content.addEventListener('change', onNameChange);
+  content.addEventListener('keydown', onNameKey);
+  content.addEventListener('focusout', onFocusOut);
 
   const offClick = on(root, 'click', '[data-act]', (e, el) => {
     const act = el.dataset.act;
     const itemEl = el.closest('.nt-item');
     const itemId = itemEl ? itemEl.dataset.id : null;
+    const rowEl = el.closest('.nt-edrow');
+    const rowId = rowEl ? rowEl.dataset.id : null;
     switch (act) {
+      case 'toggle-edit':
+        setEditing(!editing);
+        break;
       case 'new-list':
         createList();
+        break;
+      case 'new-list-stay':
+        createList({ open: false });
         break;
       case 'open-list':
         navigate('notes', { list: el.dataset.id });
@@ -1113,7 +1747,18 @@ function mountOverview(root) {
       case 'clear-search':
         input.value = '';
         setQuery('');
-        input.focus();
+        break;
+      case 'ed-delete':
+        if (rowId) deleteList(rowId);
+        break;
+      case 'ed-icon':
+        if (rowId) pickListIcon(rowId);
+        break;
+      case 'ed-up':
+        if (rowId) moveList(rowId, -1);
+        break;
+      case 'ed-down':
+        if (rowId) moveList(rowId, 1);
         break;
       case 'toggle': {
         const item = itemId ? store.get('notes', itemId) : null;
@@ -1142,6 +1787,10 @@ function mountOverview(root) {
   return () => {
     sched.stop();
     offClick();
+    reorder.destroy();
+    content.removeEventListener('change', onNameChange);
+    content.removeEventListener('keydown', onNameKey);
+    content.removeEventListener('focusout', onFocusOut);
     unsubs.forEach((u) => u());
   };
 }
@@ -1181,6 +1830,7 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
         </label>
         <button type="submit" class="icon-btn primary nt-addbtn" aria-label="Hinzufügen" disabled>${icon('arrow-up')}</button>
       </form>
+      <div class="nt-addhint hidden" aria-live="polite"></div>
     </header>
     <div class="view-body"><div class="nt-content"></div></div>`;
 
@@ -1189,7 +1839,10 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
   const form = root.querySelector('.nt-addbar');
   const input = root.querySelector('.nt-addinput');
   const addBtn = root.querySelector('.nt-addbtn');
+  const addField = root.querySelector('.nt-addfield');
+  const hintEl = root.querySelector('.nt-addhint');
   const content = root.querySelector('.nt-content');
+  let skipDue = false;
 
   const leave = () => {
     if (leaving) return;
@@ -1198,6 +1851,24 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
   };
 
   const swipe = setupSwipe(content, (id) => deleteItem(id));
+
+  /** Kleiner Hinweis unter dem Eingabefeld, wenn am Ende ein Datum erkannt wird. */
+  const updateHint = () => {
+    const raw = input.value;
+    const parsed = raw.includes('\n') ? null : parseDueSuffix(raw);
+    if (!parsed) {
+      hintEl.classList.add('hidden');
+      hintEl.innerHTML = '';
+      return;
+    }
+    hintEl.classList.remove('hidden');
+    hintEl.classList.toggle('off', skipDue);
+    hintEl.innerHTML = skipDue
+      ? `${icon('calendar', { size: 14 })}<span class="nt-addhint-text">Ohne Fälligkeit</span>
+        <button type="button" class="nt-addhint-btn" data-act="use-due">Datum übernehmen</button>`
+      : `${icon('calendar', { size: 14 })}<span class="nt-addhint-text">Fällig: <strong>${esc(dueShort(parsed.due))}</strong> · „${esc(parsed.phrase)}“ wird entfernt</span>
+        <button type="button" class="nt-addhint-btn" data-act="skip-due">Ignorieren</button>`;
+  };
 
   const render = () => {
     if (leaving) return;
@@ -1212,9 +1883,11 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
     document.title = `${list.name} · Life`;
 
     const items = itemsOf(listId);
-    const open = sortOpen(items.filter((n) => !n.done));
+    const byDue = Boolean(list.sortDue);
+    const open = sortOpen(items.filter((n) => !n.done), byDue);
     const done = sortDone(items.filter((n) => n.done));
     subEl.textContent = listMeta(list, items);
+    const anyDue = open.some((n) => dueOf(n));
 
     const opts = (n) => ({
       pending: pending.has(n.id) ? pending.get(n.id).target : undefined,
@@ -1235,6 +1908,15 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
     if (!items.length) {
       html += emptyChecklistHTML(list);
     } else {
+      if (open.length && (anyDue || byDue)) {
+        html += `<div class="nt-sortbar">
+          <span class="nt-sortbar-label">Sortierung</span>
+          <div class="segmented sm" role="radiogroup" aria-label="Sortierung">
+            <button type="button" role="radio" data-act="sort" data-mode="added" class="${byDue ? '' : 'active'}" aria-checked="${!byDue}">Hinzugefügt</button>
+            <button type="button" role="radio" data-act="sort" data-mode="due" class="${byDue ? 'active' : ''}" aria-checked="${byDue}">Fälligkeit</button>
+          </div>
+        </div>`;
+      }
       html += open.length
         ? `<div class="list nt-items">${open.map((n) => itemHTML(n, opts(n))).join('')}</div>`
         : `<div class="nt-alldone">${icon('circle-check')}<span>Alles erledigt</span></div>`;
@@ -1296,14 +1978,23 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
     setTimeout(() => el.classList.remove('nt-flash'), 1000);
   };
 
-  /** Fügt einen Eintrag hinzu (Duplikate werden erkannt, Erledigte wieder geöffnet). → true bei Erfolg */
-  const addItem = (raw) => {
+  /**
+   * Fügt einen Eintrag hinzu (Duplikate werden erkannt, Erledigte wieder geöffnet).
+   * due (optional) setzt bzw. aktualisiert die Fälligkeit. → true bei Erfolg
+   */
+  const addItem = (raw, due = '') => {
     const text = cleanText(raw);
     if (!text) return false;
     const key = normKey(text);
     const items = itemsOf(listId);
     const openDup = items.find((n) => !n.done && normKey(n.text) === key);
     if (openDup) {
+      if (due && due !== dueOf(openDup)) {
+        store.update('notes', openDup.id, { due });
+        flashItem(openDup.id);
+        toast(`„${shorten(text, 28)}“ jetzt fällig: ${dueShort(due)}`);
+        return true;
+      }
       flashItem(openDup.id);
       haptic(20);
       toast(`„${shorten(text, 32)}“ steht schon auf der Liste`);
@@ -1315,42 +2006,57 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
         clearTimeout(pending.get(doneDup.id).timer);
         pending.delete(doneDup.id);
       }
-      store.update('notes', doneDup.id, { done: false, doneAt: null, openedAt: Date.now() });
+      store.update('notes', doneDup.id, { done: false, doneAt: null, openedAt: Date.now(), due: due || '' });
     } else {
-      store.add('notes', { list: listId, text, done: false, note: '', pinned: false });
+      store.add('notes', { list: listId, text, done: false, note: '', pinned: false, due: due || '' });
     }
     recordHistory(listId, text);
     return true;
   };
 
-  const addFromText = (raw) => {
+  /** Mehrzeiliger Text → mehrere Einträge; parse:true erkennt Fälligkeiten am Zeilenende. */
+  const addFromText = (raw, { parse = true } = {}) => {
     const parts = String(raw ?? '').split(/\r?\n/).map((s) => cleanText(s)).filter(Boolean);
     let added = 0;
-    parts.forEach((p) => { if (addItem(p)) added++; });
+    parts.forEach((p) => {
+      const parsed = parse ? parseDueSuffix(p) : null;
+      if (parsed ? addItem(parsed.text, parsed.due) : addItem(p)) added++;
+    });
     if (added) haptic();
     if (added > 1) toast(`${added} Einträge hinzugefügt`, { type: 'success' });
     return added;
   };
 
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (input.value.trim()) addFromText(input.value);
+  const resetInput = () => {
     input.value = '';
     addBtn.disabled = true;
+    skipDue = false;
+    updateHint();
+  };
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (input.value.trim()) addFromText(input.value, { parse: !skipDue });
+    resetInput();
+    // Nach Enter/Hinzufügen bleibt das Feld aktiv – schnelles Weitertippen (Nutzeraktion, kein Auto-Fokus).
     input.focus();
   });
-  input.addEventListener('input', () => { addBtn.disabled = !input.value.trim(); });
+  input.addEventListener('input', () => {
+    addBtn.disabled = !input.value.trim();
+    if (!input.value.trim()) skipDue = false;
+    updateHint();
+  });
   input.addEventListener('paste', (e) => {
     const data = e.clipboardData ? e.clipboardData.getData('text') : '';
     if (!data || !/\r?\n/.test(data.trim())) return;
     e.preventDefault();
     addFromText(data);
-    input.value = '';
-    addBtn.disabled = true;
+    resetInput();
   });
-  // Fokus (und damit die Tastatur) beim Tippen auf Button/Chips behalten.
+  // Fokus (und damit die Tastatur) beim Tippen auf Button/Chips/Hinweis behalten.
   const keepFocus = (e) => e.preventDefault();
   addBtn.addEventListener('mousedown', keepFocus);
+  hintEl.addEventListener('mousedown', keepFocus);
   const offMouse = on(content, 'mousedown', '[data-act="suggest"]', keepFocus);
 
   const offClick = on(root, 'click', '[data-act]', (e, el) => {
@@ -1386,6 +2092,23 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
       case 'list-menu':
         openListMenu(listId, { inside: true, onDeleted: leave });
         break;
+      case 'skip-due':
+        skipDue = true;
+        updateHint();
+        break;
+      case 'use-due':
+        skipDue = false;
+        updateHint();
+        break;
+      case 'sort': {
+        const list = store.get('noteLists', listId);
+        const want = el.dataset.mode === 'due';
+        if (list && Boolean(list.sortDue) !== want) {
+          haptic();
+          store.update('noteLists', listId, { sortDue: want });
+        }
+        break;
+      }
       default:
         break;
     }
@@ -1393,11 +2116,15 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
 
   const unsubs = [store.subscribe('noteLists', sched.schedule), store.subscribe('notes', sched.schedule)];
   render();
+  // ?new=1 (Schnellaktion): Eingabefeld nur hervorheben – kein Auto-Fokus, damit keine Tastatur aufspringt.
+  let attnTimer = null;
   if (autoAdd) {
-    try { input.focus({ preventScroll: true }); } catch (e) { /* ignorieren */ }
+    addField.classList.add('nt-attn');
+    attnTimer = setTimeout(() => { attnTimer = null; addField.classList.remove('nt-attn'); }, 1600);
   }
 
   return () => {
+    if (attnTimer) clearTimeout(attnTimer);
     sched.stop();
     offClick();
     offMouse();
@@ -1510,7 +2237,7 @@ export default {
     const listId = params && typeof params.get === 'function' ? params.get('list') : null;
     const list = listId ? store.get('noteLists', listId) : null;
     if (list) {
-      // ?new=1 (z. B. Schnellaktion auf Home): sofort Notiz anlegen bzw. Eingabe fokussieren.
+      // ?new=1 (z. B. Schnellaktion auf Home): Notiz-Editor öffnen bzw. Eingabefeld hervorheben (ohne Auto-Fokus).
       // Parameter danach still aus der URL entfernen, damit Zurück/Neuladen nicht erneut auslöst.
       const autoAdd = params.get('new') === '1';
       if (autoAdd && typeof history !== 'undefined' && typeof history.replaceState === 'function') {

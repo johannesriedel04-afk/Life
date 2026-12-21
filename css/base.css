@@ -200,7 +200,10 @@ textarea:focus-visible {
   }
 }
 
-/* ---------- View-Header (sticky, Blur) ---------- */
+/* ---------- View-Header (sticky, Blur) ----------
+   Standalone-PWA mit „black-translucent“: Die Seite liegt UNTER Statusleiste/Dynamic Island.
+   Der Header reserviert deshalb oben immer die Safe-Area (--safe-top, inkl. JS-Fallback aus app.js)
+   plus --header-gap. Views dürfen padding-top NICHT überschreiben (nur über --header-gap). */
 .view-header {
   position: sticky;
   top: 0;
@@ -209,8 +212,11 @@ textarea:focus-visible {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   column-gap: var(--sp-3);
-  min-height: calc(var(--header-h) + var(--safe-top));
-  padding: calc(var(--safe-top) + 14px) var(--pad-x) 12px;
+  min-height: calc(var(--header-h) + var(--safe-top) + var(--header-gap));
+  padding-top: calc(var(--safe-top) + var(--header-gap));
+  padding-right: var(--pad-x);
+  padding-bottom: 12px;
+  padding-left: var(--pad-x);
   background: var(--blur-bg);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
@@ -266,13 +272,13 @@ textarea:focus-visible {
   padding-bottom: 2px;
 }
 
-/* Zurück-Link für Unteransichten */
+/* Zurück-Link für Unteransichten (kein negativer Abstand nach oben → bleibt unter der Statusleiste) */
 .vh-back {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  min-height: 32px;
-  margin: -4px 0 4px -6px;
+  min-height: 36px;
+  margin: 0 0 2px -6px;
   padding: 0 6px 0 0;
   font-size: var(--fs-md);
   font-weight: 500;
@@ -368,7 +374,7 @@ html[data-accent="mono"] .vh-back {
   color: var(--text-2);
 }
 
-/* ---------- Tabbar (fixed, Blur, Safe-Area) ---------- */
+/* ---------- Tabbar (fixed, Blur, Safe-Area) – 6 Tabs, auf 375px lesbar ---------- */
 .tabbar {
   position: fixed;
   left: 0;
@@ -399,16 +405,16 @@ html[data-accent="mono"] .vh-back {
   min-width: 0;
   min-height: 44px;
   padding-top: 4px;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
   color: var(--text-3);
   transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 
 .tab svg {
-  width: 24px;
-  height: 24px;
+  width: 23px;
+  height: 23px;
 }
 
 .tab span {
@@ -556,6 +562,15 @@ html[data-accent="mono"] .vh-back {
 
   .vh-title {
     font-size: 28px;
+  }
+
+  .tab {
+    font-size: 9.5px;
+  }
+
+  .tab svg {
+    width: 22px;
+    height: 22px;
   }
 }
 

@@ -118,7 +118,21 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 0 2px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-training .tr-day:active {
+  background: var(--fill);
 }
 
 .v-training .tr-day-l {
@@ -182,7 +196,7 @@
   font-size: var(--fs-md);
 }
 
-/* ---------- Übersicht: Teaser-Karten, Tipps ---------- */
+/* ---------- Übersicht: Teaser-Karten, aufklappbare Karten ---------- */
 .v-training .tr-tips-teaser {
   display: flex;
   align-items: center;
@@ -218,7 +232,7 @@
   display: none;
 }
 
-.v-training .tr-details > summary > span:not(.tr-tip-no) {
+.v-training .tr-details > summary > span {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -248,18 +262,6 @@
   color: var(--text-2);
 }
 
-.v-training .tr-tip-no {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--fill-2);
-  font-size: 12px;
-  font-weight: 700;
-}
 
 /* ---------- Körpergewicht ---------- */
 .v-training .tr-bw-top {
@@ -446,13 +448,6 @@
   opacity: 0.6;
 }
 
-.v-training .tr-next {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--fill);
-  font-size: var(--fs-sm);
-}
 
 /* Satz-Tabelle */
 .v-training .tr-sets {
@@ -841,29 +836,10 @@
   margin-top: 12px;
 }
 
-/* ---------- Sheets: Pläne & Vorlagen ---------- */
-.v-training .tr-plan {
-  margin-top: 14px;
-}
+/* ---------- Sheets: Vorlagen ---------- */
 
-.v-training .tr-plan-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 
-.v-training .tr-plan-name {
-  font-size: var(--fs-md);
-  font-weight: 700;
-}
 
-.v-training .tr-plan-desc {
-  margin: 6px 0 10px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--text-2);
-}
 
 .v-training .tr-tpl-row {
   padding-right: 8px;
@@ -925,26 +901,8 @@
   gap: 6px;
 }
 
-.v-training .tr-info-last {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-bottom: 14px;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--fill);
-}
 
-.v-training .tr-info-last-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-}
 
-.v-training .tr-info-last-value {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
 
 .v-training .tr-info-block {
   margin-top: 16px;
@@ -1031,6 +989,493 @@
   margin-top: 16px;
 }
 
+/* ---------- Übersicht: heutige Einheit ---------- */
+.v-training .tr-today {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v-training .tr-today-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-training .tr-today-label svg,
+.v-training .tr-today-next svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
+
+.v-training .tr-today-label.done {
+  color: var(--success);
+}
+
+.v-training .tr-today-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-2xl);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.v-training .tr-today-sub {
+  margin-bottom: 10px;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.v-training .tr-today-next {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 2px 0 10px;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.v-training .tr-today-next svg {
+  margin-top: 2px;
+}
+
+.v-training .tr-today-next b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.v-training .tr-today-label.done + .tr-today-next {
+  margin-top: 6px;
+}
+
+.v-training .tr-today-label.done:last-of-type {
+  margin-bottom: 10px;
+}
+
+.v-training .tr-today-more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.v-training .tr-today-more .btn {
+  color: var(--text-2);
+}
+
+.v-training .tr-cta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v-training .tr-cta-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+
+.v-training .tr-cta .btn {
+  margin-top: 8px;
+}
+
+/* ---------- Übersicht: Wochenplan ---------- */
+.v-training .tr-week-tabs {
+  margin-bottom: 14px;
+}
+
+.v-training .tr-day-tag {
+  display: block;
+  width: 100%;
+  min-height: 14px;
+  padding: 0 1px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-training .tr-day.slot .tr-day-n {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  color: var(--text);
+}
+
+html[data-accent="mono"] .v-training .tr-day.slot .tr-day-n,
+html:not([data-accent]) .v-training .tr-day.slot .tr-day-n {
+  box-shadow: inset 0 0 0 1.5px var(--text-2);
+}
+
+.v-training .tr-day.slot.today .tr-day-n {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+html[data-accent="mono"] .v-training .tr-day.slot.today .tr-day-n,
+html:not([data-accent]) .v-training .tr-day.slot.today .tr-day-n {
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.v-training .tr-day.slot.today .tr-day-tag {
+  color: var(--text);
+}
+
+.v-training .tr-day.slot.running .tr-day-n {
+  box-shadow: inset 0 0 0 2px var(--success);
+}
+
+.v-training .tr-day.slot.skipped .tr-day-n,
+.v-training .tr-day.slot.missed .tr-day-n {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+  color: var(--text-3);
+}
+
+.v-training .tr-day.slot.skipped .tr-day-n {
+  box-shadow: none;
+  outline: 1.5px dashed var(--border-strong);
+  outline-offset: -1.5px;
+}
+
+.v-training .tr-day.slot.skipped .tr-day-tag,
+.v-training .tr-day.slot.missed .tr-day-tag {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.v-training .tr-day.on .tr-day-tag {
+  color: var(--text);
+}
+
+.v-training .tr-week-sum {
+  margin: 12px 0 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+  text-align: center;
+}
+
+.v-training .tr-week-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+/* ---------- Meine Pläne ---------- */
+.v-training .tr-wd {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.v-training .tr-wd .chip {
+  min-height: 44px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.v-training .tr-plan-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.v-training .tr-plan-status.off {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.v-training .tr-plan-status.off .tr-hint {
+  margin-bottom: 4px;
+}
+
+.v-training .tr-plan-status-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.v-training .tr-plan-status-main > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--success);
+}
+
+.v-training .tr-plan-status-main > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.v-training .tr-plan-status .btn {
+  flex-shrink: 0;
+}
+
+.v-training .tr-pday {
+  padding: 12px 10px 8px;
+}
+
+.v-training .tr-pday-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0 0 0 6px;
+}
+
+.v-training .tr-pday-list {
+  margin-top: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.v-training .tr-pday-list .list-item {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.v-training .tr-pday-list .list-item + .list-item::before {
+  left: 42px;
+}
+
+.v-training .tr-pday-empty {
+  padding: 10px 6px 2px;
+}
+
+.v-training .tr-pex-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--fill-2);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.v-training .tr-pex-sets {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* ---------- Sheet: Workout starten ---------- */
+.v-training .tr-plans .tr-hint + .tr-sheet-head {
+  margin-top: 18px;
+}
+
+.v-training .tr-suggest {
+  background: var(--accent-soft);
+}
+
+.v-training .tr-suggest .li-title {
+  font-weight: 700;
+}
+
+.v-training .tr-tpl-pick .li-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.v-training .tr-tpl-desc {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.v-training .tr-details-list {
+  margin: 0 10px 10px;
+}
+
+/* ---------- Übungs-Detail (Sheet & Seite) ---------- */
+.v-training .tr-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.v-training .tr-detail-meta {
+  margin-top: -4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-training .tr-visual {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 12px;
+}
+
+.v-training .tr-visual > :only-child {
+  grid-column: 1 / -1;
+}
+
+.v-training .tr-visual-anim {
+  max-width: 220px;
+}
+
+.v-training .tr-visual-map .bm-svg {
+  width: 100%;
+  max-width: 220px;
+}
+
+.v-training .tr-muscles {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.v-training .tr-muscles .bm-text {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.v-training .tr-visual-card .tr-muscles {
+  margin-top: 12px;
+}
+
+.v-training .tr-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v-training .tr-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+}
+
+.v-training .tr-fact-label,
+.v-training .tr-reco-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-training .tr-fact-label svg,
+.v-training .tr-reco-label svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
+
+.v-training .tr-fact-value {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.v-training .tr-reco {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+
+.v-training .tr-reco-label {
+  color: var(--text);
+}
+
+.v-training .tr-reco[data-action="increase"] .tr-reco-label svg {
+  color: var(--success);
+}
+
+.v-training .tr-reco-text {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.v-training .tr-reco-basis {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.v-training .tr-detail-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v-training .tr-detail-h {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.v-training .tr-detail-sec .tr-chart {
+  margin-top: 0;
+}
+
+.v-training .tr-detail-tips .tr-info-block:first-child {
+  margin-top: 0;
+}
+
+/* Sparkline in Übungslisten */
+.v-training .tr-spark {
+  flex-shrink: 0;
+  display: block;
+  color: var(--text-3);
+}
+
+.v-training .tr-spark.up {
+  color: var(--success);
+}
+
+html[data-accent="mono"] .v-training .tr-spark.up,
+html:not([data-accent]) .v-training .tr-spark.up {
+  color: var(--text);
+}
+
 /* ---------- Kleine Displays ---------- */
 @media (max-width: 360px) {
   .v-training .tr-set {
@@ -1049,5 +1494,18 @@
 
   .v-training .tr-rest-skip {
     padding: 0 10px;
+  }
+
+  .v-training .tr-day-n {
+    width: 30px;
+    height: 30px;
+  }
+
+  .v-training .tr-wd {
+    gap: 4px;
+  }
+
+  .v-training .tr-visual {
+    gap: 8px;
   }
 }

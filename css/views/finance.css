@@ -1,0 +1,1392 @@
+/* ==========================================================================
+   Finanzen (Agent 10) – alle Selektoren beginnen mit .v-finance
+   Sheets der Ansicht tragen die Klassen „v-finance fin-sheet“.
+   .view-header wird NICHT überschrieben (Safe-Area kommt aus base.css).
+   ========================================================================== */
+
+.v-finance {
+  --fin-in: var(--success);
+  --fin-out: var(--danger);
+}
+
+/* ---------- Tabs & Monats-Navigation ---------- */
+.v-finance .fin-tabs {
+  margin-bottom: 16px;
+}
+
+.v-finance .fin-monthnav .dn-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Kategorie-Icons (Farbe über --fc) ---------- */
+.v-finance .fin-ci,
+.v-finance .fin-catopt-ic {
+  background: var(--fill-2);
+  background: color-mix(in srgb, var(--fc, var(--text-3)) 20%, transparent);
+  color: var(--fc, var(--text-2));
+}
+
+.v-finance .fin-catopt-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.v-finance .fin-catopt-ic.lg {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+}
+
+.v-finance .fin-acc-type .fin-catopt-ic {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.v-finance .fin-acc-type .fin-catopt-ic svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- Hero (Saldo des Monats) ---------- */
+.v-finance .fin-hero {
+  margin-top: 12px;
+  padding: 18px 16px 16px;
+  overflow: hidden;
+}
+
+.v-finance .fin-hero-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.v-finance .fin-hero-value {
+  margin-top: 4px;
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-finance .fin-hero-value.pos {
+  color: var(--fin-in);
+}
+
+.v-finance .fin-hero-value.neg {
+  color: var(--fin-out);
+}
+
+.v-finance .fin-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.v-finance .fin-kpi {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+}
+
+.v-finance .fin-kpi-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.v-finance .fin-kpi-ic.in {
+  background: var(--success-soft);
+  color: var(--fin-in);
+}
+
+.v-finance .fin-kpi-ic.out {
+  background: var(--danger-soft);
+  color: var(--fin-out);
+}
+
+.v-finance .fin-kpi-main {
+  min-width: 0;
+}
+
+.v-finance .fin-kpi-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.v-finance .fin-kpi-value {
+  margin-top: 2px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-finance .fin-kpi-delta {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+.v-finance .fin-kpi-delta.good {
+  color: var(--fin-in);
+}
+
+.v-finance .fin-kpi-delta.bad {
+  color: var(--fin-out);
+}
+
+.v-finance .fin-compare {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.v-finance .fin-compare svg {
+  flex-shrink: 0;
+}
+
+.v-finance .fin-compare.good svg {
+  color: var(--fin-in);
+}
+
+.v-finance .fin-compare.bad svg {
+  color: var(--fin-out);
+}
+
+/* ---------- Donut ---------- */
+.v-finance .fin-donut-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.v-finance .fin-donut {
+  position: relative;
+  width: 188px;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+}
+
+.v-finance .fin-donut svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.v-finance .fin-seg {
+  cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease), stroke-width var(--dur-fast) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-finance .fin-seg:active {
+  opacity: 0.7;
+}
+
+.v-finance .fin-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 34px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.v-finance .fin-donut-value {
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-finance .fin-donut-label {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.v-finance .fin-hint {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+/* ---------- Kategorie-, Händler- und Budget-Zeilen ---------- */
+.v-finance .fin-catlist {
+  margin-top: 10px;
+}
+
+.v-finance .fin-catrow-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.v-finance .fin-catrow-top .li-title {
+  min-width: 0;
+}
+
+.v-finance .fin-catrow-amt,
+.v-finance .fin-budget-amt {
+  flex-shrink: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.v-finance .fin-catrow-bar,
+.v-finance .fin-budget-bar {
+  display: block;
+  height: 5px;
+  margin-top: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--track);
+  overflow: hidden;
+}
+
+.v-finance .fin-catrow-bar > span,
+.v-finance .fin-budget-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width var(--dur-slow) var(--ease);
+}
+
+.v-finance .fin-catrow-pct {
+  flex-shrink: 0;
+  width: 40px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: right;
+  color: var(--text-3);
+}
+
+.v-finance .fin-budget-bar {
+  height: 7px;
+}
+
+.v-finance .fin-budget-bar > span {
+  background: var(--fin-in);
+}
+
+.v-finance .fin-budget.warn .fin-budget-bar > span {
+  background: var(--warning);
+}
+
+.v-finance .fin-budget.over .fin-budget-bar > span {
+  background: var(--fin-out);
+}
+
+.v-finance .fin-budget.over .li-sub {
+  color: var(--fin-out);
+}
+
+.v-finance .fin-budget .li-sub {
+  margin-top: 5px;
+}
+
+.v-finance .fin-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--fill);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.v-finance .fin-merchant .li-sub {
+  margin-top: 5px;
+}
+
+/* ---------- Einnahmen/Ausgaben-Balken ---------- */
+.v-finance .fin-range {
+  width: auto;
+  flex-shrink: 0;
+}
+
+.v-finance .fin-range > button {
+  min-width: 52px;
+}
+
+.v-finance .fin-bars {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr));
+  gap: 4px;
+  height: 160px;
+  align-items: stretch;
+}
+
+.v-finance .fin-bcol {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  padding: 6px 0 4px;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-finance .fin-bcol.active {
+  background: var(--fill);
+}
+
+.v-finance .fin-bcol:active {
+  background: var(--fill-2);
+}
+
+.v-finance .fin-bpair {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  min-height: 0;
+}
+
+.v-finance .fin-b {
+  display: block;
+  width: min(12px, 38%);
+  border-radius: 4px 4px 2px 2px;
+  transition: height var(--dur-slow) var(--ease);
+}
+
+.v-finance .fin-b.in {
+  background: var(--fin-in);
+}
+
+.v-finance .fin-b.out {
+  background: var(--fin-out);
+}
+
+.v-finance .fin-bcol:not(.active) .fin-b {
+  opacity: 0.55;
+}
+
+.v-finance .fin-blabel {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.v-finance .fin-bcol.active .fin-blabel {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.v-finance .fin-legend {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.v-finance .fin-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v-finance .fin-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.v-finance .fin-dot.in {
+  background: var(--fin-in);
+}
+
+.v-finance .fin-dot.out {
+  background: var(--fin-out);
+}
+
+.v-finance .fin-flow-stats,
+.v-finance .fin-depot {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.v-finance .fin-flow-stats > div,
+.v-finance .fin-depot > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.v-finance .fin-fs-label {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.v-finance .fin-fs-value {
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-finance .fin-fs-value.pos {
+  color: var(--fin-in);
+}
+
+.v-finance .fin-fs-value.neg {
+  color: var(--fin-out);
+}
+
+.v-finance .fin-depot {
+  margin-bottom: 4px;
+}
+
+/* ---------- Abos ---------- */
+.v-finance .fin-rec-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v-finance .fin-rec-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.v-finance .fin-rec-unit {
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+
+.v-finance .fin-rec-sub {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.v-finance .fin-donut-card .fin-rec-sub {
+  margin-top: 10px;
+}
+
+.v-finance .fin-rec-detail {
+  padding: 4px 0 6px;
+  text-align: center;
+}
+
+.v-finance .fin-rec-big {
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+.v-finance .fin-rec-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--fill);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* ---------- Vermögen & Konten ---------- */
+.v-finance .fin-wealth-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.v-finance .fin-wealth-value {
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+.v-finance .fin-acc .li-end svg {
+  margin-left: 2px;
+}
+
+.v-finance .fin-neg {
+  color: var(--fin-out);
+}
+
+.v-finance .fin-archived {
+  opacity: 0.7;
+}
+
+.v-finance .fin-acc-hero {
+  overflow: hidden;
+}
+
+.v-finance .fin-acc-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-finance .fin-acc-hero .chart {
+  margin-top: 14px;
+}
+
+.v-finance .fin-snap {
+  min-height: 56px;
+}
+
+.v-finance .fin-cat-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+/* ---------- Buchungen ---------- */
+.v-finance .fin-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v-finance .fin-filter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.v-finance .fin-filter-row:has(> .fin-sel:only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.v-finance .fin-sel {
+  min-height: 44px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  font-size: 16px;
+}
+
+.v-finance .fin-txsum {
+  margin: 14px 2px 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.v-finance .fin-txsum:empty {
+  display: none;
+}
+
+.v-finance .fin-day + .fin-day {
+  margin-top: 18px;
+}
+
+.v-finance .fin-day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-finance .fin-day-head > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-finance .fin-amt {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.v-finance .fin-amt.pos {
+  color: var(--fin-in);
+}
+
+.v-finance .fin-amt.neutral {
+  color: var(--text-3);
+}
+
+.v-finance .fin-tx .li-main {
+  min-width: 0;
+}
+
+.v-finance .fin-more {
+  margin-top: 16px;
+}
+
+/* ---------- Karten & Hinweise ---------- */
+.v-finance .fin-muted-card {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.v-finance .fin-empty-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.v-finance .fin-empty-card b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.v-finance .fin-empty-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--fill-2);
+  color: var(--text);
+}
+
+.v-finance .fin-note {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.v-finance .fin-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.v-finance .fin-privacy svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--fin-in);
+}
+
+.v-finance .fin-details {
+  margin-top: 12px;
+}
+
+.v-finance .fin-details > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.v-finance .fin-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.v-finance .fin-details > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 10px;
+  border-right: 1.75px solid currentColor;
+  border-bottom: 1.75px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform var(--dur) var(--ease);
+}
+
+.v-finance .fin-details[open] > summary::after {
+  transform: rotate(225deg) translateY(-2px);
+}
+
+/* ---------- Leerer Zustand / Einführung ---------- */
+.v-finance .fin-intro {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 0 8px;
+}
+
+.v-finance .fin-intro-art {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 18px;
+}
+
+.v-finance .fin-intro-ring {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 24px;
+  background: var(--success-soft);
+  color: var(--fin-in);
+  box-shadow: 0 0 0 8px var(--fill);
+}
+
+.v-finance .fin-intro-title {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-align: center;
+  color: var(--text);
+}
+
+.v-finance .fin-intro-text {
+  margin: 8px auto 0;
+  max-width: 420px;
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-2);
+}
+
+.v-finance .fin-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 22px 0 0;
+  padding: 6px 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.v-finance .fin-steps > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.v-finance .fin-steps b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.v-finance .fin-step-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.v-finance .fin-intro-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.v-finance .fin-banks ul {
+  margin: 0;
+  padding: 4px 0 0 18px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.v-finance .fin-banks b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Sheets (Klassen „v-finance fin-sheet“)
+   ========================================================================== */
+
+/* Buchungs-Formular */
+.v-finance .fin-form > * + * {
+  margin-top: 14px;
+}
+
+.v-finance .fin-form .grid-2 > .field + .field {
+  margin-top: 0;
+}
+
+.v-finance .fin-amount-input {
+  position: relative;
+}
+
+.v-finance .fin-amount-input > .input {
+  padding-right: 40px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.v-finance .fin-amount-input > span {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.v-finance .fin-catbtn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--text);
+  text-align: left;
+  font-size: 16px;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.v-finance .fin-catbtn:active {
+  background: var(--fill-2);
+}
+
+.v-finance .fin-catbtn-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-finance .fin-catbtn > svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.v-finance .fin-purpose {
+  min-height: 72px;
+}
+
+/* Kategorie-Auswahl */
+.v-finance .fin-catgroup + .fin-catgroup {
+  margin-top: 18px;
+}
+
+.v-finance .fin-catgroup-title {
+  margin: 0 2px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.v-finance .fin-catgrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.v-finance .fin-catopt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 84px;
+  padding: 10px 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.v-finance .fin-catopt:active {
+  transform: scale(0.96);
+}
+
+.v-finance .fin-catopt.active {
+  border-color: var(--text-2);
+  background: var(--fill-2);
+}
+
+.v-finance .fin-catopt-label {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* CSV-Import */
+.v-finance .fin-import {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 8px;
+}
+
+.v-finance .fin-imp-hero {
+  padding: 8px 4px 4px;
+  text-align: center;
+}
+
+.v-finance .fin-imp-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 12px;
+  border-radius: 20px;
+  background: var(--fill-2);
+  color: var(--text);
+}
+
+.v-finance .fin-imp-title {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.v-finance .fin-imp-text {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.v-finance .fin-file {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+/* Echtes Datei-Feld liegt unsichtbar über dem Button → zuverlässig auf iOS */
+.v-finance .fin-file > input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.v-finance .fin-imp-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.v-finance .fin-imp-error svg {
+  flex-shrink: 0;
+}
+
+.v-finance .fin-imp-banks {
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-3);
+}
+
+.v-finance .fin-import .fin-privacy {
+  margin-top: 0;
+}
+
+.v-finance .fin-imp-bank {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.v-finance .fin-imp-bank-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.v-finance .fin-imp-bank-ic.ok {
+  background: var(--success-soft);
+  color: var(--fin-in);
+}
+
+.v-finance .fin-imp-bank-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.v-finance .fin-imp-bank-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.v-finance .fin-imp-bank-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-finance .fin-imp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v-finance .fin-imp-head {
+  padding-left: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.v-finance .fin-imp-head .dim {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.v-finance .fin-map {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  overflow: hidden;
+}
+
+.v-finance .fin-map-row {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 4px 6px 4px 14px;
+}
+
+.v-finance .fin-map-row + .fin-map-row {
+  border-top: 1px solid var(--border);
+}
+
+.v-finance .fin-map-label {
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.v-finance .fin-map-sel {
+  min-height: 44px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  background-color: transparent;
+}
+
+.v-finance .fin-prev {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  overflow: hidden;
+}
+
+.v-finance .fin-prev-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+}
+
+.v-finance .fin-prev-row + .fin-prev-row {
+  border-top: 1px solid var(--border);
+}
+
+.v-finance .fin-prev-row.dup {
+  opacity: 0.45;
+}
+
+.v-finance .fin-prev-row.dup .fin-prev-title::after {
+  content: " · schon vorhanden";
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.v-finance .fin-prev-date {
+  flex-shrink: 0;
+  width: 62px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.v-finance .fin-prev-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v-finance .fin-prev-title,
+.v-finance .fin-prev-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-finance .fin-prev-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.v-finance .fin-prev-sub {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.v-finance .fin-prev-amt {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.v-finance .fin-prev-amt.pos {
+  color: var(--fin-in);
+}
+
+.v-finance .fin-raw {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  -webkit-overflow-scrolling: touch;
+}
+
+.v-finance .fin-raw table {
+  border-collapse: collapse;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.v-finance .fin-raw th,
+.v-finance .fin-raw td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  color: var(--text-2);
+}
+
+.v-finance .fin-raw th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elev-2);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.v-finance .fin-check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 2px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.v-finance .fin-check-row b {
+  color: var(--text);
+}
+
+.v-finance .fin-imp-summary {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--fill);
+}
+
+.v-finance .fin-imp-sum-main {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.v-finance .fin-imp-sum-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+/* ---------- Kleine Bildschirme (375 px) ---------- */
+@media (max-width: 380px) {
+  .v-finance .fin-hero-value {
+    font-size: 36px;
+  }
+
+  .v-finance .fin-kpi {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .v-finance .fin-kpi-ic {
+    display: none;
+  }
+
+  .v-finance .fin-map-row {
+    grid-template-columns: 124px minmax(0, 1fr);
+  }
+
+  .v-finance .fin-catgrid {
+    gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v-finance .fin-b,
+  .v-finance .fin-catrow-bar > span,
+  .v-finance .fin-budget-bar > span {
+    transition: none;
+  }
+}
+
+/* ---------- Helles Theme: helle Kategorie-Farben (z. B. Gelb #ffd60a) als Icon-Strich abdunkeln ---------- */
+html[data-theme="light"] .v-finance .fin-ci,
+html[data-theme="light"] .v-finance .fin-catopt-ic {
+  color: color-mix(in srgb, var(--fc, var(--text-2)) 68%, #000);
+}

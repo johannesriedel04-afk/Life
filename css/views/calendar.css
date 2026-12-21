@@ -1,16 +1,40 @@
-/* Kalender – alle Selektoren unter .v-calendar (Sheet: .v-calendar.cal-sheet) */
+/* Kalender V2 – alle Selektoren unter .v-calendar (Sheets haben selbst die Klasse .v-calendar.cal-sheet).
+   Wichtig: .view-header wird NICHT in padding-top/margin-top überschrieben (Safe-Area kommt aus base.css). */
 
 /* ---------- Kopf ---------- */
 .v-calendar .cal-header > .vh-actions {
   grid-row: 1;
 }
 
-.v-calendar .cal-controls {
+.v-calendar .cal-header > .cal-controls,
+.v-calendar .cal-header > .cal-wdh {
   grid-column: 1 / -1;
+}
+
+.v-calendar .cal-controls {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 10px;
+}
+
+.v-calendar .cal-modes > button {
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+/* Monat: kompakter Kopf, damit mehr vom Kalender sichtbar bleibt */
+.v-calendar[data-cal-mode="month"] .cal-header .vh-title {
+  font-size: 26px;
+}
+
+.v-calendar .cal-mnav {
+  min-height: 42px;
+}
+
+.v-calendar .cal-mnav > .icon-btn {
+  width: 38px;
+  height: 38px;
 }
 
 .v-calendar .cal-dn {
@@ -46,6 +70,22 @@
   background: var(--fill);
 }
 
+/* Wochentags-Zeile (Monat) – fest im Kopf, exakt über den Spalten der Monate */
+.v-calendar .cal-wdh {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 10px calc(var(--pad-x) * -1 + 4px) -4px;
+}
+
+.v-calendar .cal-wdh > span {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  text-align: center;
+  color: var(--text-3);
+}
+
 /* ---------- Body & Übergänge ---------- */
 .v-calendar .cal-main {
   padding-bottom: 32px; /* + FAB-Abstand aus base.css (.view:has(.fab)) */
@@ -70,7 +110,256 @@
   to { opacity: 1; transform: none; }
 }
 
-/* ---------- Zeitraster (Tag & Woche) ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .v-calendar .cal-content.anim-next,
+  .v-calendar .cal-content.anim-prev {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Monat (endlos scrollbar)
+   ========================================================================== */
+.v-calendar .cal-months {
+  --wk-h: 98px;
+  margin: 0 calc(var(--pad-x) * -1 + 4px);
+}
+
+.v-calendar[data-cal-mode="month"] .cal-main {
+  padding-top: 0;
+}
+
+.v-calendar .cal-ms {
+  padding-top: 18px;
+}
+
+.v-calendar .cal-ms-title {
+  margin: 0 0 6px;
+  padding: 0 8px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.v-calendar .cal-ms.current .cal-ms-title {
+  color: var(--danger);
+}
+
+.v-calendar .cal-ms-y {
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.v-calendar .cal-ms.current .cal-ms-y {
+  color: inherit;
+  opacity: 0.7;
+}
+
+.v-calendar .cal-wk {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  height: var(--wk-h);
+  border-top: 1px solid var(--border);
+}
+
+/* Tag = ganze Zelle (große Trefferfläche) */
+.v-calendar .cal-md {
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  height: var(--wk-h);
+  padding-top: 4px;
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v-calendar .cal-md:active {
+  background: var(--fill);
+}
+
+.v-calendar .cal-mdn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-calendar .cal-md.past .cal-mdn {
+  color: var(--text-2);
+}
+
+.v-calendar .cal-md.sel {
+  background: var(--fill);
+}
+
+.v-calendar .cal-md.sel .cal-mdn {
+  background: var(--fill-3);
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* Klausur-Tage: rot markiert */
+.v-calendar .cal-md.exam {
+  background: color-mix(in srgb, var(--cat-exam) 9%, transparent);
+}
+
+.v-calendar .cal-md.exam .cal-mdn {
+  color: var(--cat-exam);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px var(--cat-exam);
+}
+
+.v-calendar .cal-md.today .cal-mdn {
+  background: var(--danger);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.v-calendar .cal-md.today.exam .cal-mdn {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--cat-exam);
+}
+
+/* Overlay mit Balken, Labels, Lernplan (nimmt keine Taps an → Tap geht an den Tag darunter) */
+.v-calendar .cal-wk-fill {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: 30px repeat(3, 15px) 14px;
+  row-gap: 2px;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.v-calendar .cal-mb {
+  display: block;
+  align-self: stretch;
+  min-width: 0;
+  margin: 0 2px;
+  padding: 0 3px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Ganztägig / mehrtägig: farbiger Balken über die Tage */
+.v-calendar .cal-mb.bar {
+  border-radius: 4px;
+  background: var(--fill-2);
+  background: color-mix(in srgb, var(--cat-c) 30%, var(--card));
+}
+
+.v-calendar .cal-mb.bar.cont-l {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.v-calendar .cal-mb.bar.cont-r {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.v-calendar .cal-mb.bar[data-cat="exam"] {
+  background: var(--cat-exam);
+  color: #ffffff;
+}
+
+/* Termin mit Uhrzeit: Punkt + Titel */
+.v-calendar .cal-mb.ev {
+  padding-left: 0;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.v-calendar .cal-mb.ev::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 2px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--cat-c);
+}
+
+.v-calendar .cal-mb.ev[data-cat="exam"] {
+  border-radius: 4px;
+  padding-left: 3px;
+  background: var(--cat-exam);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.v-calendar .cal-mb.ev[data-cat="exam"]::before {
+  display: none;
+}
+
+.v-calendar .cal-mb.workout {
+  color: var(--text-3);
+}
+
+.v-calendar .cal-mmore {
+  justify-self: end;
+  align-self: start;
+  margin: 2px 3px 0 0;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Lernplan: dezentes Fach-Label unten im Tag (kein Termin) */
+.v-calendar .cal-mst {
+  display: block;
+  align-self: end;
+  min-width: 0;
+  margin: 0 2px 1px;
+  padding-left: 3px;
+  border-left: 2px solid var(--subj-c, var(--text-3));
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 13px;
+  color: var(--subj-c, var(--text-3));
+  opacity: 0.9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-calendar .cal-mst > b {
+  margin-left: 2px;
+  font-weight: 700;
+}
+
+.v-calendar .cal-mst.done {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+
+/* ==========================================================================
+   Zeitraster (Tag & Woche)
+   ========================================================================== */
 .v-calendar .cal-grid {
   --gut: 40px;
   margin: 0 calc(var(--pad-x) * -1 + 6px);
@@ -102,8 +391,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-.v-calendar .cal-head,
-.v-calendar .cal-allday {
+.v-calendar .cal-head {
   display: grid;
   grid-template-columns: var(--gut) repeat(var(--cols), minmax(0, 1fr));
 }
@@ -150,6 +438,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.v-calendar .cal-dh.exam .cal-dh-n {
+  color: var(--cat-exam);
+  box-shadow: inset 0 0 0 1.5px var(--cat-exam);
+}
+
 .v-calendar .cal-dh.today .cal-dh-wd {
   color: var(--danger);
 }
@@ -175,13 +468,18 @@
   color: var(--text-2);
 }
 
-/* Ganztags-Leiste */
+/* Ganztags-Leiste: Balken über mehrere Tage (grid-column/grid-row aus JS) */
 .v-calendar .cal-allday {
-  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: var(--gut) repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--ad-rows, 1), auto);
+  row-gap: 2px;
   padding: 4px 0;
+  border-top: 1px solid var(--border);
 }
 
 .v-calendar .cal-ad-label {
+  grid-column: 1;
   display: flex;
   align-items: flex-start;
   justify-content: flex-end;
@@ -191,20 +489,13 @@
   color: var(--text-3);
 }
 
-.v-calendar .cal-ad-col {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: 0 1px;
-}
-
 .v-calendar .cal-ad {
   display: flex;
   align-items: center;
   gap: 3px;
   min-width: 0;
   min-height: 24px;
+  margin: 0 1px;
   padding: 2px 6px;
   border-left: 3px solid var(--cat-c, var(--text-3));
   border-radius: 6px;
@@ -215,6 +506,7 @@
   font-weight: 600;
   line-height: 1.2;
   text-align: left;
+  transition: transform var(--dur-fast) var(--ease);
 }
 
 .v-calendar .cal-ad > span {
@@ -230,6 +522,29 @@
   border-left-width: 2px;
   border-radius: 4px;
   font-size: 10px;
+}
+
+.v-calendar .cal-ad.cont-l {
+  margin-left: 0;
+  border-left-width: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.v-calendar .cal-ad.cont-r {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.v-calendar .cal-ad[data-cat="exam"] {
+  border-left-color: var(--cat-exam);
+  background: var(--cat-exam);
+  color: #ffffff;
+}
+
+.v-calendar .cal-ad[data-cat="exam"] .cal-ev-ic {
+  color: inherit;
 }
 
 .v-calendar .cal-ad.more {
@@ -325,6 +640,21 @@
   transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
 
+/* Mehrtägig zeitgebunden: läuft am nächsten Tag weiter / kommt vom Vortag */
+.v-calendar .cal-ev.cont-b {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.v-calendar .cal-ev.cont-t {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.v-calendar .cal-ev[data-cat="exam"] {
+  background: color-mix(in srgb, var(--cat-exam) 34%, var(--card));
+}
+
 .v-calendar .cal-ev-t {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -349,6 +679,7 @@
 
 .v-calendar .cal-ev-ic {
   display: inline-block;
+  flex-shrink: 0;
   margin-right: 2px;
   vertical-align: -1px;
   color: var(--cat-c);
@@ -380,10 +711,7 @@
   font-size: 10px;
 }
 
-.v-calendar .is-week .cal-ev.split .cal-ev-time {
-  display: none;
-}
-
+.v-calendar .is-week .cal-ev.split .cal-ev-time,
 .v-calendar .is-week .cal-ev.split .cal-ev-ic {
   display: none;
 }
@@ -393,7 +721,6 @@
 }
 
 .v-calendar .cal-ev.workout {
-  border-left-style: solid;
   background: var(--fill);
   background: repeating-linear-gradient(
     135deg,
@@ -413,6 +740,16 @@
   font-size: 13px;
 }
 
+.v-calendar .is-day .cal-ev.cont-b {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.v-calendar .is-day .cal-ev.cont-t {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
 .v-calendar .is-day .cal-ev-t {
   font-size: 14px;
   -webkit-line-clamp: 2;
@@ -424,8 +761,6 @@
 
 .v-calendar .is-day .cal-ev.short {
   gap: 8px;
-  padding-top: 1px;
-  padding-bottom: 1px;
 }
 
 .v-calendar .cal-ev-meta {
@@ -511,7 +846,7 @@
 
 .v-calendar .cal-sum-row {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
+  grid-template-columns: 104px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
 }
@@ -529,9 +864,8 @@
   white-space: nowrap;
 }
 
-.v-calendar .cal-sum-label svg {
+.v-calendar .cal-sum-label .cat-dot {
   flex-shrink: 0;
-  color: var(--cat-c);
 }
 
 .v-calendar .cal-sum-bar {
@@ -549,10 +883,6 @@
   border-radius: 4px;
   background: var(--cat-c);
   transition: width var(--dur-slow) var(--ease);
-}
-
-.v-calendar .cal-sum-row.workout .cal-sum-bar > span {
-  opacity: 0.5;
 }
 
 .v-calendar .cal-sum-val {
@@ -576,101 +906,69 @@
   justify-content: center;
 }
 
-/* ---------- Monatsansicht ---------- */
-.v-calendar .cal-month {
-  padding: 8px 6px 8px;
-}
-
-.v-calendar .cal-mh,
-.v-calendar .cal-mgrid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-
-.v-calendar .cal-mh {
-  padding: 2px 0 6px;
-}
-
-.v-calendar .cal-mh > span {
-  font-size: 11px;
-  font-weight: 600;
-  text-align: center;
-  color: var(--text-3);
-}
-
-.v-calendar .cal-mgrid {
-  gap: 2px;
-}
-
-.v-calendar .cal-md {
-  display: flex;
+/* ---------- Countdown (Klausuren) ---------- */
+.v-calendar .cal-cd {
+  display: inline-flex;
   flex-direction: column;
   align-items: center;
-  min-width: 0;
-  min-height: 52px;
-  padding: 5px 0 4px;
-  border-radius: 10px;
-  color: var(--text);
-  transition: background-color var(--dur-fast) var(--ease);
-  -webkit-tap-highlight-color: transparent;
-}
-
-.v-calendar .cal-md:active {
-  background: var(--fill);
-}
-
-.v-calendar .cal-mdn {
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  font-size: 15px;
-  font-weight: 500;
+  min-width: 46px;
+  min-height: 38px;
+  padding: 3px 8px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text);
+  line-height: 1.05;
+}
+
+.v-calendar .cal-cd-n {
+  font-size: 17px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.v-calendar .cal-md.past:not(.out) .cal-mdn {
+.v-calendar .cal-cd-l {
+  font-size: 10px;
+  font-weight: 600;
   color: var(--text-2);
 }
 
-.v-calendar .cal-md.out {
-  opacity: 0.35;
+.v-calendar .cal-cd.soon {
+  background: color-mix(in srgb, var(--cat-exam) 16%, transparent);
+  color: var(--cat-exam);
 }
 
-.v-calendar .cal-md.sel {
-  background: var(--fill);
+.v-calendar .cal-cd.soon .cal-cd-l {
+  color: inherit;
 }
 
-.v-calendar .cal-md.sel .cal-mdn {
-  background: var(--fill-3);
-  color: var(--text);
-  font-weight: 700;
-}
-
-.v-calendar .cal-md.today .cal-mdn {
-  background: var(--danger);
+.v-calendar .cal-cd.today {
+  background: var(--cat-exam);
   color: #ffffff;
-  font-weight: 700;
 }
 
-.v-calendar .cal-mdots {
-  display: flex;
-  justify-content: center;
-  gap: 3px;
-  height: 6px;
-  margin-top: 4px;
+/* „Heute“ / „Morgen“ als Text statt Zahl */
+.v-calendar .cal-cd.today .cal-cd-n,
+.v-calendar .cal-cd.soon:not(:has(.cal-cd-l)) .cal-cd-n {
+  font-size: 13px;
 }
 
-.v-calendar .cal-mdots > i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--cat-c);
+.v-calendar .cal-cd-txt {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
-/* Agenda */
+.v-calendar .cal-cd-txt.soon {
+  color: var(--cat-birthday);
+}
+
+.v-calendar .cal-exam .li-title {
+  font-weight: 600;
+}
+
+/* ---------- Tages-Agenda (Sheet) ---------- */
 .v-calendar .cal-ag.past {
   opacity: 0.6;
 }
@@ -679,45 +977,442 @@
   color: var(--text-3);
 }
 
-.v-calendar .cal-ag-empty {
+.v-calendar .cal-ag.exam .li-title {
+  font-weight: 600;
+  color: var(--cat-exam);
+}
+
+.v-calendar .cal-ag-exam {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--cat-exam) 14%, transparent);
+  color: var(--cat-exam);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
-.v-calendar .cal-hint {
-  margin: 10px 0 0;
-  text-align: center;
+.v-calendar .cal-ag-exam svg {
+  flex-shrink: 0;
 }
 
-/* ---------- Termin-Sheet ---------- */
-.v-calendar.cal-sheet .cal-form {
+.v-calendar .cal-ag-none {
+  margin: 4px 2px 0;
+}
+
+.v-calendar .cal-ag-sec {
+  margin-top: 18px;
+}
+
+.v-calendar .cal-ag-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+/* ---------- Lernplan ---------- */
+.v-calendar .cal-st-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--subj-c, var(--text-3));
+}
+
+.v-calendar .cal-st-row {
+  gap: 14px;
+}
+
+.v-calendar .cal-st-main {
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 0;
+  text-align: left;
+}
+
+.v-calendar .cal-st-main:active {
+  opacity: 0.6;
+}
+
+.v-calendar .cal-st-row .check.on,
+.v-calendar .cal-st-trow .check.on {
+  border-color: var(--subj-c, var(--accent));
+  background: var(--subj-c, var(--accent));
+  color: #ffffff;
+}
+
+.v-calendar .cal-st-row.done .li-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.v-calendar .cal-st-row.done .cal-st-dot {
+  opacity: 0.45;
+}
+
+/* „Heute lernen“ */
+.v-calendar .cal-st-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v-calendar .cal-st-kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.v-calendar .cal-st-hero.all-done .cal-st-kicker {
+  color: var(--success);
+}
+
+.v-calendar .cal-st-today {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v-calendar .cal-st-trow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 48px;
+}
+
+.v-calendar .cal-st-big {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  justify-content: center;
+  text-align: left;
+}
+
+.v-calendar .cal-st-big:active {
+  opacity: 0.6;
+}
+
+.v-calendar .cal-st-subj-name {
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--subj-c, var(--text));
+  overflow-wrap: anywhere;
+}
+
+.v-calendar .cal-st-note {
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.v-calendar .cal-st-trow.done .cal-st-subj-name {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+.v-calendar .cal-st-none {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.v-calendar .cal-st-next {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.v-calendar .cal-st-next strong {
+  margin: 0 4px;
+  color: var(--subj-c, var(--text));
+}
+
+.v-calendar .cal-st-examline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--cat-exam) 14%, transparent);
+  color: var(--cat-exam);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.v-calendar .cal-st-examline svg {
+  flex-shrink: 0;
+}
+
+.v-calendar .cal-st-examline:active {
+  transform: scale(0.98);
+}
+
+.v-calendar .cal-st-hint {
+  margin: 4px 2px 0;
+}
+
+/* Fächer-Übersicht */
+.v-calendar .cal-st-subjects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.v-calendar .cal-st-subj {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.v-calendar .cal-st-subj .cal-st-dot {
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+}
+
+.v-calendar .cal-st-subj .num {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.v-calendar .cal-st-day + .cal-st-day {
+  margin-top: 14px;
+}
+
+.v-calendar .cal-st-dh {
+  margin: 0 4px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.v-calendar .cal-st-day.today .cal-st-dh {
+  color: var(--danger);
+}
+
+.v-calendar .cal-st-pastbtn {
+  margin-top: 16px;
+}
+
+.v-calendar .cal-st-past {
+  margin-top: 12px;
+  opacity: 0.75;
+}
+
+/* Fach-Chips (Vorschläge im Formular) */
+.v-calendar .cal-subj-chips {
+  margin-top: 8px;
+}
+
+.v-calendar .cal-subj-chip::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--subj-c, var(--text-3));
+}
+
+/* ---------- Lernplan-Import ---------- */
+.v-calendar .cal-imp {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.v-calendar .cal-imp-intro {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.v-calendar .cal-imp-text {
+  min-height: 220px;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 1.45;
+  white-space: pre;
+  overflow-x: auto;
+  resize: vertical;
+}
+
+.v-calendar .cal-imp-paste {
+  align-self: flex-start;
+}
+
+.v-calendar .cal-imp-help {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.v-calendar .cal-imp-help > summary {
+  min-height: 28px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.v-calendar .cal-imp-help ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  line-height: 1.5;
+}
+
+.v-calendar .cal-imp-help li {
+  overflow-wrap: anywhere;
+}
+
+.v-calendar .cal-imp-help p {
+  margin: 8px 0 0;
+}
+
+.v-calendar .cal-imp-sum {
+  margin: 0 2px;
+  font-size: 15px;
+}
+
+.v-calendar .cal-imp-row {
+  gap: 14px;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.v-calendar .cal-imp-row.off {
+  opacity: 0.45;
+}
+
+.v-calendar .cal-imp-row .check.on {
+  border-color: var(--subj-c, var(--accent));
+  background: var(--subj-c, var(--accent));
+  color: #ffffff;
+}
+
+.v-calendar .cal-imp-row.exam .check.on {
+  border-color: var(--cat-exam);
+  background: var(--cat-exam);
+}
+
+.v-calendar .cal-imp-row .tag {
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+
+/* ---------- Geburtstage ---------- */
+.v-calendar .cal-bd .li-title {
+  font-weight: 600;
+}
+
+/* ---------- Formulare (Sheets) ---------- */
+.v-calendar .cal-form {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.v-calendar.cal-sheet .cal-form .field + .field {
+.v-calendar .cal-form .field + .field {
   margin-top: 0;
 }
 
-.v-calendar.cal-sheet .cal-cats .chip {
+.v-calendar .cal-cats .chip {
   min-height: 38px;
 }
 
-.v-calendar.cal-sheet .cal-form .segmented {
+.v-calendar .cal-form .segmented {
   margin-top: 2px;
 }
 
-.v-calendar.cal-sheet .cal-form-info {
+.v-calendar .cal-form-info {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin: 0;
 }
 
-.v-calendar.cal-sheet .cal-form-info svg {
+.v-calendar .cal-form-info svg {
   flex-shrink: 0;
+}
+
+/* Datum + Uhrzeit nebeneinander */
+.v-calendar .cal-dt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 116px);
+  gap: 8px;
+}
+
+.v-calendar .cal-dt > .input {
+  min-width: 0;
+}
+
+.v-calendar .cal-form.is-allday .cal-dt {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.v-calendar .cal-form.is-allday .cal-t {
+  display: none;
+}
+
+/* Geburtstag: kein Ende, kein „ganztägig“-Schalter (immer ganztägig), dafür Geburtsjahr */
+.v-calendar .cal-form .cal-by-field {
+  display: none;
+}
+
+.v-calendar .cal-form.is-bday .cal-by-field {
+  display: flex;
+}
+
+.v-calendar .cal-form.is-bday .cal-end-field,
+.v-calendar .cal-form.is-bday .cal-allday-field {
+  display: none;
+}
+
+.v-calendar .cal-pair {
+  gap: 10px;
+}
+
+.v-calendar .cal-pair > .field {
+  min-width: 0;
 }
 
 /* ---------- Breitere Bildschirme ---------- */
@@ -731,7 +1426,36 @@
     font-size: 12px;
   }
 
-  .v-calendar .cal-md {
-    min-height: 60px;
+  .v-calendar .cal-months {
+    --wk-h: 112px;
+    margin: 0;
   }
+
+  .v-calendar .cal-wdh {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .v-calendar .cal-wk-fill {
+    grid-template-rows: 34px repeat(3, 17px) 16px;
+  }
+
+  .v-calendar .cal-mb {
+    font-size: 11px;
+    line-height: 17px;
+  }
+
+  .v-calendar .cal-mst {
+    font-size: 10.5px;
+  }
+}
+
+/* ---------- Helles Theme: Fach-Farben als Text abdunkeln ----------
+   Die automatischen Fach-Farben (z. B. #cfae1f) sind für Flächen/Punkte gedacht; als kleine Schrift
+   auf weißem Grund wären sie zu blass. Fallback ohne color-mix: neutrale Textfarbe. */
+html[data-theme="light"] .v-calendar .cal-mst,
+html[data-theme="light"] .v-calendar .cal-st-subj-name,
+html[data-theme="light"] .v-calendar .cal-st-next strong {
+  color: var(--text);
+  color: color-mix(in srgb, var(--subj-c, var(--text)) 62%, #000);
 }

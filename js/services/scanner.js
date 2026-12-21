@@ -4,6 +4,11 @@
 // export async function scanBarcode()   → Promise<string|null>  (EAN-13/EAN-8, UPC wird zu EAN-13 normalisiert)
 // export function isValidEan(code)      → Boolean (EAN-13 / EAN-8 / UPC-A Prüfziffer)
 // export function normalizeBarcode(code)→ String (nur Ziffern, UPC-A/UPC-E → EAN-13)
+//
+// iOS/WebKit (Safari & Homescreen-PWA): keine applyConstraints (zoom/focus/torch frieren den Track ein),
+// nur { facingMode: 'environment' }, Video-Element im Haupt-Dokument mit playsinline/muted/autoplay
+// VOR srcObject, play() erst nach loadedmetadata, keine Animation/backdrop-filter über dem Video.
+// Watchdog: kommt nach 3 s kein Bild, einmal mit neuem Stream versuchen, dann Foto-Weg anbieten.
 
 import { esc } from '../core/ui.js';
 import { icon } from '../core/icons.js';
@@ -13,6 +18,8 @@ const ZXING_SRI = 'sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkM
 const NATIVE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 const SCAN_INTERVAL = 150;
 const CONFIRM_WINDOW = 2500;
+const WATCHDOG_MS = 3000;
+const MAX_AUTO_RESTARTS = 3;
 
 /* =========================================================================
    Prüfziffern & Normalisierung
@@ -61,6 +68,24 @@ export function normalizeBarcode(code, format = '') {
   }
   if (digits.length === 12 && isValidEan(digits)) return '0' + digits;
   return digits;
+}
+
+/* =========================================================================
+   Plattform
+   ========================================================================= */
+
+function platformInfo() {
+  const nav = typeof navigator !== 'undefined' ? navigator : {};
+  const ua = String(nav.userAgent || '');
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (nav.maxTouchPoints || 0) > 1);
+  let standalone = nav.standalone === true;
+  try {
+    if (!standalone && typeof window !== 'undefined' && window.matchMedia) {
+      standalone = window.matchMedia('(display-mode: standalone)').matches;
+    }
+  } catch { /* ignorieren */ }
+  const m = ua.match(/OS (\d+)[_.](\d+)/) || ua.match(/Version\/(\d+)\.(\d+)/);
+  return { ios, standalone, version: m ? `${m[1]}.${m[2]}` : '' };
 }
 
 /* =========================================================================
@@ -147,6 +172,9 @@ function zxFormatName(Z, f) {
   return '';
 }
 
+// ZXing 0.21.3 (UMD): MultiFormatReader.setHints/decodeWithState/reset, BinaryBitmap,
+// HybridBinarizer, GlobalHistogramBinarizer, HTMLCanvasElementLuminanceSource(canvas),
+// RGBLuminanceSource(Uint8ClampedArray-Graustufen, width, height), DecodeHintType.TRY_HARDER.
 function createZXingDecoder(Z, { tryHarder = false } = {}) {
   const hints = new Map();
   hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [
@@ -156,21 +184,40 @@ function createZXingDecoder(Z, { tryHarder = false } = {}) {
   const reader = new Z.MultiFormatReader();
   reader.setHints(hints);
 
+  function decodeBitmap(bitmap) {
+    try {
+      const result = reader.decodeWithState(bitmap);
+      if (!result) return null;
+      return { text: String(result.getText() || ''), format: zxFormatName(Z, result.getBarcodeFormat()) };
+    } catch {
+      // NotFound-/Checksum-/FormatException: kein lesbarer Code
+      return null;
+    } finally {
+      try { reader.reset(); } catch { /* ignorieren */ }
+    }
+  }
+
+  function decodeSource(source, both) {
+    const hybrid = decodeBitmap(new Z.BinaryBitmap(new Z.HybridBinarizer(source)));
+    if (hybrid || !both) return hybrid;
+    return decodeBitmap(new Z.BinaryBitmap(new Z.GlobalHistogramBinarizer(source)));
+  }
+
   return {
     kind: 'zxing',
-    decodeCanvas(canvas) {
-      try {
-        const source = new Z.HTMLCanvasElementLuminanceSource(canvas);
-        const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(source));
-        const result = reader.decodeWithState(bitmap);
-        if (!result) return null;
-        return { text: String(result.getText() || ''), format: zxFormatName(Z, result.getBarcodeFormat()) };
-      } catch {
-        // NotFound-/Checksum-/FormatException: in diesem Frame kein lesbarer Code
-        return null;
-      } finally {
-        try { reader.reset(); } catch { /* ignorieren */ }
+    // binarizer: 'hybrid' | 'global' | 'both'
+    decodeCanvas(canvas, binarizer = 'hybrid') {
+      let source;
+      try { source = new Z.HTMLCanvasElementLuminanceSource(canvas); } catch { return null; }
+      if (binarizer === 'global') {
+        return decodeBitmap(new Z.BinaryBitmap(new Z.GlobalHistogramBinarizer(source)));
       }
+      return decodeSource(source, binarizer === 'both');
+    },
+    decodeLuminance(lum, width, height) {
+      let source;
+      try { source = new Z.RGBLuminanceSource(lum, width, height); } catch { return null; }
+      return decodeSource(source, true);
     }
   };
 }
@@ -198,7 +245,7 @@ async function loadImageSource(file) {
     try {
       const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
       return { source: bmp, width: bmp.width, height: bmp.height, release: () => bmp.close?.() };
-    } catch { /* Fallback über <img> */ }
+    } catch { /* Fallback über <img> (berücksichtigt EXIF-Drehung in Safari) */ }
   }
   const url = URL.createObjectURL(file);
   try {
@@ -221,33 +268,99 @@ async function loadImageSource(file) {
   }
 }
 
+// Versuchsplan für Fotos: Größe (lange Seite), Ausschnitt (Mitte), Drehung, Kontrastverstärkung.
+function photoPlans(width, height) {
+  const long = Math.max(width, height);
+  const plans = [
+    { size: 1600, crop: 1, rot: 0, enhance: false },
+    { size: 1400, crop: 0.6, rot: 0, enhance: false },
+    { size: 1600, crop: 1, rot: 0, enhance: true },
+    { size: 1000, crop: 1, rot: 0, enhance: false },
+    { size: 1400, crop: 0.6, rot: 90, enhance: true },
+    { size: 1400, crop: 0.6, rot: 0, enhance: true },
+    { size: 1400, crop: 0.35, rot: 0, enhance: true },
+    { size: 700, crop: 1, rot: 0, enhance: true }
+  ];
+  if (long > 1900) plans.push({ size: 2400, crop: 1, rot: 0, enhance: false });
+  return plans;
+}
+
+function renderPlan(canvas, ctx, img, plan) {
+  const cw = img.width * plan.crop;
+  const ch = img.height * plan.crop;
+  const sx = (img.width - cw) / 2;
+  const sy = (img.height - ch) / 2;
+  const scale = Math.min(2, plan.size / Math.max(cw, ch));
+  const w = Math.max(1, Math.round(cw * scale));
+  const h = Math.max(1, Math.round(ch * scale));
+  const turned = plan.rot === 90;
+  sizeCanvas(canvas, turned ? h : w, turned ? w : h);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (turned) {
+    ctx.translate(canvas.width, 0);
+    ctx.rotate(Math.PI / 2);
+  }
+  ctx.drawImage(img.source, sx, sy, cw, ch, 0, 0, w, h);
+  ctx.restore();
+}
+
+// Graustufen + Kontrast strecken (2.–98. Perzentil) → Uint8ClampedArray für RGBLuminanceSource.
+function enhancedLuminance(ctx, width, height) {
+  const data = ctx.getImageData(0, 0, width, height).data;
+  const n = width * height;
+  const lum = new Uint8ClampedArray(n);
+  const hist = new Uint32Array(256);
+  for (let i = 0, p = 0; p < n; i += 4, p++) {
+    const v = (306 * data[i] + 601 * data[i + 1] + 117 * data[i + 2] + 512) >> 10;
+    lum[p] = v;
+    hist[v]++;
+  }
+  const cut = Math.floor(n * 0.02);
+  let lo = 0;
+  let acc = 0;
+  while (lo < 255 && acc + hist[lo] <= cut) acc += hist[lo++];
+  let hi = 255;
+  acc = 0;
+  while (hi > 0 && acc + hist[hi] <= cut) acc += hist[hi--];
+  if (hi - lo < 16) return lum;
+  const f = 255 / (hi - lo);
+  for (let p = 0; p < n; p++) lum[p] = (lum[p] - lo) * f;
+  return lum;
+}
+
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
 /* =========================================================================
    Styles (einmalig injiziert)
+   Wichtig für iOS: keine opacity-/transform-Animation und kein backdrop-filter auf
+   dem Overlay bzw. über dem Video – sonst bleibt das Kamerabild auf manchen iPhones schwarz.
    ========================================================================= */
 
 const STYLE = `
 html.scn-open, html.scn-open body { overflow: hidden; }
 .scn { position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column;
   background: #000; color: #fff; overscroll-behavior: contain; -webkit-user-select: none; user-select: none;
-  -webkit-tap-highlight-color: transparent; font-family: inherit; outline: none;
-  animation: scn-in .18s ease-out; }
+  -webkit-tap-highlight-color: transparent; font-family: inherit; outline: none; }
 .scn button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.scn-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+.scn-video { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover;
+  background: #000; display: block; }
 .scn-top { position: relative; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 12px;
   background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); }
 .scn-title { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
 .scn-btn { width: 44px; height: 44px; flex: none; border-radius: 50%; border: 0; display: grid; place-items: center;
-  background: rgba(255,255,255,.16); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  transition: background .15s, color .15s, transform .1s; }
-.scn-btn:active, .scn-action:active { transform: scale(.96); }
+  background: rgba(60,60,64,.82); transition: background .15s, color .15s; }
 .scn-btn.on { background: #fff; color: #000; }
 .scn-btn.is-hidden { visibility: hidden; pointer-events: none; }
 .scn-stage { position: relative; z-index: 2; flex: 1; min-height: 0; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; padding: 0 24px; }
+  align-items: center; justify-content: center; padding: 0 20px; overflow-y: auto; }
 .scn-frame { position: relative; width: min(80vw, 340px); aspect-ratio: 16 / 10; border-radius: 18px;
-  box-shadow: 0 0 0 200vmax rgba(0,0,0,.55); transition: transform .2s ease, box-shadow .2s; }
-.scn-c { position: absolute; width: 30px; height: 30px; border: 3px solid #fff; transition: border-color .15s; }
+  box-shadow: 0 0 0 200vmax rgba(0,0,0,.5); }
+.scn-c { position: absolute; width: 30px; height: 30px; border: 3px solid #fff; }
 .scn-c.tl { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 18px; }
 .scn-c.tr { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 18px; }
 .scn-c.bl { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 18px; }
@@ -256,40 +369,48 @@ html.scn-open, html.scn-open body { overflow: hidden; }
   background: var(--accent, #fff); box-shadow: 0 0 12px 2px rgba(255,255,255,.55);
   animation: scn-sweep 2.2s ease-in-out infinite; }
 html[data-accent="mono"] .scn-line { background: #fff; }
-.scn-hint { margin: 22px 0 0; font-size: 15px; line-height: 1.35; text-align: center; color: rgba(255,255,255,.88);
+.scn-hint { margin: 22px 0 0; font-size: 15px; line-height: 1.35; text-align: center; color: rgba(255,255,255,.9);
   text-shadow: 0 1px 6px rgba(0,0,0,.6); min-height: 21px; }
 .scn[data-state="starting"] .scn-line, .scn[data-state="paused"] .scn-line { display: none; }
 .scn[data-state="error"] .scn-frame, .scn[data-state="error"] .scn-hint,
-.scn[data-state="paused"] .scn-frame, .scn[data-state="paused"] .scn-hint { display: none; }
-.scn-frame.is-found { transform: scale(1.03); }
+.scn[data-state="paused"] .scn-frame, .scn[data-state="paused"] .scn-hint,
+.scn[data-state="error"] .scn-bottom { display: none; }
 .scn-frame.is-found .scn-c { border-color: var(--success, #30d158); }
 .scn-frame.is-found .scn-line { display: none; }
-.scn-msg { width: 100%; max-width: 340px; padding: 24px 22px; border-radius: 22px; text-align: center;
-  background: rgba(28,28,30,.94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
-.scn-msg[hidden], .scn-sheet[hidden], .scn-busy[hidden], .scn-err[hidden] { display: none; }
+.scn-msg { width: 100%; max-width: 360px; margin: 12px 0; padding: 24px 20px 18px; border-radius: 22px; text-align: center;
+  background: rgba(28,28,30,.97); }
+.scn-msg[hidden], .scn-sheet[hidden], .scn-busy[hidden], .scn-err[hidden], .scn-diag[hidden],
+.scn-msg-actions[hidden], .scn-msg-btn[hidden] { display: none; }
 .scn-msg-icon { width: 52px; height: 52px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center;
   background: rgba(255,255,255,.1); }
-.scn-msg-title { font-size: 17px; font-weight: 600; margin: 0 0 6px; }
-.scn-msg-text { font-size: 15px; line-height: 1.4; color: rgba(255,255,255,.7); margin: 0; }
+.scn-msg-title { font-size: 18px; font-weight: 600; margin: 0 0 6px; }
+.scn-msg-text { font-size: 15px; line-height: 1.4; color: rgba(255,255,255,.72); margin: 0; }
+.scn-msg-actions { display: grid; gap: 10px; margin-top: 20px; }
+.scn-big { min-height: 54px; padding: 0 16px; border: 0; border-radius: 14px; display: flex; align-items: center;
+  justify-content: center; gap: 10px; font-size: 17px; font-weight: 600; }
 .scn-msg-btn { margin-top: 18px; min-height: 44px; padding: 0 20px; border: 0; border-radius: 12px;
   background: #fff; color: #000 !important; font-size: 15px; font-weight: 600; }
+.scn-msg.has-actions .scn-msg-btn { margin-top: 8px; background: transparent; color: rgba(255,255,255,.75) !important;
+  font-weight: 500; }
+.scn-diag { margin: 12px 0 0; font-size: 12px; line-height: 1.4; color: rgba(255,255,255,.45);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-word;
+  -webkit-user-select: text; user-select: text; }
 .scn-bottom { position: relative; z-index: 3; display: flex; gap: 10px;
   padding: 16px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
-  background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.7)); }
+  background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.75)); }
 .scn-action { flex: 1; min-height: 52px; padding: 0 12px; border: 0; border-radius: 14px; display: flex;
   align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 600;
-  background: rgba(255,255,255,.16); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  transition: transform .1s; white-space: nowrap; }
+  background: rgba(60,60,64,.85); white-space: nowrap; }
 .scn-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.scn-note { position: absolute; z-index: 4; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
-  transform: translate(-50%, 8px); width: max-content; max-width: calc(100% - 32px); padding: 12px 16px;
-  border-radius: 14px; background: rgba(28,28,30,.96); font-size: 14px; line-height: 1.35; text-align: center;
-  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
-.scn-note.show { opacity: 1; transform: translate(-50%, 0); }
+.scn-note { position: absolute; z-index: 4; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+  max-width: 420px; margin: 0 auto; padding: 12px 16px; border-radius: 14px; background: rgba(28,28,30,.97);
+  font-size: 14px; line-height: 1.35; text-align: center; visibility: hidden; }
+.scn-note.show { visibility: visible; }
+.scn[data-state="error"] .scn-note { bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
 .scn-sheet { position: absolute; inset: 0; z-index: 5; background: rgba(0,0,0,.6); }
 .scn-card { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 66px);
   max-width: 420px; margin: 0 auto; padding: 18px; border-radius: 20px; background: #1c1c1e;
-  box-shadow: 0 20px 60px rgba(0,0,0,.6); animation: scn-drop .2s ease-out; }
+  box-shadow: 0 20px 60px rgba(0,0,0,.6); }
 .scn-card label { display: block; font-size: 15px; font-weight: 600; margin-bottom: 10px; }
 .scn-input { box-sizing: border-box; width: 100%; height: 54px; padding: 0 14px; border-radius: 12px;
   border: 1px solid rgba(255,255,255,.18); background: #000; color: #fff; font: inherit; font-size: 22px;
@@ -302,24 +423,24 @@ html[data-accent="mono"] .scn-line { background: #fff; }
 .scn-ghost { background: rgba(255,255,255,.12); }
 .scn-primary { background: #fff; color: #000 !important; }
 .scn-busy { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 14px;
-  background: rgba(0,0,0,.72); font-size: 15px; }
+  background: rgba(0,0,0,.78); font-size: 15px; }
 .scn-spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(255,255,255,.25);
   border-top-color: #fff; animation: scn-rot .8s linear infinite; }
 .scn-hint .scn-spin { display: inline-block; width: 14px; height: 14px; border-width: 2px; vertical-align: -2px; margin-right: 8px; }
 @keyframes scn-sweep { 0% { top: 12%; } 50% { top: 88%; } 100% { top: 12%; } }
 @keyframes scn-rot { to { transform: rotate(360deg); } }
-@keyframes scn-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes scn-drop { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .scn, .scn-card { animation: none; }
   .scn-line { animation: none; top: 50%; opacity: .8; }
 }
 `;
 
 function injectStyle() {
-  if (document.getElementById('scanner-style')) return;
+  const old = document.getElementById('scanner-style');
+  if (old && old.dataset.v === '2') return;
+  if (old) old.remove();
   const style = document.createElement('style');
   style.id = 'scanner-style';
+  style.dataset.v = '2';
   style.textContent = STYLE;
   document.head.appendChild(style);
 }
@@ -330,8 +451,7 @@ function injectStyle() {
 
 function overlayHtml() {
   return `
-  <div class="scn" role="dialog" aria-modal="true" aria-label="Barcode scannen" tabindex="-1" data-state="starting">
-    <video class="scn-video" playsinline webkit-playsinline muted autoplay disablepictureinpicture></video>
+  <div class="scn" role="dialog" aria-modal="true" aria-label="Barcode scannen" data-state="starting">
     <div class="scn-top">
       <button type="button" class="scn-btn" data-act="close" aria-label="Schließen">${icon('x', { size: 22 })}</button>
       <div class="scn-title">Barcode scannen</div>
@@ -347,12 +467,17 @@ function overlayHtml() {
         <div class="scn-msg-icon">${icon('camera', { size: 26 })}</div>
         <p class="scn-msg-title"></p>
         <p class="scn-msg-text"></p>
+        <div class="scn-msg-actions" hidden>
+          <button type="button" class="scn-big scn-primary" data-act="photo">${icon('camera', { size: 22 })}<span>Foto aufnehmen</span></button>
+          <button type="button" class="scn-big scn-ghost" data-act="manual">${icon('edit', { size: 20 })}<span>Code eintippen</span></button>
+        </div>
         <button type="button" class="scn-msg-btn" data-act="retry"></button>
+        <p class="scn-diag" hidden></p>
       </div>
     </div>
     <div class="scn-bottom">
       <button type="button" class="scn-action" data-act="manual">${icon('edit', { size: 20 })}<span>Code eintippen</span></button>
-      <button type="button" class="scn-action" data-act="photo">${icon('camera', { size: 20 })}<span>Foto verwenden</span></button>
+      <button type="button" class="scn-action" data-act="photo">${icon('camera', { size: 20 })}<span>Foto aufnehmen</span></button>
     </div>
     <input class="scn-file" type="file" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
     <div class="scn-note" role="status" aria-live="polite"></div>
@@ -374,47 +499,68 @@ function overlayHtml() {
   </div>`;
 }
 
+// Video-Element direkt im Haupt-Dokument erzeugen; Attribute VOR srcObject setzen (iOS).
+function createVideo() {
+  const v = document.createElement('video');
+  v.className = 'scn-video';
+  v.setAttribute('playsinline', '');
+  v.setAttribute('webkit-playsinline', '');
+  v.setAttribute('muted', '');
+  v.setAttribute('autoplay', '');
+  v.setAttribute('disablepictureinpicture', '');
+  v.setAttribute('aria-hidden', 'true');
+  v.muted = true;
+  v.defaultMuted = true;
+  v.playsInline = true;
+  v.autoplay = true;
+  return v;
+}
+
 const ERRORS = {
   insecure: {
     title: 'Kamera braucht HTTPS',
-    text: 'Der Kamera-Zugriff klappt nur, wenn die App über https:// geöffnet ist. Tipp den Code ein oder nimm ein Foto auf.',
-    retry: false
+    text: 'Der Kamera-Zugriff klappt nur, wenn die App über https:// geöffnet ist. Nimm ein Foto vom Barcode auf oder tipp den Code ein.',
+    retry: false, actions: true
   },
   unsupported: {
-    title: 'Keine Kamera verfügbar',
-    text: 'Dein Browser erlaubt hier keinen Kamera-Zugriff. Tipp den Code ein oder nimm ein Foto auf.',
-    retry: false
+    title: 'Keine Live-Kamera',
+    text: 'Dein Browser erlaubt hier keinen Kamera-Stream. Nimm ein Foto vom Barcode auf – das klappt immer.',
+    retry: false, actions: true
   },
   denied: {
     title: 'Kein Kamera-Zugriff',
-    text: 'Erlaube den Zugriff auf die Kamera (iPhone: Einstellungen › Safari › Kamera) und versuch es nochmal – oder tipp den Code ein.',
-    retry: true
+    text: 'Erlaube den Kamera-Zugriff (iPhone: Einstellungen › Safari › Kamera) – oder nimm einfach ein Foto vom Barcode auf.',
+    retry: true, actions: true
   },
   notfound: {
     title: 'Keine Kamera gefunden',
-    text: 'Es wurde keine Kamera erkannt. Tipp den Code ein oder wähle ein Foto.',
-    retry: true
+    text: 'Es wurde keine Kamera erkannt. Nimm ein Foto vom Barcode auf oder tipp den Code ein.',
+    retry: true, actions: true, diag: true
   },
   busy: {
     title: 'Kamera ist belegt',
-    text: 'Eine andere App nutzt gerade die Kamera. Schließ sie und versuch es nochmal.',
-    retry: true
+    text: 'Eine andere App nutzt gerade die Kamera. Schließ sie und versuch es nochmal – oder nimm ein Foto auf.',
+    retry: true, actions: true, diag: true
+  },
+  black: {
+    title: 'Kamera bleibt schwarz',
+    text: 'Dein Gerät liefert hier gerade kein Live-Bild. Nimm einfach ein Foto vom Barcode auf – das klappt immer.',
+    retry: true, actions: true, diag: true
   },
   lib: {
     title: 'Scanner nicht geladen',
     text: 'Der Barcode-Scanner konnte nicht geladen werden – bist du offline? Tipp den Code einfach ein.',
-    retry: true
+    retry: true, actions: true, diag: true
   },
   generic: {
     title: 'Kamera-Fehler',
-    text: 'Die Kamera ließ sich nicht starten. Versuch es nochmal oder tipp den Code ein.',
-    retry: true
+    text: 'Die Kamera ließ sich nicht starten. Nimm ein Foto vom Barcode auf oder versuch es nochmal.',
+    retry: true, actions: true, diag: true
   },
   paused: {
     title: 'Kamera pausiert',
     text: 'Tippe auf „Kamera starten“, um weiter zu scannen.',
-    retry: true,
-    retryText: 'Kamera starten'
+    retry: true, retryText: 'Kamera starten', actions: false
   }
 };
 
@@ -463,19 +609,25 @@ export async function scanBarcode() {
 
 function runSession(resolve) {
   injectStyle();
+  const P = platformInfo();
 
-  const tpl = document.createElement('template');
-  tpl.innerHTML = overlayHtml().trim();
-  const root = tpl.content.firstElementChild;
+  // Im Haupt-Dokument parsen (nicht im inerten <template>-Dokument).
+  const holder = document.createElement('div');
+  holder.innerHTML = overlayHtml().trim();
+  const root = holder.firstElementChild;
   const $ = (sel) => root.querySelector(sel);
 
-  const video = $('.scn-video');
+  const video = createVideo();
+  root.insertBefore(video, root.firstChild);
+
   const frame = $('.scn-frame');
   const hint = $('.scn-hint');
   const msg = $('.scn-msg');
   const msgTitle = $('.scn-msg-title');
   const msgText = $('.scn-msg-text');
+  const msgActions = $('.scn-msg-actions');
   const msgBtn = $('.scn-msg-btn');
+  const diagEl = $('.scn-diag');
   const torchBtn = $('[data-act="torch"]');
   const fileInput = $('.scn-file');
   const note = $('.scn-note');
@@ -485,14 +637,8 @@ function runSession(resolve) {
   const errEl = $('.scn-err');
   const busyEl = $('.scn-busy');
 
-  video.muted = true;
-  video.defaultMuted = true;
-  video.playsInline = true;
-  video.autoplay = true;
-  video.setAttribute('muted', '');
-
   const { canvas, ctx } = create2dCanvas();
-  const prevFocus = document.activeElement;
+  const probe = create2dCanvas();
 
   let state = 'starting';       // starting | running | paused | error | done
   let disposed = false;
@@ -515,6 +661,11 @@ function runSession(resolve) {
   let photoPicking = false;
   let photoBusy = false;
   let pausedByVisibility = false;
+  let cameraBroken = false;     // Live-Kamera liefert kein Bild → Foto-Weg anbieten statt Neustart
+  let restartTimes = [];       // automatische Neustarts (Track beendet) der letzten 30 s
+  let attemptNo = 0;
+  let lastError = '';
+  let lastFrames = 0;
 
   let liveDecoderPromise = null;
 
@@ -534,6 +685,21 @@ function runSession(resolve) {
   // Decoder schon laden, während die Kamera-Berechtigung abgefragt wird.
   loadLiveDecoder().catch(() => { /* wird beim Start behandelt */ });
 
+  /* ---------- Diagnose ---------- */
+
+  function diagnostics() {
+    const parts = [];
+    parts.push(`track: ${track ? track.readyState + (track.muted ? ' (muted)' : '') : 'keiner'}`);
+    parts.push(`video: ${video.videoWidth || 0}×${video.videoHeight || 0}`);
+    parts.push(`rs ${video.readyState}`);
+    parts.push(`frames ${lastFrames}`);
+    const env = P.ios ? `iOS${P.version ? ' ' + P.version : ''}` : 'Browser';
+    parts.push(env + (P.standalone ? ' standalone' : ''));
+    if (attemptNo) parts.push(`Versuch ${attemptNo}`);
+    if (lastError) parts.push(lastError);
+    return parts.join(', ');
+  }
+
   /* ---------- UI-Zustände ---------- */
 
   function setState(next) {
@@ -550,7 +716,16 @@ function runSession(resolve) {
     msgTitle.textContent = m.title;
     msgText.textContent = m.text;
     msgBtn.hidden = !m.retry;
-    msgBtn.textContent = m.retryText || 'Nochmal versuchen';
+    msgBtn.textContent = m.retryText || 'Kamera nochmal versuchen';
+    msgActions.hidden = !m.actions;
+    msg.classList.toggle('has-actions', !!m.actions);
+    if (m.diag) {
+      diagEl.textContent = diagnostics();
+      diagEl.hidden = false;
+    } else {
+      diagEl.textContent = '';
+      diagEl.hidden = true;
+    }
     msg.hidden = false;
   }
 
@@ -560,10 +735,18 @@ function runSession(resolve) {
 
   function showError(kind) {
     if (disposed) return;
+    if (kind !== 'paused') console.warn('Scanner:', kind, diagnostics());
     stopLoop();
-    stopStream();
-    setState(kind === 'paused' ? 'paused' : 'error');
+    // Diagnose vor dem Stoppen erfassen, damit der echte Track-Zustand angezeigt wird.
+    if (kind === 'paused') {
+      stopStream();
+      setState('paused');
+      showMessage(kind);
+      return;
+    }
+    setState('error');
     showMessage(kind);
+    stopStream();
   }
 
   function showNote(text, ms = 3500) {
@@ -575,6 +758,13 @@ function runSession(resolve) {
 
   /* ---------- Kamera ---------- */
 
+  function stopTracks(s) {
+    if (!s) return;
+    for (const t of s.getTracks()) {
+      try { t.stop(); } catch { /* ignorieren */ }
+    }
+  }
+
   function stopStream() {
     const s = stream;
     stream = null;
@@ -583,31 +773,14 @@ function runSession(resolve) {
     torchBtn.classList.add('is-hidden');
     torchBtn.classList.remove('on');
     torchBtn.setAttribute('aria-pressed', 'false');
-    if (s) {
-      for (const t of s.getTracks()) {
-        try { t.stop(); } catch { /* ignorieren */ }
-      }
-    }
+    stopTracks(s);
     try { video.pause(); } catch { /* ignorieren */ }
     try { video.srcObject = null; } catch { /* ignorieren */ }
   }
 
-  function waitForVideo() {
-    return new Promise((resolve) => {
-      if (video.readyState >= 2 && video.videoWidth) return resolve();
-      const done = () => {
-        clearTimeout(t);
-        video.removeEventListener('loadeddata', done);
-        video.removeEventListener('playing', done);
-        resolve();
-      };
-      const t = setTimeout(done, 4000);
-      video.addEventListener('loadeddata', done);
-      video.addEventListener('playing', done);
-    });
-  }
-
+  // Nur außerhalb von iOS: Fokus/Zoom/Taschenlampe (auf iOS friert applyConstraints den Track ein).
   async function tuneTrack(t) {
+    if (P.ios) return;
     let caps = {};
     try { caps = t.getCapabilities ? t.getCapabilities() || {} : {}; } catch { caps = {}; }
 
@@ -616,24 +789,146 @@ function runSession(resolve) {
     if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
       try { await t.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch { /* optional */ }
     }
-    // Leichter Zoom hilft Kameras mit großer Naheinstellgrenze (z. B. iPhone Pro), scharf zu stellen.
     if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max >= 2 && (caps.zoom.min ?? 1) <= 1.5) {
       try { await t.applyConstraints({ advanced: [{ zoom: 1.5 }] }); } catch { /* optional */ }
     }
   }
 
-  async function getStream() {
+  // Rückkamera per deviceId (Labels gibt es erst nach erteilter Berechtigung). Ultraweitwinkel meiden.
+  async function backCameraId() {
     try {
-      return await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: false
-      });
-    } catch (err) {
-      if (err?.name === 'OverconstrainedError' || err?.name === 'ConstraintNotSatisfiedError') {
-        return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      }
-      throw err;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter((d) => d.kind === 'videoinput' && d.deviceId);
+      const back = cams.filter((d) => /back|rück|rear|environment|hinten/i.test(d.label || ''));
+      const plain = back.find((d) => !/ultra|tele|dual|triple/i.test(d.label));
+      return (plain || back.find((d) => !/ultra/i.test(d.label)) || back[0] || {}).deviceId || '';
+    } catch {
+      return '';
     }
+  }
+
+  async function getStream(mode) {
+    const gum = (video) => navigator.mediaDevices.getUserMedia({ video, audio: false });
+    if (mode === 'preferred') {
+      if (P.ios) return gum({ facingMode: 'environment' });
+      try {
+        return await gum({ facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } });
+      } catch (err) {
+        if (err?.name === 'OverconstrainedError' || err?.name === 'ConstraintNotSatisfiedError') return gum(true);
+        throw err;
+      }
+    }
+    // Zweiter Versuch: frischer Stream ohne Extras (Rückkamera, falls erkennbar).
+    const id = await backCameraId();
+    if (id) {
+      try {
+        return await gum({ deviceId: { exact: id } });
+      } catch (err) {
+        if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') throw err;
+      }
+    }
+    return gum(true);
+  }
+
+  function waitForEvent(target, type, ms) {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        target.removeEventListener(type, done);
+        resolve();
+      };
+      const t = setTimeout(done, ms);
+      target.addEventListener(type, done);
+    });
+  }
+
+  // srcObject setzen, auf loadedmetadata warten (max. 2 s), dann play(). → verbrauchte Zeit in ms
+  async function attachStream(s) {
+    const t0 = performance.now();
+    video.srcObject = s;
+    if (video.readyState < 1) await waitForEvent(video, 'loadedmetadata', 2000);
+    let p;
+    try {
+      p = Promise.resolve(video.play());
+    } catch (e) {
+      p = Promise.reject(e);
+    }
+    const safe = p.catch((e) => { lastError = `play: ${e?.name || 'Fehler'}`; });
+    await Promise.race([safe, delay(1000)]);
+    return performance.now() - t0;
+  }
+
+  // Stichprobe des aktuellen Videobilds → 'image' | 'black' | 'unknown'
+  function probeFrame() {
+    try {
+      sizeCanvas(probe.canvas, 32, 24);
+      probe.ctx.drawImage(video, 0, 0, 32, 24);
+      const d = probe.ctx.getImageData(0, 0, 32, 24).data;
+      let max = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const v = d[i] + d[i + 1] + d[i + 2];
+        if (v > max) max = v;
+      }
+      return max < 30 ? 'black' : 'image';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  function tryPlay() {
+    try {
+      Promise.resolve(video.play()).catch(() => { /* ignorieren */ });
+    } catch { /* ignorieren */ }
+  }
+
+  // Watchdog: wartet bis zu `budget` ms (nur sichtbare Zeit) auf echte Videoframes.
+  // → 'ok' | 'black' (Frames kommen, Bild schwarz) | 'dead' (kein Bild) | 'aborted'
+  function watchVideo(token, budget = WATCHDOG_MS) {
+    return new Promise((resolve) => {
+      let frames = 0;
+      let rvfcId = 0;
+      let finished = false;
+      let elapsed = 0;
+      let last = performance.now();
+      const startTime = video.currentTime || 0;
+      const hasRvfc = typeof video.requestVideoFrameCallback === 'function';
+      const onFrame = () => {
+        frames++;
+        if (!finished) rvfcId = video.requestVideoFrameCallback(onFrame);
+      };
+      if (hasRvfc) {
+        try { rvfcId = video.requestVideoFrameCallback(onFrame); } catch { /* ignorieren */ }
+      }
+      const finish = (res) => {
+        if (finished) return;
+        finished = true;
+        clearInterval(iv);
+        lastFrames = frames;
+        if (hasRvfc && rvfcId) {
+          try { video.cancelVideoFrameCallback(rvfcId); } catch { /* ignorieren */ }
+        }
+        resolve(res);
+      };
+      const iv = setInterval(() => {
+        if (disposed || token !== startToken) return finish('aborted');
+        const now = performance.now();
+        if (document.visibilityState !== 'hidden') elapsed += now - last;
+        last = now;
+        const live = !!track && track.readyState === 'live';
+        const sized = video.videoWidth > 0 && video.videoHeight > 0;
+        const moving = frames >= 2 || (video.currentTime || 0) > startTime + 0.05;
+        if (live && sized && video.paused) tryPlay();
+        if (live && sized) {
+          const pix = probeFrame();
+          // Echte Pixel im Bild → läuft. Ohne Pixelzugriff reichen fortlaufende Frames.
+          if (pix === 'image' || (pix === 'unknown' && moving)) return finish('ok');
+        }
+        if (elapsed >= budget) {
+          // Frames laufen, aber das Bild ist komplett schwarz → 'black'; sonst gar kein Bild → 'dead'
+          return finish(live && sized && moving ? 'black' : 'dead');
+        }
+      }, 200);
+    });
   }
 
   async function startCamera() {
@@ -645,30 +940,53 @@ function runSession(resolve) {
     setState('starting');
     setHint('Kamera wird gestartet …', true);
     pausedByVisibility = false;
+    lastError = '';
 
     if (!window.isSecureContext) return showError('insecure');
     if (!navigator.mediaDevices?.getUserMedia) return showError('unsupported');
 
-    let s;
-    try {
-      s = await getStream();
-    } catch (err) {
+    let blackImage = false;
+    let ok = false;
+    for (const mode of ['preferred', 'fresh']) {
+      attemptNo = mode === 'preferred' ? 1 : 2;
+      stopStream();
+      if (mode === 'fresh') {
+        await delay(200); // iOS braucht nach track.stop() einen Moment, bevor die Kamera neu öffnet
+        if (disposed || token !== startToken) return;
+      }
+      let s;
+      try {
+        s = await getStream(mode);
+      } catch (err) {
+        if (disposed || token !== startToken) return;
+        lastError = err?.name || 'getUserMedia-Fehler';
+        const kind = classifyCameraError(err);
+        if (kind === 'denied' || mode === 'fresh') return showError(kind);
+        continue;
+      }
+      if (disposed || token !== startToken) {
+        stopTracks(s);
+        return;
+      }
+      stream = s;
+      track = s.getVideoTracks()[0] || null;
+      const spent = await attachStream(s);
       if (disposed || token !== startToken) return;
-      return showError(classifyCameraError(err));
-    }
-    if (disposed || token !== startToken) {
-      s.getTracks().forEach((t) => { try { t.stop(); } catch { /* ignorieren */ } });
-      return;
-    }
 
-    stream = s;
-    track = s.getVideoTracks()[0] || null;
-    video.srcObject = s;
-    try {
-      await Promise.race([video.play(), new Promise((r) => setTimeout(r, 3000))]);
-    } catch { /* autoplay (muted) startet trotzdem, sobald Daten da sind */ }
-    await waitForVideo();
-    if (disposed || token !== startToken) return;
+      // Insgesamt ca. 3 s pro Versuch (Metadaten + Frames), mindestens 1 s Frame-Prüfung.
+      const health = await watchVideo(token, Math.max(1000, WATCHDOG_MS - spent));
+      if (health === 'aborted' || disposed || token !== startToken) return;
+      if (health === 'ok') { ok = true; break; }
+      if (health === 'black' && mode === 'fresh') { ok = true; blackImage = true; break; }
+      if (mode === 'fresh') {
+        cameraBroken = true;
+        return showError('black');
+      }
+      lastError = `1. Versuch: ${health === 'black' ? 'schwarz' : 'kein Bild'} (track ${track ? track.readyState : 'keiner'}, `
+        + `${video.videoWidth || 0}×${video.videoHeight || 0}, frames ${lastFrames})`;
+      setHint('Kamera wird neu gestartet …', true);
+    }
+    if (!ok) return;
 
     if (track) tuneTrack(track);
 
@@ -678,13 +996,16 @@ function runSession(resolve) {
         liveDecoder = await loadLiveDecoder();
       } catch {
         if (disposed || token !== startToken) return;
+        lastError = 'ZXing nicht geladen';
         return showError('lib');
       }
       if (disposed || token !== startToken) return;
     }
 
     setState('running');
-    setHint('Barcode in den Rahmen halten');
+    setHint(blackImage
+      ? 'Bild bleibt schwarz? Tippe unten auf „Foto aufnehmen“.'
+      : 'Barcode in den Rahmen halten (ca. 10–15 cm Abstand)');
     scheduleScan(60);
   }
 
@@ -702,10 +1023,10 @@ function runSession(resolve) {
     loopTimer = 0;
   }
 
-  function scheduleScan(delay = SCAN_INTERVAL) {
+  function scheduleScan(delayMs = SCAN_INTERVAL) {
     stopLoop();
     if (disposed || state !== 'running') return;
-    loopTimer = setTimeout(scanTick, delay);
+    loopTimer = setTimeout(scanTick, delayMs);
   }
 
   // Videobereich, der dem Zielrahmen auf dem Bildschirm entspricht (object-fit: cover).
@@ -735,14 +1056,15 @@ function runSession(resolve) {
   function decodeVideoFrame() {
     const vw = video.videoWidth;
     const vh = video.videoHeight;
-    // Meist nur den Rahmenbereich, jeder dritte Durchlauf das ganze Bild.
-    const full = tick++ % 3 === 2;
+    // Meist nur den Rahmenbereich, jeder dritte Durchlauf das ganze Bild; Binarizer abwechseln.
+    const n = tick++;
+    const full = n % 3 === 2;
     const r = full ? { sx: 0, sy: 0, sw: vw, sh: vh } : frameRegion();
     const maxW = full ? 720 : 960;
     const scale = Math.min(1, maxW / r.sw);
     sizeCanvas(canvas, r.sw * scale, r.sh * scale);
     ctx.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, canvas.width, canvas.height);
-    const hit = liveDecoder.decodeCanvas(canvas);
+    const hit = liveDecoder.decodeCanvas(canvas, n % 2 ? 'global' : 'hybrid');
     return hit ? [hit] : [];
   }
 
@@ -841,16 +1163,16 @@ function runSession(resolve) {
     sheet.removeEventListener('click', onSheetClick);
     document.documentElement.classList.remove('scn-open');
     try { canvas.width = 0; canvas.height = 0; } catch { /* ignorieren */ }
+    try { probe.canvas.width = 0; probe.canvas.height = 0; } catch { /* ignorieren */ }
+    try { input.blur(); } catch { /* ignorieren */ }
     root.remove();
-    if (prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) {
-      try { prevFocus.focus({ preventScroll: true }); } catch { /* ignorieren */ }
-    }
+    // Bewusst kein Fokus-Zurücksetzen: würde auf iOS die Tastatur eines vorherigen Feldes öffnen.
   }
 
-  /* ---------- Taschenlampe ---------- */
+  /* ---------- Taschenlampe (nicht auf iOS) ---------- */
 
   async function toggleTorch() {
-    if (!track) return;
+    if (!track || P.ios) return;
     const next = !torchOn;
     try {
       await track.applyConstraints({ advanced: [{ torch: next }] });
@@ -865,18 +1187,16 @@ function runSession(resolve) {
 
   /* ---------- Manuelle Eingabe ---------- */
 
+  // Keine automatische Tastatur: Das Feld wird erst fokussiert, wenn du hineintippst.
   function openManual() {
     sheet.hidden = false;
     errEl.hidden = true;
     input.value = '';
-    // synchron im Tap-Handler fokussieren, sonst öffnet iOS die Tastatur nicht
-    try { input.focus({ preventScroll: true }); } catch { input.focus(); }
   }
 
   function closeManual() {
     sheet.hidden = true;
     input.blur();
-    try { root.focus({ preventScroll: true }); } catch { /* ignorieren */ }
   }
 
   function manualError(text) {
@@ -931,6 +1251,10 @@ function runSession(resolve) {
     clearTimeout(resumeTimer);
     if (disposed || settled || photoBusy) return;
     if (state === 'paused') {
+      if (cameraBroken) {
+        showError('black');
+        return;
+      }
       if (document.visibilityState === 'hidden') {
         pausedByVisibility = true;
         return;
@@ -942,12 +1266,13 @@ function runSession(resolve) {
   function scheduleResumeCheck() {
     if (!photoPicking) return;
     clearTimeout(resumeTimer);
-    // Falls kein 'change' kommt (Auswahl abgebrochen), Kamera wieder starten.
+    // Falls kein 'change' kommt (Auswahl abgebrochen), Kamera wieder starten. Großzügig warten:
+    // iOS liefert 'change' nach einem Kamera-Foto (HEIC → JPEG) teils erst nach 1–2 s.
     resumeTimer = setTimeout(() => {
       if (!photoPicking || photoBusy) return;
       photoPicking = false;
       resumeAfterPhoto();
-    }, 1200);
+    }, 3000);
   }
 
   function onFileCancel() {
@@ -968,27 +1293,33 @@ function runSession(resolve) {
     return list;
   }
 
+  async function decodeOnCanvas(dec, pc, pctx, plan) {
+    if (dec.kind === 'native') {
+      if (plan.enhance) return [];
+      return dec.detect(pc);
+    }
+    if (plan.enhance) {
+      const lum = enhancedLuminance(pctx, pc.width, pc.height);
+      const hit = dec.decodeLuminance(lum, pc.width, pc.height);
+      return hit ? [hit] : [];
+    }
+    const hit = dec.decodeCanvas(pc, 'both');
+    return hit ? [hit] : [];
+  }
+
   async function decodePhoto(file) {
     const decoders = await getPhotoDecoders();
     const img = await loadImageSource(file);
+    if (!img.width || !img.height) throw new Error('read');
     const { canvas: pc, ctx: pctx } = create2dCanvas();
     try {
-      const longSide = Math.max(img.width, img.height);
-      const sizes = [1600, 1000, 2400].filter((s, i) => i === 0 || s < longSide * 1.05);
-      for (const target of sizes) {
-        const scale = Math.min(1, target / longSide);
-        sizeCanvas(pc, img.width * scale, img.height * scale);
-        pctx.drawImage(img.source, 0, 0, pc.width, pc.height);
+      for (const plan of photoPlans(img.width, img.height)) {
+        renderPlan(pc, pctx, img, plan);
         for (const dec of decoders) {
           if (disposed) return null;
           let hits = [];
           try {
-            if (dec.kind === 'native') {
-              hits = await dec.detect(pc);
-            } else {
-              const hit = dec.decodeCanvas(pc);
-              hits = hit ? [hit] : [];
-            }
+            hits = await decodeOnCanvas(dec, pc, pctx, plan);
           } catch {
             hits = [];
           }
@@ -997,7 +1328,7 @@ function runSession(resolve) {
             if (isValidEan(code)) return code;
           }
           // Event-Loop kurz freigeben, damit der Spinner flüssig bleibt
-          await new Promise((r) => setTimeout(r, 0));
+          await delay(0);
         }
       }
       return null;
@@ -1035,7 +1366,7 @@ function runSession(resolve) {
     } else if (failKind === 'read') {
       showNote('Das Foto konnte nicht gelesen werden. Probier ein anderes.', 4500);
     } else {
-      showNote('Kein Barcode im Foto erkannt. Geh näher ran, achte auf Schärfe – oder tipp den Code ein.', 5000);
+      showNote('Kein Barcode im Foto erkannt. Fotografier ihn gerade, scharf und formatfüllend – oder tipp den Code ein.', 6000);
     }
     resumeAfterPhoto();
   }
@@ -1051,7 +1382,11 @@ function runSession(resolve) {
       case 'manual': openManual(); break;
       case 'manual-cancel': closeManual(); break;
       case 'photo': openPhotoPicker(); break;
-      case 'retry': startCamera(); break;
+      case 'retry':
+        cameraBroken = false;
+        restartTimes = [];
+        startCamera();
+        break;
       default: break;
     }
   }
@@ -1067,13 +1402,14 @@ function runSession(resolve) {
   function onVisibility() {
     if (disposed) return;
     if (document.visibilityState === 'hidden') {
-      if (state === 'running' || state === 'starting') {
+      // Während des Starts (z. B. Berechtigungs-Dialog) nicht abbrechen – der Watchdog zählt nur sichtbare Zeit.
+      if (state === 'running') {
         pausedByVisibility = true;
         pauseCamera();
       }
     } else {
       if (photoPicking) return scheduleResumeCheck();
-      if (pausedByVisibility && !photoBusy) startCamera();
+      if (pausedByVisibility && !photoBusy && state === 'paused') startCamera();
     }
   }
 
@@ -1083,8 +1419,19 @@ function runSession(resolve) {
 
   function healthCheck() {
     if (disposed || state !== 'running') return;
-    // iOS beendet den Track bei Unterbrechungen (Anruf, Kontrollzentrum …) → neu starten
-    if (!track || track.readyState === 'ended') startCamera();
+    // iOS beendet den Track bei Unterbrechungen (Anruf, Kontrollzentrum …) → neu starten, aber nicht endlos.
+    if (!track || track.readyState === 'ended') {
+      const now = Date.now();
+      restartTimes = restartTimes.filter((t) => now - t < 30000);
+      restartTimes.push(now);
+      if (restartTimes.length > MAX_AUTO_RESTARTS) {
+        lastError = 'Track wiederholt beendet';
+        cameraBroken = true;
+        showError('black');
+        return;
+      }
+      startCamera();
+    }
   }
 
   root.addEventListener('click', onClick);
@@ -1098,12 +1445,19 @@ function runSession(resolve) {
   window.addEventListener('focus', onWindowFocus);
   healthTimer = setInterval(healthCheck, 1000);
 
+  // Offene Tastatur eines vorherigen Eingabefelds schließen.
+  const active = document.activeElement;
+  if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) {
+    try { active.blur(); } catch { /* ignorieren */ }
+  }
+
   document.documentElement.classList.add('scn-open');
   document.body.appendChild(root);
-  try { root.focus({ preventScroll: true }); } catch { /* ignorieren */ }
 
+  // Kamera erst starten, wenn das Overlay (und damit das Video) im DOM ist.
   startCamera().catch((err) => {
     console.error('Scanner-Start fehlgeschlagen', err);
+    lastError = err?.name || 'Startfehler';
     if (!disposed) showError('generic');
   });
 }

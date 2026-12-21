@@ -8,6 +8,37 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
 
 let seq = 0;
 
+// ---------- Tastatur-Schutz ----------
+// V2-Regel: Beim Öffnen von Sheets/Ansichten NIE automatisch ein Eingabefeld fokussieren
+// (auf dem iPhone würde sonst die Tastatur aufspringen). Ein explizit angefordertes
+// autofocus wird nur auf Geräten mit Maus/Trackpad (keine Bildschirmtastatur) ausgeführt.
+
+/** true auf Geräten mit feinem Zeiger und Hover (Desktop) – dort gibt es keine Bildschirmtastatur. */
+export function hasPhysicalKeyboard() {
+  try {
+    return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  } catch (e) {
+    return false;
+  }
+}
+
+function isTextEntry(el) {
+  if (!el || !(el instanceof Element)) return false;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el.isContentEditable) return true;
+  if (el instanceof HTMLInputElement) {
+    return !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image', 'hidden'].includes(el.type);
+  }
+  return el instanceof HTMLSelectElement;
+}
+
+/** Fokus ohne Tastatur-Risiko: Text-Eingaben nur auf Desktop, sonst nichts tun. */
+function safeFocus(el) {
+  if (!el || typeof el.focus !== 'function') return;
+  if (isTextEntry(el) && !hasPhysicalKeyboard()) return;
+  try { el.focus({ preventScroll: true }); } catch (e) { /* ignorieren */ }
+}
+
 // ---------- Basis ----------
 
 const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -262,9 +293,8 @@ function createLayer({ backdrop, panel, onDismiss, onRemoved, dialog = false }) 
       panel.classList.remove('open');
       panel.setAttribute('aria-hidden', 'true');
       if (!layers.length) unlockScroll();
-      if (prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) {
-        try { prevFocus.focus({ preventScroll: true }); } catch (e) { /* ignorieren */ }
-      }
+      // Fokus zurückgeben – aber kein Eingabefeld auf Touch-Geräten (Tastatur würde aufspringen).
+      if (prevFocus && prevFocus !== document.body && document.contains(prevFocus)) safeFocus(prevFocus);
       return new Promise((resolve) => {
         setTimeout(() => {
           backdrop.remove();
@@ -346,9 +376,11 @@ function enableSwipeToClose(panel, handles, onClose) {
 /**
  * Bottom-Sheet. title ist Text (wird escaped), body/footer: HTML-String oder Element.
  * → { el, body, footer, close() }
- * Weitere Optionen: className, dismissible (Backdrop/Escape/Swipe schließen, Standard true), autofocus (Selektor).
+ * Weitere Optionen: className, dismissible (Backdrop/Escape/Swipe schließen, Standard true),
+ * autofocus (Selektor, Standard false/null): wird NUR auf Geräten mit physischer Tastatur ausgeführt –
+ * auf dem iPhone bekommt immer nur das Sheet selbst den Fokus (kein Aufspringen der Tastatur).
  */
-export function openSheet({ title = '', body = '', footer = null, onClose, full = false, className = '', dismissible = true, autofocus = null } = {}) {
+export function openSheet({ title = '', body = '', footer = null, onClose, full = false, className = '', dismissible = true, autofocus = false } = {}) {
   const id = `sheet-${++seq}`;
   const backdrop = document.createElement('div');
   backdrop.className = 'sheet-backdrop';
@@ -397,10 +429,14 @@ export function openSheet({ title = '', body = '', footer = null, onClose, full 
     enableSwipeToClose(el, [el.querySelector('.sheet-handle'), el.querySelector('.sheet-header')], () => api.close());
   }
 
-  const target = autofocus ? el.querySelector(autofocus) : null;
-  try {
-    (target || el).focus({ preventScroll: true });
-  } catch (e) { /* ignorieren */ }
+  // Barrierefreiheit: Fokus aufs Sheet (tabindex=-1) – öffnet keine Tastatur.
+  // Ein evtl. noch aktives Eingabefeld darunter verliert dabei den Fokus (Tastatur schließt).
+  try { el.focus({ preventScroll: true }); } catch (e) { /* ignorieren */ }
+  if (typeof autofocus === 'string' && autofocus && hasPhysicalKeyboard()) {
+    let target = null;
+    try { target = el.querySelector(autofocus); } catch (e) { target = null; }
+    if (target) safeFocus(target);
+  }
 
   return api;
 }
@@ -593,6 +629,7 @@ function clearFieldErrors(form) {
 /**
  * Formular im Bottom-Sheet → Promise<values|null>
  * fields: [{ name, label, type, value, options, placeholder, step, min, max, required, hint, rows, maxlength, half, autofocus }]
+ *   autofocus (Standard false) wirkt nur auf Geräten mit physischer Tastatur – nie auf dem iPhone.
  *   type: 'text'|'number'|'date'|'time'|'select'|'textarea'|'chips'|'checkbox'
  *   number → Number|null, select/chips → value der gewählten Option, checkbox → Boolean, text → getrimmter String
  *   half:true → zwei aufeinanderfolgende Felder nebeneinander
@@ -627,7 +664,7 @@ export function formSheet({ title = '', fields = [], submitText = 'Speichern', o
     const footer = `${onDelete ? `<button type="button" class="btn danger" data-act="delete">${esc(deleteText)}</button>` : ''}
       <button type="button" class="btn primary" data-act="submit">${esc(submitText)}</button>`;
 
-    const autoIdx = fields.findIndex((f) => f.autofocus);
+    const autoIdx = fields.findIndex((f) => f.autofocus === true);
     const sheet = openSheet({
       title,
       body: form,
@@ -725,8 +762,11 @@ export function formSheet({ title = '', fields = [], submitText = 'Speichern', o
         values[f.name] = raw;
       });
       if (firstError !== -1) {
-        const ctrl = form.querySelector(`[data-idx="${firstError}"]`);
-        if (ctrl) { try { ctrl.focus({ preventScroll: false }); } catch (e) { /* ignorieren */ } }
+        // Fehlerfeld nur in den Blick scrollen – kein Fokus, damit keine Tastatur aufspringt.
+        const field = form.querySelector(`[data-field="${firstError}"]`);
+        if (field) {
+          try { field.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { field.scrollIntoView(); }
+        }
         haptic(30);
         return null;
       }
