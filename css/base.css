@@ -200,7 +200,8 @@ textarea:focus-visible {
   }
 }
 
-/* ---------- View-Header (sticky, Blur) ----------
+/* ---------- View-Header (sticky, deckend) ----------
+   Bewusst ohne Blur/Transparenz: durchscheinender Inhalt wirkte oben unscharf und blitzte beim Öffnen auf.
    Standalone-PWA mit „black-translucent“: Die Seite liegt UNTER Statusleiste/Dynamic Island.
    Der Header reserviert deshalb oben immer die Safe-Area (--safe-top, inkl. JS-Fallback aus app.js)
    plus --header-gap. Views dürfen padding-top NICHT überschreiben (nur über --header-gap). */
@@ -217,9 +218,7 @@ textarea:focus-visible {
   padding-right: var(--pad-x);
   padding-bottom: 12px;
   padding-left: var(--pad-x);
-  background: var(--blur-bg);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
+  background: var(--bg);
 }
 
 .view-header > * {
@@ -255,14 +254,6 @@ textarea:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* Untertitel ÜBER dem Titel (Apple-Stil: „MITTWOCH, 17. DEZ.") */
-.vh-sub:first-child {
-  margin-top: 0;
-  margin-bottom: 2px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .vh-actions {

@@ -5,7 +5,7 @@ import { store } from '../core/store.js';
 import { esc, on, openSheet, actionSheet, confirmDialog, toast, navigate, fmt, haptic, debounce, buildHash } from '../core/ui.js';
 import { icon } from '../core/icons.js';
 import {
-  todayISO, isValidISO, addDays, addMonths, startOfWeek, startOfMonth, endOfMonth,
+  todayISO, isValidISO, addDays, addMonths, endOfMonth,
   daysBetween, rangeDays, weekdayShort, weekdayLong, weekdayIndexMon, fmtDate, timeToMin, minToTime, isoWeek,
   MONTHS, MONTHS_SHORT, WEEKDAYS_SHORT_MON
 } from '../core/date.js';
@@ -28,21 +28,16 @@ const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const SPECIAL_CATS = ['birthday', 'exam'];
 
 const REPEATS = ['none', 'weekly', 'yearly'];
-const MODES = ['day', 'week', 'month', 'study'];
-const MODE_LABELS = { day: 'Tag', week: 'Woche', month: 'Monat', study: 'Lernplan' };
+const MODES = ['day', 'month', 'study'];
+const MODE_LABELS = { day: 'Tag', month: 'Monat', study: 'Lernplan' };
 const DEFAULT_MODE = 'month';
 
 const DAY_START_H = 7;          // Standard-Sichtbereich 7–23 Uhr
 const DAY_END_H = 23;
-const HOUR_H = { week: 48, day: 60 };
+const HOUR_H = 60;              // px pro Stunde in der Tagesansicht
 const MIN_BLOCK_MIN = 22;       // Mindesthöhe eines Blocks (in Minuten)
-const LANES_WEEK = 3;           // Ganztags-Zeilen in der Wochenansicht
 const LANES_MONTH = 3;          // Termin-Zeilen pro Woche in der Monatsansicht
-const MONTHS_BACK = 12;
-const MONTHS_AHEAD = 24;
-const MONTH_CHUNK = 12;
-const MIN_MONTH = '1970-01';
-const MAX_MONTH = '2200-12';
+const YEARS_AROUND = 30;        // Monatsliste: so viele Jahre vor/nach dem angesprungenen Monat
 const MAX_SPAN = 366;           // max. Dauer eines Termins in Tagen (Ende − Start)
 const MAX_RANGE_DAYS = 92;      // max. Tage pro Bereich beim Lernplan
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -71,19 +66,6 @@ function uniq(arr) {
 
 function isLeap(y) {
   return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
-}
-
-/** Minuten → '14,5 h' */
-function fmtHours(min) {
-  return `${fmt.num(min / 60, 1)}${NBSP}h`;
-}
-
-/** '14.–20. Dez.' bzw. '29. Dez. – 4. Jan.' */
-function rangeLabel(from, to) {
-  const [fy, fm, fd] = from.split('-').map(Number);
-  const [ty, tm, td] = to.split('-').map(Number);
-  if (fy === ty && fm === tm) return `${fd}.–${td}.${NBSP}${MONTHS_SHORT[tm - 1]}`;
-  return `${fd}.${NBSP}${MONTHS_SHORT[fm - 1]} – ${td}.${NBSP}${MONTHS_SHORT[tm - 1]}`;
 }
 
 function monthKey(iso) {
@@ -1911,32 +1893,20 @@ function distinctCount(occs) {
   return new Set(occs.map((o) => `${o.id}|${o._spanStart || o.date}`)).size;
 }
 
-function navInfo(state, today, range, count) {
-  const ws = state.weekStart;
-  if (state.mode === 'day') {
-    const d = state.cursor;
-    const rel = daysBetween(today, d);
-    const relLabel = rel === 0 ? 'Heute' : rel === 1 ? 'Morgen' : rel === -1 ? 'Gestern' : `KW ${isoWeek(d)}`;
-    return {
-      title: `${weekdayLong(d)}, ${fmtDate(d, 'medium')}`,
-      sub: `${relLabel} · ${countLabel(count)}`,
-      prevLabel: 'Vorheriger Tag',
-      nextLabel: 'Nächster Tag',
-      showsToday: d === today
-    };
-  }
-  const diff = Math.round(daysBetween(startOfWeek(today, ws), range.from) / 7);
-  const rel = diff === 0 ? 'Diese Woche' : diff === 1 ? 'Nächste Woche' : diff === -1 ? 'Letzte Woche' : String(range.to.slice(0, 4));
+function navInfo(state, today, count) {
+  const d = state.cursor;
+  const rel = daysBetween(today, d);
+  const relLabel = rel === 0 ? 'Heute' : rel === 1 ? 'Morgen' : rel === -1 ? 'Gestern' : `KW ${isoWeek(d)}`;
   return {
-    title: `KW ${isoWeek(addDays(range.from, ws === 0 ? 1 : 0))} · ${rangeLabel(range.from, range.to)}`,
-    sub: `${rel} · ${countLabel(count)}`,
-    prevLabel: 'Vorherige Woche',
-    nextLabel: 'Nächste Woche',
-    showsToday: today >= range.from && today <= range.to
+    title: `${weekdayLong(d)}, ${fmtDate(d, 'medium')}`,
+    sub: `${relLabel} · ${countLabel(count)}`,
+    prevLabel: 'Vorheriger Tag',
+    nextLabel: 'Nächster Tag',
+    showsToday: d === today
   };
 }
 
-// ---------- Rendering: Zeitraster (Tag & Woche) ----------
+// ---------- Rendering: Zeitraster (Tag) ----------
 
 function hourRange(days, byDay, includeNow, nowMin) {
   let lo = DAY_START_H;
@@ -1961,7 +1931,7 @@ function actAttrs(it) {
     : `data-act="edit" data-id="${esc(it.id)}" data-date="${esc(it.date)}"`;
 }
 
-function blockHtml(x, mode, hh, range, today, nowMin) {
+function blockHtml(x, hh, range, today, nowMin) {
   const it = x.it;
   const top = ((x.s - range.lo * 60) / 60) * hh;
   const height = Math.max(((x.e - x.s) / 60) * hh - 2, 18);
@@ -1977,66 +1947,50 @@ function blockHtml(x, mode, hh, range, today, nowMin) {
   const cls = ['cal-ev', workout ? 'workout' : '', past ? 'past' : '', short ? 'short' : '', x.cols > 1 ? 'split' : '',
     it._seg === 'start' ? 'cont-b' : '', it._seg === 'end' ? 'cont-t' : ''].filter(Boolean).join(' ');
 
-  let inner;
-  if (mode === 'day') {
-    const firstNote = it.note ? it.note.split('\n').find((l) => l.trim()) || '' : '';
-    inner = `
+  const firstNote = it.note ? it.note.split('\n').find((l) => l.trim()) || '' : '';
+  const inner = `
       <span class="cal-ev-t">${workout ? ic('dumbbell', 13, 'cal-ev-ic') : ''}${esc(title)}</span>
       <span class="cal-ev-time">${esc(tText)}${it._occ ? ` ${ic('repeat', 11, 'cal-ev-rep')}` : ''}</span>
       ${it.location ? `<span class="cal-ev-meta">${ic('map-pin', 12)}<span>${esc(it.location)}</span></span>` : ''}
       ${firstNote ? `<span class="cal-ev-note">${esc(firstNote.slice(0, 140))}</span>` : ''}`;
-  } else {
-    inner = `
-      <span class="cal-ev-t">${workout ? ic('dumbbell', 11, 'cal-ev-ic') : ''}${esc(title)}</span>
-      ${short ? '' : `<span class="cal-ev-time">${esc(it._seg === 'end' ? `bis ${it._end}` : it.start)}</span>`}`;
-  }
   return `<button type="button" class="${cls}" data-cat="${esc(it.cat)}" ${actAttrs(it)} style="${style}" aria-label="${esc(label)}">${inner}</button>`;
 }
 
-function alldayBarHtml(p, compact) {
+function alldayBarHtml(p) {
   const it = p.it;
   const workout = isWorkoutEv(it);
   const title = displayTitle(it) + (it.cat === 'birthday' && it._age ? ` (${it._age})` : '');
-  const cls = ['cal-ad', compact ? 'compact' : '', workout ? 'workout' : '', p.contL ? 'cont-l' : '', p.contR ? 'cont-r' : ''].filter(Boolean).join(' ');
+  const cls = ['cal-ad', workout ? 'workout' : '', p.contL ? 'cont-l' : '', p.contR ? 'cont-r' : ''].filter(Boolean).join(' ');
   const style = `grid-column:${p.c0 + 2} / span ${p.len};grid-row:${p.lane + 1}`;
   const label = `${title}, ${it._multi ? multiRangeText(it) : 'ganztägig'}`;
   const ico = workout ? ic('dumbbell', 11, 'cal-ev-ic') : it.cat === 'birthday' ? ic('cake', 11, 'cal-ev-ic') : it.cat === 'exam' ? ic('graduation-cap', 11, 'cal-ev-ic') : '';
   return `<button type="button" class="${cls}" data-cat="${esc(it.cat)}" ${actAttrs(it)} style="${style}" aria-label="${esc(label)}">${ico}<span>${esc(title)}</span></button>`;
 }
 
-function gridHtml(state, days, byDay, today) {
-  const mode = state.mode;
-  const hh = HOUR_H[mode];
+function gridHtml(day, byDay, today) {
+  const hh = HOUR_H;
+  const days = [day];
   const nowMin = nowMinutes();
-  const showsToday = days.includes(today);
-  const range = hourRange(days, byDay, showsToday, nowMin);
-  const hours = range.hi - range.lo;
-  const bodyH = hours * hh;
+  const isT = day === today;
+  const items = byDay.get(day) || [];
+  const range = hourRange(days, byDay, isT, nowMin);
+  const bodyH = (range.hi - range.lo) * hh;
 
-  const heads = days.map((d) => {
-    const isT = d === today;
-    const isSel = mode === 'week' && d === state.cursor && !isT;
-    const hasExam = (byDay.get(d) || []).some((it) => it.cat === 'exam');
-    return `
-      <button type="button" class="cal-dh${isT ? ' today' : ''}${isSel ? ' sel' : ''}${hasExam ? ' exam' : ''}" data-act="open-day" data-day="${d}" aria-label="${esc(fmtDate(d, 'long'))} – Tagesansicht öffnen">
-        <span class="cal-dh-wd">${mode === 'day' ? esc(weekdayLong(d)) : esc(weekdayShort(d))}</span>
-        <span class="cal-dh-n">${Number(d.slice(8, 10))}</span>
-      </button>`;
-  }).join('');
+  const heads = `
+      <div class="cal-dh${isT ? ' today' : ''}${items.some((it) => it.cat === 'exam') ? ' exam' : ''}">
+        <span class="cal-dh-wd">${esc(weekdayLong(day))}</span>
+        <span class="cal-dh-n">${Number(day.slice(8, 10))}</span>
+      </div>`;
 
-  const adItems = days.flatMap((d) => (byDay.get(d) || []).filter((it) => it.allDay));
+  const adItems = items.filter((it) => it.allDay);
   let allday = '';
   if (adItems.length) {
-    const lay = layoutLanes(days, adItems, mode === 'week' ? LANES_WEEK : 99);
-    const hasMore = lay.hidden.some((n) => n > 0);
-    const rows = Math.max(1, lay.lanes + (hasMore ? 1 : 0));
-    const more = lay.hidden.map((n, c) => (n > 0
-      ? `<button type="button" class="cal-ad more" data-act="open-day" data-day="${days[c]}" style="grid-column:${c + 2};grid-row:${lay.lanes + 1}" aria-label="${n} weitere – Tag öffnen">+${n}</button>`
-      : '')).join('');
+    const lay = layoutLanes(days, adItems, 99);
+    const rows = Math.max(1, lay.lanes);
     allday = `
       <div class="cal-allday" style="--ad-rows:${rows}">
         <div class="cal-gutter cal-ad-label" style="grid-row:1 / span ${rows}">ganzt.</div>
-        ${lay.placed.map((p) => alldayBarHtml(p, mode === 'week')).join('')}${more}
+        ${lay.placed.map(alldayBarHtml).join('')}
       </div>`;
   }
 
@@ -2047,7 +2001,7 @@ function gridHtml(state, days, byDay, today) {
 
   const cols = days.map((d) => {
     const timed = (byDay.get(d) || []).filter((it) => !it.allDay);
-    const blocks = layoutDay(timed).map((x) => blockHtml(x, mode, hh, range, today, nowMin)).join('');
+    const blocks = layoutDay(timed).map((x) => blockHtml(x, hh, range, today, nowMin)).join('');
     const nowLine = d === today && nowMin >= range.lo * 60 && nowMin <= range.hi * 60
       ? `<div class="cal-now" style="top:${(((nowMin - range.lo * 60) / 60) * hh).toFixed(1)}px" aria-hidden="true"></div>`
       : '';
@@ -2058,7 +2012,7 @@ function gridHtml(state, days, byDay, today) {
     range,
     hh,
     html: `
-      <div class="cal-grid ${mode === 'day' ? 'is-day' : 'is-week'}" style="--hh:${hh}px;--cols:${days.length}">
+      <div class="cal-grid is-day" style="--hh:${hh}px;--cols:${days.length}">
         <div class="cal-scroll">
           <div class="cal-top">
             <div class="cal-head"><div class="cal-gutter"></div>${heads}</div>
@@ -2112,93 +2066,6 @@ function layoutDay(items) {
 
 // ---------- Rendering: Wochenübersicht ----------
 
-function weekSummaryHtml(events) {
-  if (!events.length) {
-    return `
-      <section class="section">
-        <div class="card pad cal-empty">
-          <div class="empty">
-            <div class="empty-icon">${ic('calendar', 28)}</div>
-            <div class="empty-title">Noch nichts geplant</div>
-            <div class="empty-text">Trag deine Vorlesungen als wöchentliche Termine ein – dann siehst du hier, wie sich deine Woche verteilt.</div>
-            <div class="hstack gap-2 mt-3 cal-empty-actions">
-              <button type="button" class="btn primary" data-act="new-uni">${ic('book')}Vorlesung eintragen</button>
-              <button type="button" class="btn ghost" data-act="new">${ic('plus')}Termin</button>
-            </div>
-          </div>
-        </div>
-      </section>`;
-  }
-
-  const mins = Object.fromEntries(CAT_IDS.map((c) => [c, 0]));
-  events.forEach((e) => {
-    if (e.allDay) return;
-    mins[e.cat] += Math.max(0, endMinOf(e) - timeToMin(e.start));
-  });
-  const rows = CATEGORIES.filter((c) => mins[c.id] > 0).sort((a, b) => mins[b.id] - mins[a.id]);
-  const total = rows.reduce((s, c) => s + mins[c.id], 0);
-  const maxMin = Math.max(1, ...rows.map((c) => mins[c.id]));
-  const allDayCount = distinctCount(events.filter((e) => e.allDay));
-  const workouts = new Set(events.filter(isWorkoutEv).map((e) => String(e.workoutId))).size;
-
-  const line = rows.map((c) => `${c.label} ${fmtHours(mins[c.id])}`).join(' · ');
-  const rowHtml = rows.map((c) => `
-    <div class="cal-sum-row" data-cat="${c.id}">
-      <span class="cal-sum-label"><span class="cat-dot" data-cat="${c.id}"></span>${esc(c.label)}</span>
-      <span class="cal-sum-bar"><span style="width:${((mins[c.id] / maxMin) * 100).toFixed(1)}%"></span></span>
-      <span class="cal-sum-val num">${fmtHours(mins[c.id])}</span>
-    </div>`).join('');
-
-  const notes = [];
-  if (workouts) notes.push(`${workouts} ${workouts === 1 ? 'Training' : 'Trainings'}`);
-  if (allDayCount) notes.push(`${allDayCount} ganztägig`);
-
-  return `
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">Wochenübersicht</h2>
-        <span class="muted small num">${total ? `${fmtHours(total)} verplant` : ''}</span>
-      </div>
-      <div class="card pad cal-sum">
-        ${line ? `<p class="cal-sum-line">${esc(line)}</p>` : '<p class="cal-sum-line muted">Keine Termine mit Uhrzeit diese Woche.</p>'}
-        ${rowHtml ? `<div class="cal-sum-rows">${rowHtml}</div>` : ''}
-        ${notes.length ? `<p class="tiny dim cal-sum-foot">${esc(notes.join(' · '))}</p>` : ''}
-      </div>
-    </section>`;
-}
-
-/** „Demnächst“: Klausuren (60 Tage) und Geburtstage (30 Tage). */
-function upcomingHtml(today) {
-  const exams = examsBetween(today, addDays(today, 60)).filter((x) => (x._spanStart || x.date) >= today).slice(0, 3);
-  const bdays = upcomingBirthdays(30, today).slice(0, 4);
-  if (!exams.length && !bdays.length) return '';
-  const examRows = exams.map((x) => {
-    const n = daysBetween(today, x._spanStart || x.date);
-    return `
-      <button type="button" class="list-item tappable cal-exam" data-act="edit" data-id="${esc(x.id)}" data-date="${esc(x.date)}">
-        <span class="li-icon" data-cat="exam">${ic('graduation-cap')}</span>
-        <span class="li-main"><span class="li-title">${esc(examCountdown(x, today))}</span><span class="li-sub">${esc([shortDay(x._spanStart || x.date), x.allDay ? '' : `${x._start} Uhr`].filter(Boolean).join(' · '))}</span></span>
-        <span class="li-end">${countdownBadge(n)}</span>
-      </button>`;
-  }).join('');
-  const bdayRows = bdays.map((b) => {
-    const n = daysBetween(today, b.date);
-    return `
-      <button type="button" class="list-item tappable" data-act="edit" data-id="${esc(b.id)}" data-date="${esc(b.date)}">
-        <span class="li-icon" data-cat="birthday">${ic('cake')}</span>
-        <span class="li-main"><span class="li-title">${esc(b.title)}${b._age ? ` <span class="muted">wird ${b._age}</span>` : ''}</span><span class="li-sub">${esc(`${shortDay(b.date)} · ${countdownText(n)}`)}</span></span>
-      </button>`;
-  }).join('');
-  return `
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">Demnächst</h2>
-        ${bdays.length ? `<button type="button" data-act="bday-list">Geburtstage${ic('chevron-right', 16)}</button>` : ''}
-      </div>
-      <div class="list">${examRows}${bdayRows}</div>
-    </section>`;
-}
-
 function countdownBadge(n) {
   if (n <= 0) return '<span class="cal-cd today"><span class="cal-cd-n">Heute</span></span>';
   if (n === 1) return '<span class="cal-cd soon"><span class="cal-cd-n">Morgen</span></span>';
@@ -2207,13 +2074,24 @@ function countdownBadge(n) {
 
 // ---------- Rendering: Monat (endlos) ----------
 
-function monthSectionHtml(key, ws, today, sel) {
+/** Leerer Monat mit fester Höhe (--rows). Tage und Termine kommen erst beim Annähern (fillMonth). */
+function monthSectionHtml(key, ws, today) {
   const first = `${key}-01`;
-  const last = endOfMonth(first);
-  const lead = colOf(first, ws);
-  const nDays = Number(last.slice(8, 10));
-  const rows = Math.ceil((lead + nDays) / 7);
+  const rows = Math.ceil((colOf(first, ws) + Number(endOfMonth(first).slice(8, 10))) / 7);
   const [y, m] = key.split('-').map(Number);
+  const isCur = key === monthKey(today);
+  const showYear = String(y) !== today.slice(0, 4);
+  return `
+    <section class="cal-ms${isCur ? ' current' : ''}" data-month="${key}" style="--rows:${rows}" aria-label="${esc(`${MONTHS[m - 1]} ${y}`)}">
+      <h2 class="cal-ms-title"><span>${MONTHS[m - 1]}</span>${showYear ? ` <span class="cal-ms-y">${y}</span>` : ''}</h2>
+      <div class="cal-ms-grid"></div>
+    </section>`;
+}
+
+function monthGridHtml(key, ws, today, sel) {
+  const first = `${key}-01`;
+  const lead = colOf(first, ws);
+  const rows = Math.ceil((lead + Number(endOfMonth(first).slice(8, 10))) / 7);
   let html = '';
   for (let r = 0; r < rows; r++) {
     const rowStart = addDays(first, r * 7 - lead);
@@ -2226,30 +2104,19 @@ function monthSectionHtml(key, ws, today, sel) {
     }
     html += `<div class="cal-wk" data-from="${rowStart}">${cells}<div class="cal-wk-fill" aria-hidden="true"></div></div>`;
   }
-  const isCur = key === monthKey(today);
-  const showYear = String(y) !== today.slice(0, 4);
-  return `
-    <section class="cal-ms${isCur ? ' current' : ''}" data-month="${key}" aria-label="${esc(`${MONTHS[m - 1]} ${y}`)}">
-      <h2 class="cal-ms-title"><span>${MONTHS[m - 1]}</span>${showYear ? ` <span class="cal-ms-y">${y}</span>` : ''}</h2>
-      <div class="cal-ms-grid">${html}</div>
-    </section>`;
-}
-
-function monthsHtml(fromKey, toKey, ws, today, sel) {
-  let html = '';
-  let k = fromKey;
-  let guard = 0;
-  while (k <= toKey && guard < 600) {
-    html += monthSectionHtml(k, ws, today, sel);
-    k = monthOffset(k, 1);
-    guard++;
-  }
   return html;
 }
 
-/** Füllt eine Monats-Section mit Balken, Termin-Labels und Lernplan-Fächern. */
-function fillMonth(section) {
+function monthsHtml(fromKey, toKey, ws, today) {
+  let html = '';
+  for (let k = fromKey; k <= toKey; k = monthOffset(k, 1)) html += monthSectionHtml(k, ws, today);
+  return html;
+}
+
+/** Füllt eine Monats-Section mit Tagen, Balken, Termin-Labels und Lernplan-Fächern. */
+function fillMonth(section, { ws, today, sel }) {
   const key = section.dataset.month;
+  if (!section.dataset.filled) section.querySelector('.cal-ms-grid').innerHTML = monthGridHtml(key, ws, today, sel);
   const first = `${key}-01`;
   const last = endOfMonth(first);
   const occs = eventsBetween(first, last);
@@ -2458,7 +2325,9 @@ export default {
     let gridMeta = null;
 
     // Monats-Zustand (endloses Scrollen)
-    const M = { root: null, first: '', last: '', io: null, ws: 1, today: '', visible: '', ready: false, raf: 0 };
+    const M = { root: null, sections: [], first: '', last: '', io: null, ws: 1, today: '', visible: '', raf: 0 };
+    // Solange ein Sheet offen ist, sperrt ui.js das Scrollen (body fixed → scrollY = 0): Position dann nicht auswerten.
+    const scrollLocked = () => document.body.classList.contains('sheet-open');
 
     root.innerHTML = `
       <header class="view-header cal-header"></header>
@@ -2467,12 +2336,6 @@ export default {
     const headerEl = root.querySelector('.cal-header');
     const mainEl = root.querySelector('.cal-main');
     const fabEl = root.querySelector('.fab');
-
-    const range = () => {
-      if (state.mode === 'day') return { from: state.cursor, to: state.cursor };
-      const from = startOfWeek(state.cursor, state.weekStart);
-      return { from, to: addDays(from, 6) };
-    };
 
     const syncHash = () => {
       const showDate = state.mode !== 'study' && state.cursor !== todayISO();
@@ -2489,21 +2352,20 @@ export default {
 
     const headerHeight = () => headerEl.getBoundingClientRect().height || 0;
 
-    const observeSections = (list) => {
-      list.forEach((s) => {
-        if (M.io) M.io.observe(s);
-        else fillMonth(s);
-      });
-    };
+    const fill = (section) => fillMonth(section, { ws: M.ws, today: M.today, sel: state.cursor });
 
     const teardownMonth = () => {
       if (M.io) { M.io.disconnect(); M.io = null; }
       if (M.raf) { cancelAnimationFrame(M.raf); M.raf = 0; }
       M.root = null;
-      M.ready = false;
+      M.sections = [];
       M.visible = '';
     };
 
+    /**
+     * Alle Monate stehen von Anfang an als leere Blöcke mit fester Höhe da. So muss beim Scrollen nie
+     * etwas darüber eingefügt werden – das hat die Position früher um Jahre verschoben.
+     */
     const buildMonths = (anchorKey) => {
       teardownMonth();
       const today = todayISO();
@@ -2511,65 +2373,41 @@ export default {
       M.root = mainEl.firstElementChild;
       M.ws = state.weekStart;
       M.today = today;
-      M.first = monthOffset(anchorKey, -MONTHS_BACK) < MIN_MONTH ? MIN_MONTH : monthOffset(anchorKey, -MONTHS_BACK);
-      M.last = monthOffset(anchorKey, MONTHS_AHEAD) > MAX_MONTH ? MAX_MONTH : monthOffset(anchorKey, MONTHS_AHEAD);
-      M.root.innerHTML = monthsHtml(M.first, M.last, M.ws, today, state.cursor);
-      if (typeof IntersectionObserver === 'function') {
-        M.io = new IntersectionObserver((entries) => {
-          entries.forEach((en) => {
-            if (en.isIntersecting && en.target.isConnected && !en.target.dataset.filled) fillMonth(en.target);
-          });
-        }, { rootMargin: '900px 0px 900px 0px' });
-      }
-      observeSections(Array.from(M.root.children));
+      M.first = monthOffset(anchorKey, -12 * YEARS_AROUND);
+      M.last = monthOffset(anchorKey, 12 * YEARS_AROUND);
+      M.root.innerHTML = monthsHtml(M.first, M.last, M.ws, today);
+      M.sections = Array.from(M.root.children);
+      M.io = new IntersectionObserver((entries) => {
+        entries.forEach((en) => {
+          const sec = en.target;
+          if (en.isIntersecting) {
+            if (!sec.dataset.filled) fill(sec);
+          } else if (sec.dataset.filled) {
+            sec.querySelector('.cal-ms-grid').innerHTML = '';
+            delete sec.dataset.filled;
+          }
+        });
+      }, { rootMargin: '1200px 0px 1200px 0px' });
+      M.sections.forEach((sec) => M.io.observe(sec));
     };
 
-    /** 12 Monate vorn (dir < 0, mit Scroll-Ausgleich) oder hinten anhängen. */
-    const extendMonths = (dir) => {
-      if (!M.root) return false;
-      const today = todayISO();
-      if (dir < 0) {
-        if (M.first <= MIN_MONTH) return false;
-        let newFirst = monthOffset(M.first, -MONTH_CHUNK);
-        if (newFirst < MIN_MONTH) newFirst = MIN_MONTH;
-        const anchor = M.root.firstElementChild;
-        const top0 = anchor ? anchor.getBoundingClientRect().top : 0;
-        M.root.insertAdjacentHTML('afterbegin', monthsHtml(newFirst, monthOffset(M.first, -1), M.ws, today, state.cursor));
-        M.first = newFirst;
-        if (anchor) {
-          const delta = anchor.getBoundingClientRect().top - top0;
-          if (delta) window.scrollBy(0, delta);
-          const added = [];
-          for (let el = M.root.firstElementChild; el && el !== anchor; el = el.nextElementSibling) added.push(el);
-          observeSections(added);
-        }
-        return true;
-      }
-      if (M.last >= MAX_MONTH) return false;
-      let newLast = monthOffset(M.last, MONTH_CHUNK);
-      if (newLast > MAX_MONTH) newLast = MAX_MONTH;
-      const lastEl = M.root.lastElementChild;
-      M.root.insertAdjacentHTML('beforeend', monthsHtml(monthOffset(M.last, 1), newLast, M.ws, today, state.cursor));
-      M.last = newLast;
-      const added = [];
-      for (let el = lastEl ? lastEl.nextElementSibling : M.root.firstElementChild; el; el = el.nextElementSibling) added.push(el);
-      observeSections(added);
-      return true;
-    };
+    const monthSection = (key) => M.sections.find((sec) => sec.dataset.month === key) || null;
 
     const visibleMonthKey = () => {
-      if (!M.root) return '';
+      if (!M.sections.length) return '';
       const limit = headerEl.getBoundingClientRect().bottom + 80;
-      let key = '';
-      for (let s = M.root.firstElementChild; s; s = s.nextElementSibling) {
-        if (s.getBoundingClientRect().top <= limit) key = s.dataset.month;
-        else break;
+      let lo = 0;
+      let hi = M.sections.length - 1;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (M.sections[mid].getBoundingClientRect().top <= limit) lo = mid;
+        else hi = mid - 1;
       }
-      return key || (M.root.firstElementChild ? M.root.firstElementChild.dataset.month : '');
+      return M.sections[lo].dataset.month;
     };
 
     const updateMonthHeader = () => {
-      if (state.mode !== 'month' || !M.root) return;
+      if (state.mode !== 'month' || !M.root || scrollLocked()) return;
       const key = visibleMonthKey();
       if (!key) return;
       const todayBtn = headerEl.querySelector('[data-act="today"]');
@@ -2585,19 +2423,16 @@ export default {
 
     const scrollToMonth = (key, smooth = false) => {
       if (!M.root) return;
-      let guard = 0;
-      while (key < M.first && guard++ < 40 && extendMonths(-1));
-      guard = 0;
-      while (key > M.last && guard++ < 40 && extendMonths(1));
-      const sec = M.root.querySelector(`[data-month="${key}"]`);
-      if (!sec) return;
-      const y = window.scrollY + sec.getBoundingClientRect().top - headerHeight() + 1;
-      const near = Math.abs(sec.getBoundingClientRect().top) < window.innerHeight * 2.5;
-      try {
-        window.scrollTo({ top: Math.max(0, y), behavior: smooth && near ? 'smooth' : 'auto' });
-      } catch (e) {
-        window.scrollTo(0, Math.max(0, y));
-      }
+      if (key < M.first || key > M.last) buildMonths(key);
+      const idx = M.sections.indexOf(monthSection(key));
+      if (idx === -1) return;
+      // Ziel sofort füllen, damit beim Öffnen und Springen kein leerer Monat aufblitzt.
+      M.sections.slice(Math.max(0, idx - 1), idx + 3).forEach((sec) => { if (!sec.dataset.filled) fill(sec); });
+      const top = M.sections[idx].getBoundingClientRect().top;
+      const y = window.scrollY + top - headerHeight() + 1;
+      const near = Math.abs(top) < window.innerHeight * 2.5;
+      window.scrollTo({ top: Math.max(0, y), behavior: smooth && near ? 'smooth' : 'auto' });
+      updateMonthHeader(); // nach einem Neuaufbau kann die Position gleich bleiben → kein scroll-Ereignis
     };
 
     const selectDay = (day) => {
@@ -2608,21 +2443,18 @@ export default {
     };
 
     const onScroll = () => {
-      if (M.raf || state.mode !== 'month' || !M.root) return;
+      if (M.raf || state.mode !== 'month' || !M.root || scrollLocked()) return;
       M.raf = requestAnimationFrame(() => {
         M.raf = 0;
-        if (!alive || state.mode !== 'month' || !M.root || !M.ready) return;
-        const y = window.scrollY;
-        if (y < 1400) extendMonths(-1);
-        else if (document.documentElement.scrollHeight - y - window.innerHeight < 1800) extendMonths(1);
-        updateMonthHeader();
+        if (alive && !scrollLocked()) updateMonthHeader();
       });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
 
     const renderMonthMode = () => {
       const today = todayISO();
-      const needBuild = !M.root || !M.root.isConnected || M.ws !== state.weekStart || M.today !== today;
+      const stale = M.ws !== state.weekStart || M.today !== today;
+      const needBuild = !M.root || !M.root.isConnected || (stale && !scrollLocked());
       const anchor = M.root && M.visible ? M.visible : monthKey(state.cursor);
       headerEl.innerHTML = headerHtml(state, {
         title: fmtDate(`${anchor}-01`, 'month'),
@@ -2634,13 +2466,11 @@ export default {
       if (needBuild) {
         buildMonths(anchor);
         scrollToMonth(anchor);
-        M.ready = true;
-        requestAnimationFrame(() => { if (alive && M.root) updateMonthHeader(); });
       } else {
-        M.root.querySelectorAll('.cal-ms[data-filled]').forEach(fillMonth);
+        M.root.querySelectorAll('.cal-ms[data-filled]').forEach(fill);
         selectDay(state.cursor);
       }
-      M.visible = '';
+      if (!scrollLocked()) M.visible = '';
       updateMonthHeader();
     };
 
@@ -2670,37 +2500,29 @@ export default {
         return;
       }
 
-      // Tag & Woche
+      // Tag
       const oldScroll = mainEl.querySelector('.cal-scroll');
       const keepHour = oldScroll && gridMeta && !state.autoScroll
         ? gridMeta.range.lo + oldScroll.scrollTop / gridMeta.hh
         : null;
 
-      const r = range();
-      const events = eventsBetween(r.from, r.to);
-      const byDay = new Map(rangeDays(r.from, r.to).map((d) => [d, []]));
-      events.forEach((it) => { if (byDay.has(it.date)) byDay.get(it.date).push(it); });
-      const info = navInfo(state, today, r, distinctCount(events));
-      headerEl.innerHTML = headerHtml(state, info);
+      const day = state.cursor;
+      const events = eventsBetween(day, day).filter((it) => it.date === day);
+      const study = studyBetween(day, day);
+      headerEl.innerHTML = headerHtml(state, navInfo(state, today, distinctCount(events)));
 
-      const days = rangeDays(r.from, r.to);
-      const grid = gridHtml(state, days, byDay, today);
+      const grid = gridHtml(day, new Map([[day, events]]), today);
       gridMeta = grid;
       let html = grid.html;
-      if (state.mode === 'week') {
-        html += weekSummaryHtml(events) + upcomingHtml(today);
-      } else {
-        const study = studyBetween(state.cursor, state.cursor);
-        if (study.length) {
-          html += `
+      if (study.length) {
+        html += `
             <section class="section">
               <div class="section-head"><h2 class="section-title">Lernplan</h2></div>
               <div class="list">${study.map((s) => studyRowHtml(s)).join('')}</div>
             </section>`;
-        }
-        if (!(byDay.get(state.cursor) || []).length && !study.length) {
-          html += `<p class="cal-day-empty small muted">${ic('sparkles', 16)}<span>Nichts geplant. Tippe ins Raster, um einen Termin anzulegen.</span></p>`;
-        }
+      }
+      if (!events.length && !study.length) {
+        html += `<p class="cal-day-empty small muted">${ic('sparkles', 16)}<span>Nichts geplant. Tippe ins Raster, um einen Termin anzulegen.</span></p>`;
       }
       mainEl.innerHTML = `<div class="cal-content${state.anim ? ` ${state.anim}` : ''}">${html}</div>`;
       state.anim = '';
@@ -2709,7 +2531,7 @@ export default {
       if (scroller && gridMeta) {
         let targetHour;
         if (state.autoScroll) {
-          if (days.includes(today)) {
+          if (day === today) {
             targetHour = nowMinutes() / 60 - 1;
           } else {
             const timed = events.filter((it) => !it.allDay);
@@ -2737,7 +2559,6 @@ export default {
         return;
       }
       if (state.mode === 'day') state.cursor = addDays(state.cursor, dir);
-      else if (state.mode === 'week') state.cursor = addDays(state.cursor, dir * 7);
       else return;
       state.anim = dir > 0 ? 'anim-next' : 'anim-prev';
       haptic(6);
@@ -2836,7 +2657,6 @@ export default {
         case 'next': step(1); break;
         case 'today': goToday(); break;
         case 'menu': haptic(6); openMenu(); break;
-        case 'open-day': openDay(el.dataset.day); break;
         case 'day': {
           const day = el.dataset.day;
           if (!isValidISO(day)) break;
@@ -2853,9 +2673,6 @@ export default {
           break;
         case 'new':
           openEventSheet({ date: isValidISO(el.dataset.day) ? el.dataset.day : state.cursor, start: nextFullHour() });
-          break;
-        case 'new-uni':
-          openEventSheet({ date: state.cursor, start: '10:00', preset: { cat: 'uni', repeat: 'weekly' } });
           break;
         case 'edit':
           openEdit(el.dataset.id, el.dataset.date);
@@ -2920,10 +2737,10 @@ export default {
       }
     }));
 
-    // Wischen links/rechts → vor/zurück (nur Tag & Woche).
+    // Wischen links/rechts → vor/zurück (nur Tag).
     let touch = null;
     const onTouchStart = (e) => {
-      if (e.touches.length !== 1 || (state.mode !== 'day' && state.mode !== 'week')) { touch = null; return; }
+      if (e.touches.length !== 1 || state.mode !== 'day') { touch = null; return; }
       const t = e.touches[0];
       touch = { x: t.clientX, y: t.clientY, t: Date.now() };
     };

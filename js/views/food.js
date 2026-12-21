@@ -1,24 +1,25 @@
-// Ernährung (V2): Segmente „Heute | Statistik | Vorrat“.
-// Heute: Kalorien-Ring & Makros, einklappbare Mahlzeiten, Gerichte mit Zutaten, „Meine Gerichte“,
-// Ein-Tipp-Favoriten, Foto-Schätzung über die Claude-App (ohne KI in der App), Getränke- & Supplement-Karte.
-// Statistik/Vorrat kommen aus den Modulen von Agent 6 (dynamisch geladen; fehlt eins, wird der Bereich ausgeblendet).
+// Ernährung: Segmente „Heute | Statistik | Vorrat“.
+// Heute: Kalorien-Ring & Makros, ein aufklappbarer Tag mit den vier Mahlzeiten, Gerichte mit Zutaten,
+// „Meine Gerichte“, Ein-Tipp-Favoriten, Vorschläge, Getränke- & Supplement-Karte.
+// Ein Gericht (Idee, eigenes Gericht, Favorit) öffnet immer dieselbe Ansicht: openDish → openDishEditor('cook').
+// Statistik/Vorrat/Karten liegen in food-*.js (dynamisch geladen; fehlt eins, wird der Bereich ausgeblendet).
 import { store } from '../core/store.js';
 import {
   esc, on, openSheet, confirmDialog, toast, formSheet, actionSheet, fmt, debounce, haptic, buildHash
 } from '../core/ui.js';
 import { icon } from '../core/icons.js';
-import { ring, bars, progress } from '../core/charts.js';
+import { ring, progress } from '../core/charts.js';
 import {
-  todayISO, addDays, addMonths, startOfWeek, startOfMonth, endOfMonth, rangeDays, fmtDate,
-  weekdayShort, weekdayLong, isValidISO, nowTime, timeToMin, isoWeek, monthShort
+  todayISO, addDays, fmtDate, weekdayShort, weekdayLong, isValidISO, nowTime, timeToMin
 } from '../core/date.js';
 import { resolveGoals } from '../core/goals.js';
 import { putImage, getImageURL, deleteImage, mediaSupported } from '../core/media.js';
 import {
-  searchFoods, findFood, calcNutrition, ideasFor, normalizeText, fitsDiet, sumNutrition, per100From
+  searchFoods, findFood, calcNutrition, ideasFor, findIdea, normalizeText, fitsDiet, sumNutrition, per100From
 } from '../data/foods.js';
 import { lookupBarcode, searchOnline } from '../services/foodapi.js';
 import { scanBarcode, normalizeBarcode } from '../services/scanner.js';
+import { lastLogged, lastLoggedText } from './food-drinks.js';
 
 // ---------- Konstanten ----------
 
@@ -36,22 +37,6 @@ const TABS = [
   { id: 'pantry', label: 'Vorrat' }
 ];
 
-const RANGES = [
-  { id: 'week', label: 'Woche' },
-  { id: 'month', label: 'Monat' },
-  { id: '3m', label: '3 Monate' }
-];
-
-const SOURCE_LABELS = {
-  db: 'Datenbank',
-  off: 'Open Food Facts',
-  custom: 'Eigenes Lebensmittel',
-  quick: 'Schnell-Eintrag',
-  dish: 'Gericht',
-  estimate: 'Foto-Schätzung',
-  alcohol: 'Getränk'
-};
-
 const RECIPE_SORTS = [
   { id: 'recent', label: 'Zuletzt' },
   { id: 'rating', label: 'Beste' },
@@ -60,6 +45,9 @@ const RECIPE_SORTS = [
 ];
 
 const FACTORS = [0.5, 1, 1.5, 2];
+const DAY_IDEAS = 6;          // Vorschläge auf der Tagesansicht
+const QUICK_MINUTES = 15;
+const MUCH_PROTEIN = 30;      // g pro Gericht
 
 // Protein-Booster: typische proteinreiche Portionen aus der lokalen DB (werden nach Ernährungsweise gefiltert).
 const BOOSTERS = [
@@ -88,6 +76,7 @@ const BOOSTERS = [
 const MAX_GRAMS = 5000;
 const OPT_KEYS = ['sugar', 'fiber', 'salt'];
 const OPEN_KEY = 'la.food.openMeals';
+const DAY_FOLD = 'day';       // Klappzustand der Tageszeile, liegt neben den Mahlzeiten unter OPEN_KEY
 const STOPWORDS = new Set(['mit', 'und', 'ohne', 'der', 'die', 'das', 'den', 'dem', 'ein', 'eine', 'vom', 'von', 'auf', 'aus', 'in', 'im', 'a', 'la', 'al']);
 
 // Agent-6-Module (Statistik, Getränke, Supplements, Vorrat): lazy & fehlertolerant.
@@ -205,7 +194,7 @@ function dietSetting() {
   return d === 'vegetarian' || d === 'vegan' || d === 'pescetarian' ? d : null;
 }
 
-/** Online-Produkt (Open Food Facts) passt zur Ernährungsweise? '' = unbekannt → zeigen. */
+/** Online gefundenes Produkt passt zur Ernährungsweise? '' = unbekannt → zeigen. */
 function offFitsDiet(item, diet) {
   const d = item && item.diet;
   if (!diet || !d) return true;
@@ -288,7 +277,7 @@ function starsHTML(n, cls = '') {
 }
 
 function mealSegHTML(selected, cls = '') {
-  return `<div class="segmented sm ${cls}" role="radiogroup" aria-label="Mahlzeit">${MEALS.map((m) => `
+  return `<div class="segmented sm fd-meal-seg ${cls}" role="radiogroup" aria-label="Mahlzeit">${MEALS.map((m) => `
     <button type="button" role="radio" aria-checked="${m.id === selected}" class="${m.id === selected ? 'active' : ''}" data-act="meal" data-meal="${m.id}">${esc(m.short)}</button>`).join('')}
   </div>`;
 }
@@ -356,166 +345,6 @@ function saveOpenState(map) {
   } catch (e) { /* privater Modus o. Ä. – nur nicht merken */ }
 }
 
-// ---------- Foto-Schätzung: Prompt & Antwort-Parser ----------
-
-/** Fertige deutsche Frage für die Claude-App. */
-export function buildEstimatePrompt(description = '', diet = null) {
-  const desc = String(description || '').trim();
-  const dietLine = diet === 'vegan'
-    ? 'Hinweis: Ich esse vegan – Fleisch-, Fisch- oder Milchersatz ist also pflanzlich.\n'
-    : diet === 'vegetarian'
-      ? 'Hinweis: Ich esse vegetarisch (kein Fleisch, kein Fisch) – „Hack“, „Wurst“ o. Ä. ist also ein Veggie-Ersatz.\n'
-      : '';
-  return `Schätze bitte die Nährwerte für das Essen auf dem Foto, das ich dir mitschicke.
-Meine Beschreibung: ${desc || '(keine)'}
-${dietLine}Zerlege das Gericht in seine Zutaten. Schätze für jede Zutat die Menge in Gramm und die Nährwerte für genau diese Menge.
-Antworte NUR mit JSON, ohne weiteren Text und ohne Erklärungen, genau in diesem Format:
-{"name": "Name des Gerichts", "items": [{"name": "Zutat", "grams": 0, "kcal": 0, "protein": 0, "carbs": 0, "fat": 0, "sugar": 0, "fiber": 0, "salt": 0}]}
-Alle Zahlen als reine Zahlen mit Punkt als Dezimaltrenner (keine Einheiten). kcal in Kilokalorien, alle anderen Werte in Gramm.`;
-}
-
-function looseNum(v) {
-  if (v === null || v === undefined || v === '') return null;
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  const m = String(v).replace(/\s/g, '').match(/-?\d+(?:[.,]\d+)?/);
-  if (!m) return null;
-  const n = Number(m[0].replace(',', '.'));
-  return Number.isFinite(n) ? n : null;
-}
-
-function pick(obj, keys) {
-  if (!obj || typeof obj !== 'object') return undefined;
-  for (const k of keys) {
-    if (obj[k] !== undefined && obj[k] !== null && obj[k] !== '') return obj[k];
-  }
-  const lower = {};
-  Object.keys(obj).forEach((k) => { lower[normalizeText(k).replace(/\s/g, '')] = obj[k]; });
-  for (const k of keys) {
-    const v = lower[normalizeText(k).replace(/\s/g, '')];
-    if (v !== undefined && v !== null && v !== '') return v;
-  }
-  return undefined;
-}
-
-/** Alle ausgeglichenen {…}/[…]-Blöcke eines Textes (String-sicher), größte zuerst. */
-function jsonBlocks(text) {
-  const out = [];
-  const s = String(text);
-  for (let i = 0; i < s.length; i++) {
-    const open = s[i];
-    if (open !== '{' && open !== '[') continue;
-    const close = open === '{' ? '}' : ']';
-    let depth = 0;
-    let inStr = false;
-    let escNext = false;
-    for (let j = i; j < s.length; j++) {
-      const ch = s[j];
-      if (inStr) {
-        if (escNext) escNext = false;
-        else if (ch === '\\') escNext = true;
-        else if (ch === '"') inStr = false;
-        continue;
-      }
-      if (ch === '"') inStr = true;
-      else if (ch === open) depth++;
-      else if (ch === close) {
-        depth--;
-        if (depth === 0) {
-          out.push(s.slice(i, j + 1));
-          break;
-        }
-      }
-    }
-    if (out.length >= 12) break;
-  }
-  return out.sort((a, b) => b.length - a.length);
-}
-
-function tryJSON(str) {
-  try {
-    return JSON.parse(str);
-  } catch (e) { /* weiter mit Reparatur */ }
-  let s = str
-    .replace(/\/\/[^\n"]*$/gm, '')                       // Zeilenkommentare
-    .replace(/,\s*([}\]])/g, '$1')                       // Kommas vor Klammern
-    .replace(/(:\s*-?\d+),(\d+)(?=\s*[,}\]\n])/g, '$1.$2') // deutsche Dezimalkommas
-    .replace(/([{,]\s*)([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)\s*:/g, '$1"$2":'); // Schlüssel ohne Anführungszeichen
-  try {
-    return JSON.parse(s);
-  } catch (e) { /* noch ein Versuch */ }
-  s = s.replace(/'([^'\n]*)'/g, '"$1"');
-  try {
-    return JSON.parse(s);
-  } catch (e) {
-    return undefined;
-  }
-}
-
-function normalizeEstimate(obj) {
-  if (!obj || typeof obj !== 'object') return null;
-  let name = '';
-  let rawItems;
-  if (Array.isArray(obj)) {
-    rawItems = obj;
-  } else {
-    name = String(pick(obj, ['name', 'gericht', 'title', 'titel', 'dish']) || '').trim();
-    rawItems = pick(obj, ['items', 'zutaten', 'ingredients', 'bestandteile', 'komponenten']);
-    if (!Array.isArray(rawItems)) {
-      rawItems = looseNum(pick(obj, ['kcal', 'calories', 'kalorien', 'energie', 'energy'])) !== null ? [obj] : [];
-    }
-  }
-  const clamp = (v, max) => (v === null ? null : Math.max(0, Math.min(max, v)));
-  const items = rawItems.map((it) => {
-    if (!it || typeof it !== 'object') return null;
-    const itemName = String(pick(it, ['name', 'zutat', 'ingredient', 'lebensmittel', 'bezeichnung']) || '').trim();
-    const grams = clamp(looseNum(pick(it, ['grams', 'gramm', 'g', 'menge', 'amount', 'weight', 'gewicht', 'grams_g'])), MAX_GRAMS);
-    const kcal = clamp(looseNum(pick(it, ['kcal', 'calories', 'kalorien', 'energie', 'energy'])), 10000);
-    const val = (keys) => clamp(looseNum(pick(it, keys)), 1000);
-    const out = {
-      name: itemName.slice(0, 80),
-      grams: grams === null ? 0 : r1(grams),
-      kcal: kcal === null ? null : Math.round(kcal),
-      protein: val(['protein', 'eiweiss', 'eiweiß', 'proteine']),
-      carbs: val(['carbs', 'kohlenhydrate', 'kh', 'carbohydrates']),
-      fat: val(['fat', 'fett', 'fette']),
-      sugar: val(['sugar', 'zucker', 'sugars']),
-      fiber: val(['fiber', 'ballaststoffe', 'fibre', 'ballaststoff']),
-      salt: val(['salt', 'salz'])
-    };
-    if (!out.name && rawItems.length === 1) out.name = name || 'Gericht';
-    if (!out.name) return null;
-    if (out.kcal === null && !out.grams && out.protein === null) return null;
-    return out;
-  }).filter(Boolean);
-  if (!items.length) return null;
-  return { name: name.slice(0, 80), items };
-}
-
-/** Robust: JSON aus Claude-Antwort lesen (auch im Markdown-Codeblock / mit Text drumherum). → { name, items } | null */
-export function parseEstimate(text) {
-  const raw = String(text || '')
-    .replace(/[\u201C\u201D\u201E\u201F\u2033\u00AB\u00BB]/g, '"')
-    .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'")
-    .replace(/\u00A0/g, ' ');
-  if (!raw.trim()) return null;
-  const candidates = [];
-  const fence = /```[a-zA-Z]*\s*([\s\S]*?)```/g;
-  let m;
-  while ((m = fence.exec(raw)) !== null) candidates.push(m[1]);
-  candidates.push(raw);
-  for (const c of candidates) {
-    const direct = tryJSON(c.trim());
-    const fromDirect = direct !== undefined ? normalizeEstimate(direct) : null;
-    if (fromDirect) return fromDirect;
-    for (const block of jsonBlocks(c)) {
-      const parsed = tryJSON(block);
-      const res = parsed !== undefined ? normalizeEstimate(parsed) : null;
-      if (res) return res;
-    }
-  }
-  return null;
-}
-
 // ---------- Gerichte: Zutaten-Modell ----------
 // Gespeicherte Zutat (foodLog.items / recipes.items):
 // { name, grams, per100:{kcal,protein,carbs,fat,(sugar,fiber,salt)} | null, kcal, protein, carbs, fat, (sugar, fiber, salt), source, ref }
@@ -562,26 +391,6 @@ function itemFromCand(c, grams) {
   };
 }
 
-/** Zutat aus der Foto-Schätzung. */
-function itemFromEstimate(e) {
-  const values = {
-    kcal: Math.round(num(e.kcal)),
-    protein: r1(e.protein),
-    carbs: r1(e.carbs),
-    fat: r1(e.fat),
-    ...optFields(e)
-  };
-  const grams = r1(e.grams);
-  return {
-    name: e.name,
-    grams,
-    per100: grams > 0 ? per100From(values, grams) : null,
-    ...values,
-    source: 'estimate',
-    ref: null
-  };
-}
-
 /** Zutat für die Speicherung (ohne Editor-Felder). */
 function cleanItem(it) {
   const out = {
@@ -623,7 +432,7 @@ function dishFields(items) {
   };
 }
 
-function dishEntry({ name, items, meal, date, recipeId = null }) {
+function dishEntry({ name, items, meal, date, recipeId = null, ideaId = null }) {
   const f = dishFields(items);
   const entry = {
     date,
@@ -643,6 +452,7 @@ function dishEntry({ name, items, meal, date, recipeId = null }) {
     time: nowTime()
   };
   if (recipeId) entry.recipeId = recipeId;
+  if (ideaId) entry.ideaId = ideaId;
   return entry;
 }
 
@@ -652,6 +462,132 @@ function recipeItems(r) {
 
 function recipeTotals(r) {
   return itemsTotals(recipeItems(r));
+}
+
+// ---------- Ideen, eigene Varianten & „Zuletzt gegessen“ ----------
+// Ein Gericht in recipes mit ideaId ist an eine Idee aus foods.js geknüpft. Weichen seine Zutaten ab,
+// ist es „Deine Variante“ und ersetzt in Vorschlägen und Detail die Originalwerte.
+
+function ideaItems(idea) {
+  return (idea && Array.isArray(idea.items) ? idea.items : []).map((it) => {
+    const f = findFood(it.foodId);
+    return f ? itemFromCand(candFromDb(f), it.g) : null;
+  }).filter(Boolean);
+}
+
+/** Fingerabdruck von Zutaten und Mengen – zum Vergleich „geändert?“ (Reihenfolge egal). */
+export function itemsSignature(items) {
+  return (Array.isArray(items) ? items : [])
+    .map((it) => `${it.ref ? `${it.source}:${it.ref}` : normalizeText(it.name)}=${r1(it.grams) || Math.round(num(it.kcal))}`)
+    .sort()
+    .join('|');
+}
+
+function hasItems(r) {
+  return Boolean(r) && Array.isArray(r.items) && r.items.length > 0;
+}
+
+/** Gericht aus Meine Gerichte, das zu einer Idee gehört (das neueste) | null */
+function recipeForIdea(ideaId) {
+  return ideaId ? store.where('recipes', (r) => r.ideaId === ideaId && hasItems(r)).pop() || null : null;
+}
+
+/** Neues Gericht anlegen. Pro Idee gibt es höchstens ein verknüpftes Gericht. */
+function addRecipe(data) {
+  const { ideaId, ...rest } = data;
+  const link = ideaId && !recipeForIdea(ideaId) ? { ideaId } : {};
+  return store.add('recipes', {
+    rating: 0, photoId: '', note: '', timesCooked: 0, lastCooked: '', quick: false, ...rest, ...link
+  });
+}
+
+/** Einheitliche Zeile für Vorschläge. kcalLeft null = kein Budget. */
+function dishView(base, items, totals, kcalLeft) {
+  return {
+    ...base,
+    count: items.length,
+    itemText: items.map((it) => it.name).join(' '),
+    totals,
+    fits: kcalLeft === null || totals.kcal <= Math.max(0, kcalLeft)
+  };
+}
+
+/** Idee → Vorschlag; gibt es dazu eine eigene Variante, gelten deren Name, Zutaten und Nährwerte. */
+export function ideaView(idea, recipe = null, kcalLeft = null) {
+  const own = hasItems(recipe) ? recipeItems(recipe) : null;
+  const variant = Boolean(own) && itemsSignature(own) !== itemsSignature(ideaItems(idea));
+  return dishView({
+    kind: 'idea',
+    id: idea.id,
+    name: variant ? recipe.name || idea.name : idea.name,
+    meal: idea.meal,
+    time: num(idea.time),
+    cheap: (idea.tags || []).includes('günstig'),
+    variant,
+    saved: Boolean(own),
+    rating: recipe ? num(recipe.rating) : 0
+  }, variant ? own : idea.items, variant ? itemsTotals(own) : idea.totals, kcalLeft);
+}
+
+function recipeView(r, meal, kcalLeft) {
+  const items = recipeItems(r);
+  return dishView({
+    kind: 'recipe', id: r.id, name: r.name || 'Gericht', meal: meal || '', time: 0, cheap: false,
+    variant: false, rating: num(r.rating), timesCooked: num(r.timesCooked)
+  }, items, itemsTotals(items), kcalLeft);
+}
+
+/** Nach je zwei Ideen ein eigenes Gericht einstreuen, solange welche da sind. */
+export function interleave(ideas, own) {
+  const out = [];
+  const rest = own.slice();
+  ideas.forEach((idea, i) => {
+    out.push(idea);
+    if (i % 2 === 1 && rest.length) out.push(rest.shift());
+  });
+  return out.concat(rest);
+}
+
+/** Seite einer Liste, die am Ende wieder von vorn beginnt („Andere zeigen“). */
+export function pageOf(list, page, size) {
+  const n = list.length;
+  return Array.from({ length: Math.min(size, n) }, (_, i) => list[(page * size + i) % n]);
+}
+
+/**
+ * Vorschläge: Ideen (ggf. als eigene Variante) und nicht verknüpfte eigene Gerichte.
+ * → { ideas:[view], own:[view] }, own nach Bewertung und Häufigkeit sortiert.
+ */
+function dishSuggestions({ left, diet, meal = null, rotate = null }) {
+  const kcalLeft = Math.max(0, left.kcal);
+  const recipes = store.where('recipes', hasItems);
+  const linked = new Map(recipes.filter((r) => r.ideaId).map((r) => [r.ideaId, r]));
+  const ideas = ideasFor({ proteinLeft: Math.max(0, left.protein), kcalLeft, meal, diet, rotate })
+    .map((i) => ideaView(i, linked.get(i.id), kcalLeft));
+  const lastMeal = new Map();
+  store.where('foodLog', (e) => { if (e.recipeId) lastMeal.set(e.recipeId, mealOf(e)); return false; });
+  const own = recipes
+    .filter((r) => !r.quick && !(r.ideaId && findIdea(r.ideaId)))
+    .map((r) => recipeView(r, lastMeal.get(r.id), kcalLeft))
+    .filter((v) => !meal || !v.meal || v.meal === meal)
+    .sort((a, b) => b.rating - a.rating || b.timesCooked - a.timesCooked);
+  return { ideas, own };
+}
+
+/** Passt ein foodLog-Eintrag zu einem Gericht? Über recipeId/ideaId, bei alten Einträgen über den Namen.
+ *  Einträge, die zu einem anderen vorhandenen Gericht gehören, zählen trotz gleichem Namen nicht. */
+export function matchesDish(e, { recipeId = '', ideaId = '', names = [] }) {
+  if (recipeId && e.recipeId === recipeId) return true;
+  if (ideaId && e.ideaId === ideaId) return true;
+  if (!names.length || !names.includes(normalizeText(e.name))) return false;
+  return !(e.recipeId && store.get('recipes', e.recipeId)) && !(e.ideaId && findIdea(e.ideaId));
+}
+
+/** Freitext-Rezept (Notiz am Gericht) → Schritte; eigene Nummerierung wird entfernt. */
+export function noteSteps(note) {
+  return String(note || '').split('\n')
+    .map((l) => l.trim().replace(/^(?:\d{1,2}[.)]|[-•*])\s+/, ''))
+    .filter(Boolean);
 }
 
 function quickRecipes() {
@@ -853,15 +789,15 @@ function candLogKeys(c) {
 /** Map „source:ref“ → zuletzt gegessene Menge (g), inkl. Zutaten von Gerichten. */
 function buildLastGrams() {
   const map = new Map();
-  store.all('foodLog').forEach((e) => {
+  store.where('foodLog', (e) => {   // nur lesen, ohne Kopien – läuft bei jeder Sucheingabe
     if (isDish(e)) {
       e.items.forEach((it) => {
         if (it && it.ref && num(it.grams) > 0) map.set(`${it.source}:${it.ref}`, num(it.grams));
       });
-      return;
+    } else if (e.source !== 'quick' && e.source !== 'alcohol' && num(e.grams)) {
+      map.set(`${e.source}:${e.ref}`, num(e.grams));
     }
-    if (e.source === 'quick' || e.source === 'alcohol' || !num(e.grams)) return;
-    map.set(`${e.source}:${e.ref}`, num(e.grams));
+    return false;
   });
   return map;
 }
@@ -938,7 +874,9 @@ function favCands() {
 
 /** Zuletzt gegessen. ingredients:true → nur Lebensmittel mit Nährwerten (auch Zutaten aus Gerichten). */
 function recentCands(limit = 30, { ingredients = false } = {}) {
-  const logs = store.all('foodLog').sort((a, b) => num(b.createdAt) - num(a.createdAt));
+  const logs = [];   // Verweise statt Kopien (nur lesen); Reihenfolge = createdAt aufsteigend
+  store.where('foodLog', (e) => { logs.push(e); return false; });
+  logs.reverse();
   const seen = new Set();
   const out = [];
   const push = (c, grams) => {
@@ -1034,18 +972,25 @@ function boosterList(kcalLeft, diet) {
     .slice(0, 8);
 }
 
-function ideaRowHTML(idea) {
-  const m = mealInfo(idea.meal);
-  const over = idea.fits === false ? ' · <span class="fd-over">über Budget</span>' : '';
-  return `<button type="button" class="list-item tappable fd-idea" data-act="idea" data-idea="${esc(idea.id)}">
-    <span class="li-icon">${icon(m.icon, { size: 18 })}</span>
+/** Zeile für einen Vorschlag (Idee, eigene Variante oder eigenes Gericht). */
+function suggestionRowHTML(v) {
+  const own = v.kind === 'recipe';
+  const parts = [
+    v.variant ? 'Deine Variante' : own ? 'Eigenes Gericht' : '',
+    v.meal ? mealInfo(v.meal).label : '',
+    v.time ? `${fmt.int(v.time)} Min.` : '',
+    v.variant || own || v.time ? '' : plural(v.count, 'Zutat', 'Zutaten')
+  ].filter(Boolean).map(esc);
+  if (!v.fits) parts.push('<span class="fd-over">über Budget</span>');
+  return `<button type="button" class="list-item tappable fd-idea" data-act="open-dish" data-kind="${v.kind}" data-id="${esc(v.id)}">
+    <span class="li-icon">${icon(own ? 'chef-hat' : mealInfo(v.meal).icon, { size: 18 })}</span>
     <span class="li-main">
-      <span class="li-title wrap">${esc(idea.name)}</span>
-      <span class="li-sub">${esc(m.label)} · ${esc(plural(idea.items.length, 'Zutat', 'Zutaten'))}${over}</span>
+      <span class="li-title wrap">${esc(v.name)}</span>
+      <span class="li-sub">${v.rating ? `${starsHTML(v.rating)} · ` : ''}${parts.join(' · ')}</span>
     </span>
     <span class="li-end fd-two-line">
-      <span class="num fd-strong">${esc(fmt.kcal(idea.totals.kcal))}</span>
-      <span class="num fd-p">${esc(protTxt(idea.totals.protein))}</span>
+      <span class="num fd-strong">${esc(fmt.kcal(v.totals.kcal))}</span>
+      <span class="num fd-p">${esc(protTxt(v.totals.protein))}</span>
     </span>
   </button>`;
 }
@@ -1061,6 +1006,11 @@ function extrasLine(n) {
 function recipeThumbHTML(r, size = 'md') {
   const photo = r && r.photoId && mediaSupported() ? ` data-photo="${esc(r.photoId)}"` : '';
   return `<span class="fd-thumb ${size}"${photo} aria-hidden="true">${icon('chef-hat', { size: size === 'lg' ? 28 : 20 })}</span>`;
+}
+
+/** Rückmeldung nach dem Eintragen – nennt die Mahlzeit, weil der Tag zugeklappt sein kann. */
+function loggedText(entry) {
+  return `„${entry.name}“ → ${mealInfo(mealOf(entry)).label} · ${fmt.kcal(entry.kcal)}`;
 }
 
 function recipeMetaText(r) {
@@ -1086,13 +1036,10 @@ function mountFood(root, params) {
   const st = {
     tab: TABS.some((t) => t.id === tabParam) ? tabParam : (params.get('view') === 'history' ? 'stats' : 'today'),
     date: isValidISO(params.get('date')) ? params.get('date') : todayISO(),
-    range: RANGES.some((r) => r.id === params.get('range')) ? params.get('range') : 'week',
-    at: isValidISO(params.get('at')) ? params.get('at') : todayISO(),
-    legacyStats: false
   };
   let disposed = false;
   let addSheet = null;
-  let topList = [];
+  let ideaPage = 0;
   let recipeSort = 'recent';
   const offs = [];
   let cardCleanups = [];
@@ -1105,12 +1052,10 @@ function mountFood(root, params) {
   function syncUrl() {
     const t = todayISO();
     let p;
-    if (st.tab === 'stats') {
-      p = st.legacyStats
-        ? { tab: 'stats', range: st.range !== 'week' ? st.range : '', at: st.at !== t ? st.at : '' }
-        : { tab: 'stats', date: st.date !== t ? st.date : '' };
-    } else if (st.tab === 'pantry') {
+    if (st.tab === 'pantry') {
       p = { tab: 'pantry' };
+    } else if (st.tab === 'stats') {
+      p = { tab: 'stats', date: st.date !== t ? st.date : '' };
     } else {
       p = { date: st.date !== t ? st.date : '' };
     }
@@ -1178,13 +1123,13 @@ function mountFood(root, params) {
       queued = false;
       if (disposed) return;
       if (st.tab === 'today') renderDayParts();
-      else if (st.tab === 'stats' && st.legacyStats) renderLegacyStats();
     });
   }
 
   function setDate(iso) {
     if (!isValidISO(iso) || iso === st.date) return;
     st.date = iso;
+    ideaPage = 0;
     syncUrl();
     if (st.tab === 'today') {
       unmountSubs();
@@ -1243,44 +1188,48 @@ function mountFood(root, params) {
     const tot = sumNutrition(entries);
     const top = body.querySelector('[data-part="top"]');
     const meals = body.querySelector('[data-part="meals"]');
-    const ideas = body.querySelector('[data-part="ideas"]');
     if (top) {
       top.innerHTML = `${dateNavHTML()}${summaryHTML(tot, g, entries)}${quickFavsDayHTML()}${entries.length ? '' : emptyDayHTML()}`;
     }
     if (meals) {
-      const open = openMealsFor(st.date);
-      meals.innerHTML = MEALS.map((m) => mealHTML(m, entries.filter((e) => mealOf(e) === m.id), open.has(m.id))).join('');
+      const open = openFoldsFor(st.date);
+      meals.innerHTML = dayBoxHTML(entries, tot, open);
     }
-    if (ideas) ideas.innerHTML = st.date >= todayISO() ? ideasHTML(tot, g) : '';
+    renderIdeas({ kcal: Math.round(g.kcal - tot.kcal), protein: r1(g.protein - tot.protein) });
   }
 
-  function openMealsFor(date) {
-    if (Array.isArray(openState[date])) return new Set(openState[date].filter((m) => MEAL_IDS.includes(m)));
+  function renderIdeas(left = remaining()) {
+    const box = root.querySelector('[data-part="ideas"]');
+    if (box) box.innerHTML = st.date >= todayISO() ? ideasHTML(left) : '';
+  }
+
+  /** Aufgeklappte Bereiche eines Tages: DAY_FOLD und Mahlzeiten. Standard: Tag zu, darin die aktuelle Mahlzeit offen. */
+  function openFoldsFor(date) {
+    const known = [DAY_FOLD, ...MEAL_IDS];
+    if (Array.isArray(openState[date])) return new Set(openState[date].filter((m) => known.includes(m)));
     return new Set([mealForNow()]);
   }
 
-  function setMealOpen(date, meal, open) {
-    const set = openMealsFor(date);
-    if (open) set.add(meal);
-    else set.delete(meal);
+  function setFoldOpen(date, id, open) {
+    const set = openFoldsFor(date);
+    if (open) set.add(id);
+    else set.delete(id);
     openState[date] = [...set];
     saveOpenState(openState);
   }
 
-  /** Nach dem Eintragen: Mahlzeit aufklappen, damit man den Eintrag sieht. */
+  /** Nach dem Eintragen: Mahlzeit innerhalb des Tages aufklappen (der Tag selbst bleibt, wie er ist). */
   function revealMeal(date, meal) {
-    if (!MEAL_IDS.includes(meal)) return;
-    if (!openMealsFor(date).has(meal)) setMealOpen(date, meal, true);
+    if (MEAL_IDS.includes(meal) && !openFoldsFor(date).has(meal)) setFoldOpen(date, meal, true);
   }
 
-  function toggleMeal(btn) {
-    const sec = btn.closest('.fd-meal');
+  function toggleFold(btn) {
+    const sec = btn.closest('[data-fold]');
     if (!sec) return;
-    const meal = sec.dataset.meal;
     const open = !sec.classList.contains('open');
     sec.classList.toggle('open', open);
     btn.setAttribute('aria-expanded', String(open));
-    setMealOpen(st.date, meal, open);
+    setFoldOpen(st.date, sec.dataset.fold, open);
     haptic();
   }
 
@@ -1479,6 +1428,7 @@ function mountFood(root, params) {
         <div class="fd-dish-meta small muted num">KH ${esc(fmt.g(e.carbs))} · Fett ${esc(fmt.g(e.fat))}${extras ? ` · ${esc(extras)}` : ''}</div>
         <div class="fd-dish-actions">
           <button type="button" class="btn sm" data-act="edit" data-id="${esc(e.id)}">${icon('edit', { size: 16 })}Bearbeiten</button>
+          ${recipe || findIdea(e.ideaId) ? `<button type="button" class="btn sm" data-act="open-dish" data-kind="${recipe ? 'recipe' : 'idea'}" data-id="${esc(recipe ? recipe.id : e.ideaId)}">${icon('book', { size: 16 })}Rezept</button>` : ''}
           ${recipe
             ? `<span class="fd-dish-saved small muted">${icon('chef-hat', { size: 14 })}In Meine Gerichte${recipe.rating ? ` · ${esc(starsText(recipe.rating))}` : ''}</span>`
             : `<button type="button" class="btn sm ghost" data-act="dish-remember" data-id="${esc(e.id)}">${icon('star', { size: 16 })}Als Gericht merken</button>`}
@@ -1487,35 +1437,72 @@ function mountFood(root, params) {
     </div>`;
   }
 
+  /** Kopfzeile eines aufklappbaren Bereichs (Tag oder Mahlzeit). */
+  function foldHeadHTML({ id, open, ico, title, count, meta, meal = '', addLabel }) {
+    return `
+      <div class="fd-meal-head">
+        <button type="button" class="fd-meal-toggle" data-act="toggle-fold" aria-expanded="${open}" aria-controls="fd-fold-${id}">
+          <span class="fd-meal-ico">${icon(ico, { size: 18 })}</span>
+          <span class="fd-meal-titles">
+            <span class="fd-meal-name">${esc(title)}${count ? `<span class="fd-meal-count num">${count}</span>` : ''}</span>
+            <span class="fd-meal-meta num">${esc(meta)}</span>
+          </span>
+          <span class="fd-meal-chev">${icon('chevron-down', { size: 18 })}</span>
+        </button>
+        <button type="button" class="icon-btn fd-meal-add" data-act="add"${meal ? ` data-meal="${meal}"` : ''} aria-label="${esc(addLabel)}">${icon('plus', { size: 18 })}</button>
+      </div>`;
+  }
+
+  /** Eine Zeile für den ganzen Tag; aufgeklappt erscheinen die vier Mahlzeiten. */
+  function dayBoxHTML(entries, tot, folds) {
+    const open = folds.has(DAY_FOLD);
+    const meta = entries.length
+      ? `${fmt.kcal(tot.kcal)} · ${protTxt(tot.protein)} · ${plural(entries.length, 'Eintrag', 'Einträge')}`
+      : 'Noch leer';
+    return `
+      <section class="fd-daybox${open ? ' open' : ''}" data-fold="${DAY_FOLD}">
+        <div class="card fd-dayrow${entries.length ? '' : ' is-empty'}">
+          ${foldHeadHTML({ id: DAY_FOLD, open, ico: 'utensils', title: dayTitle(st.date), meta, addLabel: 'Essen hinzufügen' })}
+        </div>
+        <div class="fd-day-meals" id="fd-fold-${DAY_FOLD}">
+          ${MEALS.map((m) => mealHTML(m, entries.filter((e) => mealOf(e) === m.id), folds.has(m.id))).join('')}
+        </div>
+      </section>`;
+  }
+
+  function dayTitle(date) {
+    return date === todayISO() ? 'Heute' : dayLabel(date);
+  }
+
   function mealHTML(m, list, open) {
     const s = sumEntries(list);
     const meta = list.length ? `${fmt.kcal(s.kcal)} · ${protTxt(s.protein)}` : 'Noch leer';
     return `
-      <section class="card fd-meal${open ? ' open' : ''}${list.length ? '' : ' is-empty'}" data-meal="${m.id}">
-        <div class="fd-meal-head">
-          <button type="button" class="fd-meal-toggle" data-act="toggle-meal" aria-expanded="${open}" aria-controls="fd-meal-${m.id}">
-            <span class="fd-meal-ico">${icon(m.icon, { size: 18 })}</span>
-            <span class="fd-meal-titles">
-              <span class="fd-meal-name">${esc(m.label)}${list.length ? `<span class="fd-meal-count num">${list.length}</span>` : ''}</span>
-              <span class="fd-meal-meta num">${esc(meta)}</span>
-            </span>
-            <span class="fd-meal-chev">${icon('chevron-down', { size: 18 })}</span>
-          </button>
-          <button type="button" class="icon-btn sm fd-meal-add" data-act="add" data-meal="${m.id}" aria-label="Zu ${esc(m.label)} hinzufügen">${icon('plus', { size: 18 })}</button>
-        </div>
-        <div class="fd-meal-body" id="fd-meal-${m.id}">
+      <section class="card fd-meal${open ? ' open' : ''}${list.length ? '' : ' is-empty'}" data-fold="${m.id}">
+        ${foldHeadHTML({ id: m.id, open, ico: m.icon, title: m.label, count: list.length, meta, meal: m.id, addLabel: `Zu ${m.label} hinzufügen` })}
+        <div class="fd-meal-body" id="fd-fold-${m.id}">
           ${list.length ? `<div class="fd-entries">${list.map(entryRowHTML).join('')}</div>` : '<p class="fd-meal-empty">Noch nichts eingetragen.</p>'}
           <div class="fd-meal-foot">
             <button type="button" class="btn sm ghost" data-act="add" data-meal="${m.id}">${icon('plus', { size: 16 })}Hinzufügen</button>
-            <button type="button" class="icon-btn sm plain" data-act="meal-menu" data-meal="${m.id}" aria-label="Optionen für ${esc(m.label)}">${icon('more', { size: 18 })}</button>
+            <button type="button" class="icon-btn plain" data-act="meal-menu" data-meal="${m.id}" aria-label="Optionen für ${esc(m.label)}">${icon('more', { size: 18 })}</button>
           </div>
         </div>
       </section>`;
   }
 
-  function ideasHTML(tot, g) {
-    const kcalLeft = Math.round(g.kcal - tot.kcal);
-    const pLeft = r1(g.protein - tot.protein);
+  /** Vorschläge für den Tag: passende zuerst, gut bewertete eigene Gerichte eingestreut. */
+  function dayIdeas(left, diet) {
+    if (left.kcal <= 0) return { shown: [], more: false };
+    const { ideas, own } = dishSuggestions({ left, diet, rotate: st.date });
+    const good = own.filter((v) => v.fits && (v.rating >= 4 || (!v.rating && v.timesCooked >= 3)));
+    const fitting = ideas.filter((v) => v.fits);
+    const pool = interleave(fitting.length >= DAY_IDEAS ? fitting : ideas, good);
+    return { shown: pageOf(pool, ideaPage, DAY_IDEAS), more: pool.length > DAY_IDEAS };
+  }
+
+  function ideasHTML(left) {
+    const kcalLeft = left.kcal;
+    const pLeft = left.protein;
     const diet = dietSetting();
     let content;
     if (kcalLeft <= 0 && pLeft <= 0) {
@@ -1524,9 +1511,7 @@ function mountFood(root, params) {
         <div><div class="bold">Ziele für den Tag erreicht</div><div class="small muted">Kalorien und Protein sind drin – stark!</div></div>
       </div>`;
     } else {
-      const ideas = kcalLeft > 0
-        ? ideasFor({ proteinLeft: Math.max(0, pLeft), kcalLeft, limit: 4, diet })
-        : [];
+      const { shown, more } = dayIdeas(left, diet);
       const boosters = pLeft > 0 ? boosterList(kcalLeft > 0 ? kcalLeft : 0, diet) : [];
       content = `
         <div class="fd-left-pills">
@@ -1534,7 +1519,8 @@ function mountFood(root, params) {
           <span class="fd-pill protein${pLeft <= 0 ? ' done' : ''}">${icon('target', { size: 16 })}${pLeft > 0 ? `noch <b class="num">${esc(fmt.g(pLeft))}</b> Protein` : 'Protein erreicht'}</span>
         </div>
         ${kcalLeft <= 0 ? '<p class="small muted fd-hint">Deine Kalorien sind voll. Wenn du noch Protein brauchst, nimm etwas Leichtes mit viel Eiweiß:</p>' : ''}
-        ${ideas.length ? `<div class="list">${ideas.map(ideaRowHTML).join('')}</div>` : ''}
+        ${shown.length ? `<div class="list">${shown.map(suggestionRowHTML).join('')}</div>` : ''}
+        ${more ? `<button type="button" class="btn block fd-more-ideas" data-act="more-ideas">${icon('refresh', { size: 18 })}Andere zeigen</button>` : ''}
         ${boosters.length ? `
           <div class="fd-booster-head">${icon('zap', { size: 16 })}Protein-Booster</div>
           <div class="chips scroll fd-boosters">
@@ -1560,28 +1546,16 @@ function mountFood(root, params) {
 
   function buildStats(body) {
     if (!body) return;
-    if (st.legacyStats || modState.stats === false) {
-      st.legacyStats = true;
-      renderLegacyStats();
-      return;
-    }
     body.innerHTML = loadingHTML();
     const tab = st.tab;
     loadMod('stats').then((m) => {
       if (disposed || st.tab !== tab || !body.isConnected) return;
-      if (!m) {
-        st.legacyStats = true;
-        syncUrl();
-        renderLegacyStats();
-        return;
-      }
       body.innerHTML = '<div class="fd-sub" data-slot="stats"></div>';
       try {
-        subCleanup = m.mount(body.firstElementChild, { date: st.date });
+        subCleanup = m.mount(body.firstElementChild);
       } catch (e) {
         subCleanup = null;
-        st.legacyStats = true;
-        renderLegacyStats();
+        body.innerHTML = smallEmpty('chart', 'Statistik konnte nicht geladen werden', 'Schließ die App einmal ganz und öffne sie neu.');
       }
     });
   }
@@ -1606,229 +1580,14 @@ function mountFood(root, params) {
       }
       body.innerHTML = '<div class="fd-sub" data-slot="pantry"></div>';
       try {
-        subCleanup = m.mount(body.firstElementChild, {});
+        subCleanup = m.mount(body.firstElementChild, {
+          onOpenDish: (kind, id) => openDish({ [kind === 'recipe' ? 'recipeId' : 'ideaId']: id, date: todayISO(), meal: mealForNow() })
+        });
       } catch (e) {
         subCleanup = null;
         body.innerHTML = `<div class="empty"><div class="empty-icon">${icon('package')}</div><div class="empty-title">Vorrat konnte nicht geladen werden</div></div>`;
       }
     });
-  }
-
-  // ---------- Verlauf (Ersatz, falls das Statistik-Modul fehlt) ----------
-
-  function periodBounds() {
-    const g = goals();
-    if (st.range === 'week') {
-      const from = startOfWeek(st.at, g.weekStart);
-      const to = addDays(from, 6);
-      return { from, to, label: `KW ${isoWeek(from)}`, sub: `${fmtDate(from, 'medium')} – ${fmtDate(to, 'medium')}` };
-    }
-    if (st.range === 'month') {
-      const from = startOfMonth(st.at);
-      return { from, to: endOfMonth(st.at), label: fmtDate(st.at, 'month'), sub: '' };
-    }
-    const from = startOfMonth(addMonths(st.at, -2));
-    const to = endOfMonth(st.at);
-    const sameYear = from.slice(0, 4) === to.slice(0, 4);
-    return {
-      from,
-      to,
-      label: `${monthShort(from)}${sameYear ? '' : ` ${from.slice(0, 4)}`} – ${monthShort(to)} ${to.slice(0, 4)}`,
-      sub: ''
-    };
-  }
-
-  function shiftPeriod(dir) {
-    if (st.range === 'week') st.at = addDays(st.at, 7 * dir);
-    else if (st.range === 'month') st.at = addMonths(st.at, dir);
-    else st.at = addMonths(st.at, 3 * dir);
-    syncUrl();
-    renderLegacyStats();
-  }
-
-  function renderLegacyStats() {
-    const body = root.querySelector('[data-part="body"]');
-    if (!body || st.tab !== 'stats') return;
-    body.innerHTML = legacyStatsHTML();
-  }
-
-  function legacyStatsHTML() {
-    const g = goals();
-    const t = todayISO();
-    const { from, to, label, sub } = periodBounds();
-    const last = to < t ? to : t;
-    const days = rangeDays(from, to);
-    const pastDays = days.filter((d) => d <= last);
-    const logs = store.between('foodLog', from, to);
-    const byDay = new Map();
-    logs.forEach((e) => {
-      let d = byDay.get(e.date);
-      if (!d) {
-        d = { kcal: 0, protein: 0, carbs: 0, fat: 0, count: 0 };
-        byDay.set(e.date, d);
-      }
-      d.kcal += num(e.kcal);
-      d.protein += num(e.protein);
-      d.carbs += num(e.carbs);
-      d.fat += num(e.fat);
-      d.count += 1;
-    });
-    const tracked = days.filter((d) => byDay.has(d));
-    const nTracked = tracked.length;
-    const avg = (k) => (nTracked ? tracked.reduce((s, d) => s + byDay.get(d)[k], 0) / nTracked : null);
-    const avgKcal = avg('kcal');
-    const avgProtein = avg('protein');
-    const inGoal = tracked.filter((d) => {
-      const k = byDay.get(d).kcal;
-      return k >= g.kcal * 0.9 && k <= g.kcal * 1.1;
-    }).length;
-    const proteinHit = tracked.filter((d) => byDay.get(d).protein >= g.protein).length;
-    const nextDisabled = to >= t;
-
-    const nav = `
-      <div class="date-nav fd-period">
-        <button type="button" class="icon-btn" data-act="prev-period" aria-label="Vorheriger Zeitraum">${icon('chevron-left')}</button>
-        <div>
-          <span class="dn-title">${esc(label)}</span>
-          <span class="dn-sub">${esc(sub ? `${sub} · ` : '')}${esc(plural(nTracked, 'Tag', 'Tage'))} getrackt</span>
-        </div>
-        <button type="button" class="icon-btn${nextDisabled ? ' disabled' : ''}" data-act="next-period" aria-label="Nächster Zeitraum" ${nextDisabled ? 'disabled' : ''}>${icon('chevron-right')}</button>
-      </div>`;
-
-    const seg = `<div class="segmented sm fd-range" role="tablist" aria-label="Zeitraum">${RANGES.map((r) => `
-      <button type="button" role="tab" aria-selected="${r.id === st.range}" class="${r.id === st.range ? 'active' : ''}" data-act="range" data-range="${r.id}">${esc(r.label)}</button>`).join('')}</div>`;
-
-    let content;
-    if (!nTracked) {
-      content = `<div class="empty">
-        <div class="empty-icon">${icon('history')}</div>
-        <div class="empty-title">Keine Einträge in diesem Zeitraum</div>
-        <div class="empty-text">Sobald du Essen einträgst, siehst du hier Durchschnitt, Ziel-Tage und deine Lieblingsessen.</div>
-        <button type="button" class="btn primary" data-act="open-day" data-date="${esc(t)}">Heute eintragen</button>
-      </div>`;
-    } else {
-      const chartData = (key) => {
-        if (st.range !== '3m') {
-          return days.map((d) => ({
-            label: st.range === 'week' ? weekdayShort(d) : String(Number(d.slice(8))),
-            value: byDay.has(d) ? Math.round(byDay.get(d)[key] * 10) / 10 : 0
-          }));
-        }
-        const out = [];
-        let ws = startOfWeek(from, g.weekStart);
-        while (ws <= to) {
-          const we = addDays(ws, 6);
-          const ds = rangeDays(ws < from ? from : ws, we > to ? to : we).filter((d) => byDay.has(d));
-          const v = ds.length ? ds.reduce((s, d) => s + byDay.get(d)[key], 0) / ds.length : 0;
-          out.push({ label: `KW${isoWeek(ws)}`, value: Math.round(v * 10) / 10 });
-          ws = addDays(ws, 7);
-        }
-        return out;
-      };
-      const per = st.range === '3m' ? 'Ø pro Woche' : 'pro Tag';
-
-      const stats = `
-        <div class="grid-2 fd-stats">
-          <div class="card pad fd-stat">
-            <div class="fd-stat-l">${icon('flame', { size: 16 })}Ø Kalorien</div>
-            <div class="fd-stat-v num">${esc(fmt.int(avgKcal))}<span>kcal</span></div>
-            <div class="fd-stat-s">Ziel ${esc(fmt.kcal(g.kcal))}</div>
-          </div>
-          <div class="card pad fd-stat protein">
-            <div class="fd-stat-l">${icon('target', { size: 16 })}Ø Protein</div>
-            <div class="fd-stat-v num">${esc(fmt.int(avgProtein))}<span>g</span></div>
-            <div class="fd-stat-s">Ziel ${esc(fmt.g(g.protein))}</div>
-          </div>
-          <div class="card pad fd-stat">
-            <div class="fd-stat-l">${icon('check-square', { size: 16 })}Tage im Ziel</div>
-            <div class="fd-stat-v num">${esc(fmt.int(inGoal))}<span>/ ${esc(fmt.int(nTracked))}</span></div>
-            <div class="fd-stat-s">kcal ±10 % · Protein-Ziel ${esc(fmt.int(proteinHit))}×</div>
-          </div>
-          <div class="card pad fd-stat">
-            <div class="fd-stat-l">${icon('calendar', { size: 16 })}Getrackte Tage</div>
-            <div class="fd-stat-v num">${esc(fmt.int(nTracked))}<span>/ ${esc(fmt.int(pastDays.length || days.length))}</span></div>
-            <div class="fd-stat-s">${esc(fmt.pct(pastDays.length ? Math.min(100, (nTracked / pastDays.length) * 100) : 0))} vom Zeitraum</div>
-          </div>
-        </div>`;
-
-      const charts = `
-        <section class="section">
-          <div class="section-head"><h2 class="section-title">Kalorien ${esc(per)}</h2></div>
-          <div class="card pad">${bars({ data: chartData('kcal'), height: 150, goal: g.kcal, unit: 'kcal', color: 'var(--c-kcal)' })}</div>
-        </section>
-        <section class="section">
-          <div class="section-head"><h2 class="section-title">Protein ${esc(per)}</h2></div>
-          <div class="card pad">${bars({ data: chartData('protein'), height: 150, goal: g.protein, unit: 'g', color: 'var(--c-protein)' })}</div>
-        </section>`;
-
-      const dayRows = pastDays.slice().reverse().map((d) => {
-        const v = byDay.get(d);
-        const rel = fmtDate(d, 'relative');
-        const title = rel === 'Heute' || rel === 'Gestern' ? `${rel}, ${fmtDate(d, 'medium')}` : `${weekdayShort(d)}, ${fmtDate(d, 'medium')}`;
-        if (!v) {
-          return `<button type="button" class="list-item tappable fd-day empty-day" data-act="open-day" data-date="${esc(d)}">
-            <span class="li-main"><span class="li-title">${esc(title)}</span><span class="li-sub">Nichts eingetragen</span></span>
-            <span class="li-end">${icon('chevron-right', { size: 18 })}</span>
-          </button>`;
-        }
-        const pOk = v.protein >= g.protein;
-        return `<button type="button" class="list-item tappable fd-day" data-act="open-day" data-date="${esc(d)}">
-          <span class="li-main">
-            <span class="li-title">${esc(title)}</span>
-            <span class="li-sub"><span class="${pOk ? 'fd-p-ok' : ''}">${esc(fmt.g(v.protein))} Protein</span> · ${esc(plural(v.count, 'Eintrag', 'Einträge'))}</span>
-          </span>
-          <span class="li-end fd-day-end">
-            <span class="num fd-strong">${esc(fmt.kcal(v.kcal))}</span>
-            <span class="fd-mini">${progress({ value: v.kcal, max: g.kcal, color: 'var(--c-kcal)' })}</span>
-          </span>
-        </button>`;
-      }).join('');
-
-      const counts = new Map();
-      logs.slice().sort((a, b) => num(a.createdAt) - num(b.createdAt)).forEach((e) => {
-        const key = `${normalizeText(e.name)}|${normalizeText(e.brand)}`;
-        let c = counts.get(key);
-        if (!c) {
-          c = { name: e.name, brand: e.brand || '', n: 0, grams: 0, gramsN: 0, kcal: 0, protein: 0, last: e };
-          counts.set(key, c);
-        }
-        c.n += 1;
-        if (num(e.grams) > 0) { c.grams += num(e.grams); c.gramsN += 1; }
-        c.kcal += num(e.kcal);
-        c.protein += num(e.protein);
-        c.last = e;
-      });
-      topList = [...counts.values()].sort((a, b) => b.n - a.n || b.kcal - a.kcal).slice(0, 10);
-      const topRows = topList.map((c, i) => {
-        const subParts = [c.brand, c.gramsN ? `Ø ${fmt.g(c.grams / c.gramsN)}` : 'Schnell-Eintrag', `${fmt.kcal(c.kcal)} gesamt`].filter(Boolean);
-        return `<button type="button" class="list-item tappable fd-top" data-act="top-add" data-idx="${i}" aria-label="${esc(c.name)} heute erneut eintragen">
-          <span class="li-icon fd-rank num">${i + 1}</span>
-          <span class="li-main"><span class="li-title">${esc(c.name || 'Ohne Namen')}</span><span class="li-sub">${esc(subParts.join(' · '))}</span></span>
-          <span class="li-end"><span class="badge">${esc(fmt.int(c.n))}×</span>${icon('plus', { size: 18 })}</span>
-        </button>`;
-      }).join('');
-
-      content = `${stats}${charts}
-        <section class="section">
-          <div class="section-head"><h2 class="section-title">Tage</h2></div>
-          <div class="list">${dayRows}</div>
-        </section>
-        <section class="section">
-          <div class="section-head"><h2 class="section-title">Am häufigsten gegessen</h2></div>
-          <p class="small muted fd-hint">Tippen trägt es heute erneut ein.</p>
-          <div class="list">${topRows}</div>
-        </section>`;
-    }
-    return `${seg}${nav}${content}`;
-  }
-
-  function openDay(iso) {
-    if (!isValidISO(iso)) return;
-    st.date = iso;
-    st.tab = 'today';
-    syncUrl();
-    render();
-    window.scrollTo(0, 0);
   }
 
   // ---------- Kopieren & Leeren ----------
@@ -1973,64 +1732,98 @@ function mountFood(root, params) {
     return { kcal: Math.round(g.kcal - tot.kcal), protein: r1(g.protein - tot.protein) };
   }
 
-  function ideaItems(idea) {
-    return idea.items.map((it) => {
-      const f = findFood(it.foodId);
-      return f ? itemFromCand(candFromDb(f), it.g) : null;
-    }).filter(Boolean);
+  /**
+   * Gericht öffnen: Zutaten, Nährwerte, Rezept, „Zuletzt gegessen“, anpassen und eintragen.
+   * Eine Idee mit eigener Variante öffnet automatisch die Variante.
+   */
+  function openDish({ recipeId = null, ideaId = null, meal = null, date = st.date, ...rest }) {
+    const recipe = recipeId ? store.get('recipes', recipeId) : recipeForIdea(ideaId);
+    const idea = findIdea(ideaId || (recipe && recipe.ideaId) || '');
+    if (!recipe && !idea) return;
+    openDishEditor({ mode: 'cook', recipe, idea, meal: meal || (idea ? idea.meal : null), date, ...rest });
   }
 
-  function logIdea(id, date = st.date) {
-    const idea = ideasFor().find((i) => i.id === id);
-    if (!idea) return;
-    const items = ideaItems(idea);
-    if (!items.length) return;
-    openDishPreview({
-      title: 'Essensidee',
-      name: idea.name,
-      items,
-      meal: idea.meal,
-      date,
-      onAdjust: (meal) => openDishEditor({ mode: 'new', name: idea.name, items, meal, date, remember: false })
-    });
-  }
-
-  function openIdeasSheet() {
-    const left = remaining();
+  function openIdeasSheet({ date = st.date, meal = null, onAdded = null } = {}) {
+    const left = remaining(date);
     const diet = dietSetting();
-    let filter = '';
+    const f = { meal: '', query: '', quick: false, protein: false, cheap: false, own: false };
+    const chips = [
+      ['quick', `Bis ${QUICK_MINUTES} Min.`], ['protein', `Viel Protein (ab ${MUCH_PROTEIN} g)`], ['cheap', 'Günstig'], ['own', 'Eigene']
+    ];
     const sheet = openSheet({
-      title: 'Essensideen',
-      body: '<div class="fd-ideas-sheet"></div>',
-      full: true,
-      className: 'v-food fd-sheet'
-    });
-    const box = sheet.body.firstElementChild;
-    const draw = () => {
-      const list = ideasFor({
-        proteinLeft: Math.max(0, left.protein),
-        kcalLeft: Math.max(0, left.kcal),
-        meal: filter || null,
-        diet
-      });
-      box.innerHTML = `
-        <div class="segmented sm" role="tablist" aria-label="Mahlzeit filtern">
-          ${[['', 'Alle'], ...MEALS.map((m) => [m.id, m.short])].map(([id, l]) => `
-            <button type="button" role="tab" aria-selected="${id === filter}" class="${id === filter ? 'active' : ''}" data-act="filter" data-filter="${id}">${esc(l)}</button>`).join('')}
+      title: 'Gerichte & Ideen',
+      body: `<div class="fd-ideas-sheet">
+        <div class="fd-ideas-top">
+          <label class="search">
+            ${icon('search')}
+            <input type="search" class="fd-q" placeholder="Gericht oder Zutat suchen" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Gericht oder Zutat suchen">
+          </label>
+          <div class="segmented" role="tablist" aria-label="Mahlzeit filtern">
+            ${[['', 'Alle'], ...MEALS.map((m) => [m.id, m.short])].map(([id, l]) => `
+              <button type="button" role="tab" aria-selected="${id === ''}" class="${id === '' ? 'active' : ''}" data-act="filter" data-filter="${id}">${esc(l)}</button>`).join('')}
+          </div>
+          <div class="chips scroll" aria-label="Filter">
+            ${chips.map(([id, l]) => `<button type="button" class="chip" aria-pressed="false" data-act="flag" data-flag="${id}">${esc(l)}</button>`).join('')}
+          </div>
         </div>
-        <p class="small muted fd-hint">Sortiert danach, wie gut sie zu deinen restlichen ${esc(fmt.kcal(Math.max(0, left.kcal)))} und ${esc(fmt.g(Math.max(0, left.protein)))} Protein passen${diet === 'vegetarian' ? ' – nur vegetarisch' : diet === 'vegan' ? ' – nur vegan' : ''}.</p>
-        ${list.length ? `<div class="list">${list.map(ideaRowHTML).join('')}</div>` : '<p class="small muted fd-hint">Keine passenden Ideen gefunden.</p>'}`;
+        <div data-part="list"></div>
+      </div>`,
+      full: true,
+      className: 'v-food fd-sheet',
+      onClose: () => { unsub(); drawSoon.cancel(); }
+    });
+    const listEl = sheet.body.querySelector('[data-part="list"]');
+    const input = sheet.body.querySelector('.fd-q');
+
+    const draw = () => {
+      const toks = normalizeText(f.query).split(' ').filter(Boolean);
+      const { ideas, own } = dishSuggestions({ left, diet, meal: f.meal || null });
+      const list = interleave(ideas, own).filter((v) => {
+        if (f.quick && !(v.time > 0 && v.time <= QUICK_MINUTES)) return false;
+        if (f.protein && v.totals.protein < MUCH_PROTEIN) return false;
+        if (f.cheap && !v.cheap) return false;
+        if (f.own && v.kind !== 'recipe' && !v.saved) return false;
+        if (!toks.length) return true;
+        const hay = normalizeText(`${v.name} ${v.itemText}`);
+        return toks.every((t) => hay.includes(t));
+      });
+      listEl.innerHTML = `
+        <p class="small muted fd-hint">${esc(plural(list.length, 'Gericht', 'Gerichte'))}${diet === 'vegetarian' ? ', Ideen nur vegetarisch' : diet === 'vegan' ? ', Ideen nur vegan' : ''}. Oben steht, was am besten zu deinen restlichen ${esc(fmt.kcal(Math.max(0, left.kcal)))} und ${esc(fmt.g(Math.max(0, left.protein)))} Protein passt.</p>
+        ${list.length ? `<div class="list">${list.map(suggestionRowHTML).join('')}</div>` : smallEmpty('search', 'Nichts gefunden', 'Nimm einen Filter heraus oder such nach einer anderen Zutat.')}`;
     };
+    const drawSoon = debounce(draw, 90);
+    const unsub = store.subscribe('recipes', () => drawSoon());
     draw();
-    on(box, 'click', '[data-act]', (e, el) => {
-      if (el.dataset.act === 'filter') {
-        filter = el.dataset.filter || '';
+
+    on(sheet.body, 'click', '[data-act]', (e, el) => {
+      const act = el.dataset.act;
+      if (act === 'filter') {
+        f.meal = el.dataset.filter || '';
+        setSegActive(sheet.body, 'filter', f.meal);
         haptic();
         draw();
-      } else if (el.dataset.act === 'idea') {
-        sheet.close();
-        logIdea(el.dataset.idea);
+      } else if (act === 'flag') {
+        const k = el.dataset.flag;
+        f[k] = !f[k];
+        el.classList.toggle('active', f[k]);
+        el.setAttribute('aria-pressed', String(f[k]));
+        haptic();
+        draw();
+      } else if (act === 'open-dish') {
+        openDish({
+          [el.dataset.kind === 'recipe' ? 'recipeId' : 'ideaId']: el.dataset.id,
+          meal,
+          date,
+          onAdded: (entry) => {
+            sheet.close();
+            if (typeof onAdded === 'function') onAdded(entry);
+          }
+        });
       }
+    });
+    input.addEventListener('input', () => { f.query = input.value; drawSoon(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); input.blur(); }
     });
   }
 
@@ -2073,7 +1866,7 @@ function mountFood(root, params) {
     });
     haptic();
     revealMeal(date, added.meal);
-    undoToast(`„${added.name}“ eingetragen`, [added]);
+    undoToast(loggedText(added), [added]);
     if (onAdded) onAdded(added);
     return added;
   }
@@ -2194,7 +1987,7 @@ function mountFood(root, params) {
       openAmount(candFromCustom(local), ctx);
       return;
     }
-    const busy = toast('Suche Produkt bei Open Food Facts …', { duration: 20000 });
+    const busy = toast('Suche Produkt online …', { duration: 20000 });
     let item = null;
     let error = null;
     try {
@@ -2218,7 +2011,7 @@ function mountFood(root, params) {
     if (!item) {
       const ok = await confirmDialog({
         title: 'Produkt nicht gefunden',
-        message: `Den Barcode ${code} kennt Open Food Facts nicht. Leg das Produkt einmal selbst an – beim nächsten Scan erkennt die App es sofort.`,
+        message: `Zum Barcode ${code} gibt es online keinen Eintrag. Leg das Produkt einmal selbst an – beim nächsten Scan erkennt die App es sofort.`,
         confirmText: 'Selbst anlegen'
       });
       if (ok) createThenAmount({ barcode: code }, ctx);
@@ -2239,7 +2032,7 @@ function mountFood(root, params) {
     }
     const diet = dietSetting();
     if (!offFitsDiet(item, diet)) {
-      toast(diet === 'vegan' ? 'Hinweis: Laut Open Food Facts ist das Produkt nicht vegan.' : 'Hinweis: Laut Open Food Facts ist das Produkt nicht vegetarisch.', { duration: 4500 });
+      toast(diet === 'vegan' ? 'Hinweis: Das Produkt ist laut Produktdaten nicht vegan.' : 'Hinweis: Das Produkt ist laut Produktdaten nicht vegetarisch.', { duration: 4500 });
     }
     const cf = cacheOffItem({ ...item, barcode: code });
     openAmount(candFromCustom(cf), ctx);
@@ -2269,6 +2062,16 @@ function mountFood(root, params) {
     });
   }
 
+  /** „Zuletzt gegessen/getrunken: …“ für ein Lebensmittel, auch als Zutat in einem Gericht. '' = noch nie. */
+  function lastFoodText(c, exceptId) {
+    const keys = new Set(candLogKeys(c));
+    const hit = (x) => Boolean(x && x.ref) && keys.has(`${x.source}:${x.ref}`);
+    const last = lastLogged((e) => e.id !== exceptId && (isDish(e) ? e.items.some(hit) : hit(e)));
+    if (!last) return '';
+    const food = c.kind === 'db' ? findFood(c.ref) : null;
+    return `Zuletzt ${food && food.cat === 'Getränke' ? 'getrunken' : 'gegessen'}: ${lastLoggedText(last)}`;
+  }
+
   /**
    * ctx: { mode:'add'|'edit'|'pick', meal, date, grams, entry, onAdded(entry), onMeal(meal), onPick(cand, grams) }
    */
@@ -2284,7 +2087,8 @@ function mountFood(root, params) {
     const portions = portionsFor(c);
     const canFav = mode !== 'edit' || c.kind === 'db' || c.kind === 'custom';
     const fav = isFav(c);
-    const metaParts = [c.brand, SOURCE_LABELS[c.source] || ''].filter(Boolean);
+    const metaParts = [c.brand, c.kind === 'custom' && c.source === 'custom' ? 'Eigenes Lebensmittel' : ''].filter(Boolean);
+    const lastTxt = lastFoodText(c, ctx.entry ? ctx.entry.id : '');
     const perExtras = extrasLine(per);
 
     const body = `
@@ -2292,7 +2096,8 @@ function mountFood(root, params) {
         <div class="fd-amt-head">
           <div class="fd-amt-name">
             <div class="fd-amt-title">${esc(c.name)}</div>
-            <div class="small muted">${esc(metaParts.join(' · '))}</div>
+            ${metaParts.length ? `<div class="small muted">${esc(metaParts.join(' · '))}</div>` : ''}
+            ${lastTxt ? `<div class="small muted">${esc(lastTxt)}</div>` : ''}
           </div>
           ${canFav ? `<button type="button" class="icon-btn fd-fav${fav ? ' active' : ''}" data-act="fav" aria-pressed="${fav}" aria-label="Als Favorit merken">${icon(fav ? 'star-fill' : 'star')}</button>` : ''}
         </div>
@@ -2403,7 +2208,7 @@ function mountFood(root, params) {
       const entry = store.add('foodLog', makeEntry(c, g, s.meal, date));
       haptic();
       revealMeal(date, s.meal);
-      undoToast(`„${entry.name}“ hinzugefügt · ${fmt.kcal(entry.kcal)}`, [entry]);
+      undoToast(loggedText(entry), [entry]);
       if (typeof ctx.onAdded === 'function') ctx.onAdded(entry);
       sheet.close();
     };
@@ -2489,26 +2294,23 @@ function mountFood(root, params) {
   // ---------- Gerichte: Rezept-Helfer ----------
 
   /** Gericht aus einem Rezept eintragen (Zähler aktualisieren, Undo stellt alles zurück). */
-  function logRecipe(recipe, items, { meal, date, name, onAdded = null, updateRecipe = null }) {
+  function logRecipe(recipe, items, { meal, date, name, onAdded = null }) {
     const before = store.get('recipes', recipe.id);
-    const entry = store.add('foodLog', dishEntry({ name: name || recipe.name, items, meal, date, recipeId: recipe.id }));
+    const entry = store.add('foodLog', dishEntry({ name: name || recipe.name, items, meal, date, recipeId: recipe.id, ideaId: recipe.ideaId || null }));
     if (before) {
       const last = isValidISO(before.lastCooked) && before.lastCooked > date ? before.lastCooked : date;
-      store.update('recipes', recipe.id, { timesCooked: num(before.timesCooked) + 1, lastCooked: last, ...(updateRecipe || {}) });
+      store.update('recipes', recipe.id, { timesCooked: num(before.timesCooked) + 1, lastCooked: last });
     }
     haptic();
     revealMeal(date, meal);
-    toast(`„${entry.name}“ eingetragen · ${fmt.kcal(entry.kcal)}`, {
+    toast(loggedText(entry), {
       actionText: 'Rückgängig',
       onAction: () => {
         store.remove('foodLog', entry.id);
         if (before && store.get('recipes', before.id)) {
           store.update('recipes', before.id, {
             timesCooked: num(before.timesCooked),
-            lastCooked: before.lastCooked || '',
-            name: before.name,
-            items: before.items,
-            rating: before.rating ?? 0
+            lastCooked: before.lastCooked || ''
           });
         }
       }
@@ -2520,15 +2322,12 @@ function mountFood(root, params) {
   function rememberDishEntry(id) {
     const e = store.get('foodLog', id);
     if (!isDish(e)) return;
-    const r = store.add('recipes', {
+    const r = addRecipe({
       name: e.name || 'Gericht',
       items: e.items.map(normItem).map(cleanItem),
-      rating: 0,
-      photoId: '',
-      note: '',
       timesCooked: 1,
       lastCooked: e.date,
-      quick: false
+      ideaId: e.ideaId
     });
     store.update('foodLog', e.id, { recipeId: r.id });
     haptic();
@@ -2561,7 +2360,7 @@ function mountFood(root, params) {
     const v = await actionSheet({
       title: recipe.name || 'Gericht',
       actions: [
-        { label: 'Eintragen …', icon: icon('plus'), value: 'cook' },
+        { label: 'Ansehen & eintragen', icon: icon('plus'), value: 'cook' },
         { label: 'Bearbeiten', icon: icon('edit'), value: 'edit' },
         { label: recipe.quick ? 'Kein Schnell-Favorit mehr' : 'Als Schnell-Favorit', sub: 'Großer Button zum Eintragen mit einem Tipp', icon: icon('zap'), value: 'quick' },
         { label: 'Löschen', icon: icon('trash'), value: 'delete', danger: true }
@@ -2570,7 +2369,7 @@ function mountFood(root, params) {
     if (!v || disposed) return;
     const cur = store.get('recipes', recipe.id);
     if (!cur) return;
-    if (v === 'cook') openDishEditor({ mode: 'cook', recipe: cur, meal: ctx.meal, date: ctx.date || st.date, onAdded: ctx.onAdded });
+    if (v === 'cook') openDish({ recipeId: cur.id, meal: ctx.meal, date: ctx.date, onAdded: ctx.onAdded });
     else if (v === 'edit') openDishEditor({ mode: 'recipe', recipe: cur });
     else if (v === 'quick') {
       store.update('recipes', cur.id, { quick: !cur.quick });
@@ -2587,112 +2386,19 @@ function mountFood(root, params) {
     }
   }
 
-  // ---------- „Wie immer?“ – kleine Vorschau zum Eintragen mit einem Tipp ----------
-
-  /**
-   * opts: { title, name, items, meal, date, recipe?, onAdded?, onAdjust?(meal) }
-   */
-  function openDishPreview(opts) {
-    const recipe = opts.recipe || null;
-    const items = (opts.items || []).map(normItem);
-    const tot = itemsTotals(items);
-    const date = opts.date || st.date;
-    const s = { meal: MEAL_IDS.includes(opts.meal) ? opts.meal : mealForNow() };
-    const extras = extrasLine(tot);
-    const body = `
-      <div class="fd-prev">
-        <div class="fd-prev-head">
-          ${recipe ? recipeThumbHTML(recipe, 'lg') : `<span class="fd-thumb lg" aria-hidden="true">${icon('chef-hat', { size: 28 })}</span>`}
-          <div class="fd-prev-titles">
-            <div class="fd-amt-title">${esc(opts.name || 'Gericht')}</div>
-            <div class="small muted">${recipe ? `${starsHTML(recipe.rating)} ${esc(recipeMetaText(recipe))}` : esc(plural(items.length, 'Zutat', 'Zutaten'))}</div>
-          </div>
-        </div>
-        <div class="fd-prev-items">
-          ${items.map((it) => `<div class="fd-di">
-            <span class="fd-di-name">${esc(it.name)}</span>
-            <span class="fd-di-g num">${it.grams > 0 ? esc(fmt.g(it.grams)) : ''}</span>
-            <span class="fd-di-v num">${esc(fmt.kcal(it.kcal))}</span>
-          </div>`).join('')}
-        </div>
-        <div class="fd-live">
-          <div class="fd-live-cell kcal"><span class="fd-live-v num">${esc(fmt.int(tot.kcal))}</span><span class="fd-live-l">kcal</span></div>
-          <div class="fd-live-cell protein"><span class="fd-live-v num">${esc(fmt.g(tot.protein))}</span><span class="fd-live-l">Protein</span></div>
-          <div class="fd-live-cell carbs"><span class="fd-live-v num">${esc(fmt.g(tot.carbs))}</span><span class="fd-live-l">Kohlenh.</span></div>
-          <div class="fd-live-cell fat"><span class="fd-live-v num">${esc(fmt.g(tot.fat))}</span><span class="fd-live-l">Fett</span></div>
-        </div>
-        ${extras ? `<div class="fd-live-ex small muted num">${esc(extras)}</div>` : ''}
-        <div class="field">
-          <label>Mahlzeit</label>
-          ${mealSegHTML(s.meal, 'fd-prev-meals')}
-        </div>
-      </div>`;
-    const footer = `<button type="button" class="btn" data-act="adjust">${icon('edit', { size: 18 })}Anpassen</button>
-      <button type="button" class="btn primary" data-act="add">${icon('plus', { size: 18 })}Hinzufügen</button>`;
-    const sheet = openSheet({
-      title: opts.title || 'Wie immer?',
-      body,
-      footer,
-      className: 'v-food fd-sheet fd-preview-sheet'
-    });
-    hydratePhotos(sheet.el);
-    on(sheet.el, 'click', '[data-act]', (e, btn) => {
-      const act = btn.dataset.act;
-      if (act === 'meal') {
-        s.meal = btn.dataset.meal;
-        setSegActive(sheet.el.querySelector('.fd-prev-meals'), 'meal', s.meal);
-        haptic();
-      } else if (act === 'add') {
-        if (recipe && store.get('recipes', recipe.id)) {
-          logRecipe(store.get('recipes', recipe.id), items, { meal: s.meal, date, name: opts.name, onAdded: opts.onAdded });
-        } else {
-          const entry = store.add('foodLog', dishEntry({ name: opts.name, items, meal: s.meal, date }));
-          haptic();
-          revealMeal(date, s.meal);
-          undoToast(`„${entry.name}“ eingetragen · ${fmt.kcal(entry.kcal)}`, [entry]);
-          if (typeof opts.onAdded === 'function') opts.onAdded(entry);
-        }
-        sheet.close();
-      } else if (act === 'adjust') {
-        sheet.close();
-        if (typeof opts.onAdjust === 'function') opts.onAdjust(s.meal);
-      }
-    });
-    return sheet;
-  }
-
-  function openQuickFav(recipeId, { date = st.date, meal = mealForNow(), onAdded = null } = {}) {
-    const recipe = store.get('recipes', recipeId);
-    if (!recipe) return;
-    openDishPreview({
-      title: 'Wie immer?',
-      name: recipe.name,
-      items: recipeItems(recipe),
-      meal,
-      date,
-      recipe,
-      onAdded,
-      onAdjust: (m) => {
-        const cur = store.get('recipes', recipeId);
-        if (cur) openDishEditor({ mode: 'cook', recipe: cur, meal: m, date, onAdded });
-      }
-    });
-  }
-
   function logAgain(e, { date = st.date, meal = null, onAdded = null } = {}) {
     if (isDish(e)) {
-      const recipe = e.recipeId ? store.get('recipes', e.recipeId) : null;
-      openDishPreview({
+      const recipe = (e.recipeId && store.get('recipes', e.recipeId)) || recipeForIdea(e.ideaId);
+      openDishEditor({
+        mode: 'cook',
         title: 'Nochmal essen?',
+        recipe,
+        idea: findIdea(e.ideaId || (recipe && recipe.ideaId) || ''),
         name: e.name,
         items: e.items,
         meal: meal || mealOf(e),
         date,
-        recipe,
-        onAdded,
-        onAdjust: (m) => (recipe
-          ? openDishEditor({ mode: 'cook', recipe, items: e.items, name: e.name, meal: m, date, onAdded })
-          : openDishEditor({ mode: 'new', name: e.name, items: e.items, meal: m, date, remember: false, onAdded }))
+        onAdded
       });
       return;
     }
@@ -2719,62 +2425,55 @@ function mountFood(root, params) {
   // ---------- Gericht-Editor ----------
 
   /**
-   * opts: { mode:'new'|'photo'|'edit'|'cook'|'recipe', name, items, meal, date, entry, recipe, remember, quick, onAdded }
+   * opts: { mode:'new'|'edit'|'cook'|'recipe', title, name, items, meal, date, entry, recipe, idea, remember, quick, onAdded }
    *  new    – Gericht zusammenstellen & eintragen (optional in Meine Gerichte merken)
-   *  photo  – wie new, Zutaten aus der Foto-Schätzung
    *  edit   – eingetragenes Gericht bearbeiten
-   *  cook   – „Wie letztes Mal?“: Rezept eintragen (Mengen anpassen, skalieren)
-   *  recipe – Rezept in Meine Gerichte anlegen/bearbeiten (ohne Eintrag)
+   *  cook   – Detail eines Gerichts/einer Idee: ansehen, Mengen anpassen, eintragen, als Variante merken
+   *  recipe – Gericht in Meine Gerichte anlegen/bearbeiten (ohne Eintrag)
    */
   function openDishEditor(opts = {}) {
-    const mode = ['new', 'photo', 'edit', 'cook', 'recipe'].includes(opts.mode) ? opts.mode : 'new';
+    const mode = ['new', 'edit', 'cook', 'recipe'].includes(opts.mode) ? opts.mode : 'new';
     const entry = mode === 'edit' ? opts.entry : null;
-    const recipe = mode === 'cook' || mode === 'recipe' ? (opts.recipe || null) : null;
+    let recipe = mode === 'cook' || mode === 'recipe' ? (opts.recipe || null) : null;
+    const idea = mode === 'cook' ? (opts.idea || null) : null;
     const linked = entry && entry.recipeId ? store.get('recipes', entry.recipeId) : null;
     const date = opts.date || (entry ? entry.date : st.date);
-    const srcItems = opts.items || (entry ? entry.items : recipe ? recipe.items : []);
+    const srcItems = opts.items || (entry ? entry.items : recipe ? recipe.items : ideaItems(idea));
     const ratingSrc = recipe || linked;
     const s = {
-      name: opts.name ?? (entry ? entry.name : recipe ? recipe.name : '') ?? '',
+      name: opts.name ?? (entry ? entry.name : recipe ? recipe.name : idea ? idea.name : '') ?? '',
       items: (srcItems || []).map(normItem).map((it) => toEditorItem(it, 1)),
       factor: 1,
       meal: MEAL_IDS.includes(opts.meal) ? opts.meal : entry ? mealOf(entry) : mealForNow(),
-      remember: mode === 'new' || mode === 'photo' ? opts.remember !== false : false,
+      remember: mode === 'new' && opts.remember !== false,
       updateRecipe: false,
       rating: ratingSrc ? Math.max(0, Math.min(5, Math.round(num(ratingSrc.rating)))) : 0,
       photoId: recipe ? recipe.photoId || '' : '',
+      note: recipe ? recipe.note || '' : '',
       quick: opts.quick !== undefined ? Boolean(opts.quick) : (recipe ? Boolean(recipe.quick) : false),
       uploading: false
     };
     const pending = new Set();   // in dieser Sitzung hochgeladene Fotos (noch nicht gespeichert)
     let saved = false;
+    let closed = false;
+    const originalSig = itemsSignature(idea ? ideaItems(idea) : srcItems);
+    const refSig = () => (recipe ? itemsSignature(recipeItems(recipe)) : originalSig);
+    let savedSig = refSig();   // cook: gemerkter Stand, gegen den „geändert?“ geprüft wird
     const hasMeal = mode !== 'recipe';
-    const showRecipeOpts = mode === 'new' || mode === 'photo' || mode === 'recipe' || (mode === 'edit' && !linked);
+    const showRecipeOpts = mode === 'new' || mode === 'recipe' || (mode === 'edit' && !linked);
     const titles = {
       new: 'Gericht zusammenstellen',
-      photo: 'Foto-Schätzung prüfen',
       edit: 'Gericht bearbeiten',
-      cook: 'Wie letztes Mal?',
+      cook: 'Gericht',
       recipe: recipe ? 'Gericht bearbeiten' : 'Neues Gericht'
     };
 
-    const headHTML = mode === 'cook' && recipe ? `
-      <div class="fd-prev-head">
-        ${recipeThumbHTML(recipe, 'lg')}
-        <div class="fd-prev-titles">
-          <div class="small muted">Schon mal gekocht${recipe.rating ? ` – ${esc(starsText(recipe.rating))}` : ''}</div>
-          <div class="small muted">${esc(recipeMetaText(recipe))}</div>
-        </div>
-      </div>` : '';
-
     const body = `
       <div class="fd-dish">
-        ${headHTML}
-        ${mode === 'photo' ? `<p class="fd-dish-note small">${icon('info', { size: 16 })}<span>Geschätzte Werte – prüf die Mengen kurz und pass sie an, falls nötig.</span></p>` : ''}
-        <div class="field">
+        ${mode === 'cook' ? '<div data-part="head"></div>' : `<div class="field">
           <label>Name</label>
           <input class="input fd-dish-name" type="text" maxlength="80" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="${s.quick && !s.name ? 'z. B. Masse-Shake' : 'z. B. Nudeln Bolognese mit Linsen'}" value="${esc(s.name)}" aria-label="Name des Gerichts">
-        </div>
+        </div>`}
         <div class="fd-dish-sec-head">
           <span class="fd-sub-title">Zutaten</span>
           <div class="chips fd-factors" role="radiogroup" aria-label="Menge skalieren">
@@ -2783,11 +2482,13 @@ function mountFood(root, params) {
         </div>
         <div data-part="items"></div>
         <button type="button" class="btn block fd-dish-add" data-act="add-item">${icon('plus', { size: 18 })}Zutat hinzufügen</button>
+        <div data-part="variant" class="fd-variant" hidden></div>
         <div data-part="sum"></div>
         ${hasMeal ? `<div class="field">
           <label>Mahlzeit</label>
           ${mealSegHTML(s.meal, 'fd-dish-meals')}
         </div>` : ''}
+        <div data-part="steps"></div>
         <div data-part="opts"></div>
       </div>`;
 
@@ -2798,16 +2499,17 @@ function mountFood(root, params) {
     } else if (mode === 'recipe') {
       footer = '<button type="button" class="btn primary" data-act="save">Gericht speichern</button>';
     } else {
-      footer = `<button type="button" class="btn primary" data-act="save">${icon('plus', { size: 18 })}Eintragen</button>`;
+      footer = `<button type="button" class="btn primary" data-act="save">${icon('plus', { size: 18 })}<span data-part="save-label">Eintragen</span></button>`;
     }
 
     const sheet = openSheet({
-      title: titles[mode],
+      title: opts.title || titles[mode],
       body,
       footer,
       full: true,
       className: 'v-food fd-sheet fd-dish-sheet',
       onClose: () => {
+        closed = true;
         if (!saved) pending.forEach((id) => deleteImage(id).catch(() => {}));
       }
     });
@@ -2817,7 +2519,10 @@ function mountFood(root, params) {
     const sumEl = el.querySelector('[data-part="sum"]');
     const optsEl = el.querySelector('[data-part="opts"]');
     const factorsEl = el.querySelector('.fd-factors');
-    hydratePhotos(el);
+    const headEl = el.querySelector('[data-part="head"]');
+    const variantEl = el.querySelector('[data-part="variant"]');
+    const stepsEl = el.querySelector('[data-part="steps"]');
+    const saveLabel = el.querySelector('[data-part="save-label"]');
 
     function toEditorItem(it, factor) {
       const f = factor > 0 ? factor : 1;
@@ -2864,26 +2569,29 @@ function mountFood(root, params) {
       } else {
         itemsEl.innerHTML = `<div class="list fd-ings">${s.items.map((it, i) => `
           <div class="list-item fd-ing" data-idx="${i}">
-            <span class="li-main">
+            <button type="button" class="li-main fd-ing-main" data-act="item-menu" data-idx="${i}" aria-label="${esc(it.name)}: ersetzen oder Portion wählen">
               <span class="li-title">${esc(it.name)}</span>
               <span class="li-sub num" data-sub="${i}">${esc(itemSub(it))}</span>
-            </span>
+            </button>
             ${it.per100 ? `<span class="fd-ing-qty">
               <input class="fd-ing-g" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" data-idx="${i}" value="${esc(gramsInput(it.grams))}" aria-label="Menge ${esc(it.name)} in Gramm">
               <span class="fd-ing-unit">g</span>
             </span>` : `<span class="fd-ing-fixed small muted num">${it.grams > 0 ? esc(fmt.g(it.grams)) : 'Portion'}</span>`}
-            <button type="button" class="icon-btn sm plain fd-ing-del" data-act="del-item" data-idx="${i}" aria-label="${esc(it.name)} entfernen">${icon('x', { size: 18 })}</button>
-          </div>`).join('')}</div>`;
+            <button type="button" class="icon-btn plain fd-ing-del" data-act="del-item" data-idx="${i}" aria-label="${esc(it.name)} entfernen">${icon('x', { size: 18 })}</button>
+          </div>`).join('')}</div>
+          <p class="small muted fd-ing-hint">Tipp auf eine Zutat, um sie zu ersetzen.</p>`;
       }
       factorsEl.classList.toggle('hidden', !s.items.length);
     }
 
     function renderSum() {
+      renderVariant();
+      const tot = itemsTotals(s.items);
+      if (saveLabel) saveLabel.textContent = s.items.length ? `Eintragen · ${fmt.kcal(tot.kcal)}` : 'Eintragen';
       if (!s.items.length) {
         sumEl.innerHTML = '';
         return;
       }
-      const tot = itemsTotals(s.items);
       const extras = extrasLine(tot);
       sumEl.innerHTML = `
         <div class="fd-dish-sum">
@@ -2896,6 +2604,158 @@ function mountFood(root, params) {
           </div>
           ${extras ? `<div class="fd-live-ex small muted num">${esc(extras)}</div>` : ''}
         </div>`;
+    }
+
+    function itemsChanged() {
+      renderItems();
+      renderSum();
+    }
+
+    /** Zutaten als 1×-Menge (unabhängig vom gewählten Faktor), fertig zum Speichern. */
+    function baseItems() {
+      // Werte sind nach jeder Änderung schon berechnet – unveränderte Zutaten behalten ihre exakten Werte.
+      if (s.factor === 1) return s.items.map(cleanItem);
+      const keep = s.factor;
+      s.factor = 1;
+      const out = s.items.map((it) => cleanItem(compute({ ...it, grams: it.per100 ? r1(it.base) : it.grams })));
+      s.factor = keep;
+      return out;
+    }
+
+    // ----- Detail-Teile (mode cook) -----
+
+    function renderHead() {
+      if (!headEl) return;
+      const last = lastLogged((e) => matchesDish(e, {
+        recipeId: recipe ? recipe.id : '',
+        ideaId: idea ? idea.id : (recipe && recipe.ideaId) || '',
+        names: [...new Set([s.name, recipe && recipe.name, idea && idea.name].filter(Boolean).map(normalizeText))]
+      }));
+      const time = idea ? num(idea.time) : 0;
+      const portions = idea ? num(idea.portions) : 0;
+      const meta = [
+        time ? `${fmt.int(time)} Min.` : '',
+        portions ? plural(portions, 'Portion', 'Portionen') : '',
+        recipe && num(recipe.timesCooked) ? `${fmt.int(recipe.timesCooked)}× gekocht` : ''
+      ].filter(Boolean).join(' · ');
+      const own = recipe && idea && itemsSignature(recipeItems(recipe)) !== originalSig;
+      headEl.innerHTML = `
+        <div class="fd-prev-head">
+          ${recipeThumbHTML(recipe, 'lg')}
+          <div class="fd-prev-titles">
+            <div class="fd-amt-title">${esc(s.name || 'Gericht')}</div>
+            ${own ? '<div><span class="tag accent">Deine Variante</span></div>' : ''}
+            ${meta ? `<div class="small muted">${esc(meta)}</div>` : ''}
+            <div class="small muted">${last ? 'Zuletzt gegessen: ' : ''}${esc(lastLoggedText(last))}</div>
+          </div>
+        </div>`;
+      hydratePhotos(headEl);
+    }
+
+    /** „So merken“ / „Auf Original zurücksetzen“ – je nachdem, was gerade vom gemerkten Stand abweicht. */
+    function renderVariant() {
+      if (mode !== 'cook') return;
+      const sig = itemsSignature(baseItems());
+      const changed = sig !== savedSig;
+      const canReset = Boolean(idea) && sig !== originalSig;
+      const canSave = s.items.length > 0 && (changed || !recipe);
+      variantEl.hidden = !canSave && !canReset;
+      variantEl.innerHTML = `
+        ${changed ? '<p class="small muted">Angepasst – gilt nur für dieses Eintragen. „So merken“ behält es für die nächsten Male.</p>' : ''}
+        <div class="fd-variant-btns">
+          ${canSave ? `<button type="button" class="btn" data-act="variant-save">${icon('bookmark', { size: 18 })}${changed ? 'So merken' : 'In Meine Gerichte merken'}</button>` : ''}
+          ${canReset ? `<button type="button" class="btn ghost" data-act="variant-reset">${icon('undo', { size: 18 })}Auf Original zurücksetzen</button>` : ''}
+        </div>`;
+    }
+
+    function renderSteps() {
+      if (mode !== 'cook') return;
+      const lines = noteSteps(recipe && recipe.note);
+      const hint = lines.length === 1 ? lines[0] : '';   // eine einzelne Zeile ist eine Notiz, kein Rezept
+      const own = hint ? [] : lines;
+      const steps = own.length ? own : (idea && Array.isArray(idea.steps) ? idea.steps : []);
+      stepsEl.innerHTML = `
+        <div class="fd-recipe">
+          <span class="fd-sub-title">${hint && !steps.length ? 'Notiz' : 'Rezept'}</span>
+          ${hint ? `<p class="small muted">${steps.length ? 'Notiz: ' : ''}${esc(hint)}</p>` : ''}
+          ${steps.length
+            ? `<ol class="fd-steps">${steps.map((t, i) => `<li><span class="fd-step-n" aria-hidden="true">${i + 1}</span><span>${esc(t)}</span></li>`).join('')}</ol>`
+            : hint ? '' : `<p class="small muted">Noch kein Rezept hinterlegt.${recipe ? '' : ' Merk dir das Gericht, dann kannst du eins eintragen.'}</p>`}
+        </div>`;
+    }
+
+    /** Nach dem Merken/Zurücksetzen (und deren Undo): Stand neu aus dem Speicher lesen. */
+    function syncRecipe(id) {
+      if (closed) return;
+      recipe = store.get('recipes', id);
+      savedSig = refSig();
+      renderHead();
+      renderVariant();
+      renderSteps();
+      renderOpts();
+    }
+
+    /** Leeres oder ungültiges Mengenfeld? Sonst würde still die vorherige Menge gespeichert. */
+    function hasInvalidGrams() {
+      const bad = Array.from(itemsEl.querySelectorAll('.fd-ing-g')).find((t) => {
+        if (t.value === t.defaultValue) return false;
+        const g = fmt.parse(t.value);
+        const it = s.items[Number(t.dataset.idx)];
+        return g === null || !it || !(r1(g) > 0) || r1(g) !== r1(it.grams);
+      });
+      if (!bad) return false;
+      bad.classList.add('invalid');
+      haptic(30);
+      toast(`Bitte gib eine Menge zwischen 1 und ${fmt.num(MAX_GRAMS)} g ein oder entferne die Zutat.`, { type: 'error' });
+      return true;
+    }
+
+    function saveVariant() {
+      if (hasInvalidGrams()) return;
+      const items = baseItems();
+      const cur = recipe ? store.get('recipes', recipe.id) : null;
+      let id;
+      if (cur) {
+        id = cur.id;
+        store.update('recipes', id, { items });
+      } else {
+        id = addRecipe({ name: s.name || 'Gericht', items, ideaId: idea ? idea.id : null }).id;
+      }
+      haptic();
+      toast(cur || idea ? 'Gemerkt. Gilt ab jetzt für dieses Gericht.' : 'In Meine Gerichte gespeichert', {
+        actionText: 'Rückgängig',
+        onAction: () => {
+          if (cur) store.update('recipes', id, { items: cur.items });
+          else store.remove('recipes', id);
+          syncRecipe(id);
+        }
+      });
+      syncRecipe(id);
+    }
+
+    function resetVariant() {
+      const orig = ideaItems(idea);
+      const cur = recipe ? store.get('recipes', recipe.id) : null;
+      const before = s.items;
+      const factor = s.factor;
+      s.items = orig.map((it) => toEditorItem(it, 1));
+      applyFactor(1);
+      const stored = cur && itemsSignature(recipeItems(cur)) !== originalSig;
+      if (stored) {
+        store.update('recipes', cur.id, { items: orig.map(cleanItem) });
+        syncRecipe(cur.id);
+      }
+      haptic();
+      toast('Auf Original zurückgesetzt', {
+        actionText: 'Rückgängig',
+        onAction: () => {
+          if (stored) store.update('recipes', cur.id, { items: cur.items });
+          if (closed) return;
+          s.items = before;
+          applyFactor(factor);
+          if (stored) syncRecipe(cur.id);
+        }
+      });
     }
 
     function starsPickerHTML() {
@@ -2929,6 +2789,12 @@ function mountFood(root, params) {
         <div class="fd-opt-row">
           <div class="fd-opt-text"><div class="fd-opt-title">Schnell-Favorit</div><div class="small muted">Erscheint als großer Button – Eintragen mit einem Tipp.</div></div>
           <button type="button" class="switch" role="switch" aria-checked="${s.quick}" data-act="toggle-quick" aria-label="Schnell-Favorit"></button>
+        </div>
+        <div class="fd-opt-row fd-opt-note">
+          <div class="fd-opt-text">
+            <label class="fd-opt-title" for="fd-dish-note">Rezept oder Notiz</label>
+            <textarea id="fd-dish-note" class="textarea fd-note" rows="3" maxlength="2000" placeholder="${recipe && recipe.ideaId ? 'Leer lassen, um das Rezept der Idee zu behalten' : 'Optional – jede Zeile wird ein Schritt'}">${esc(s.note)}</textarea>
+          </div>
         </div>`;
     }
 
@@ -2937,15 +2803,14 @@ function mountFood(root, params) {
       if (mode === 'recipe') {
         html = recipeDetailsHTML();
       } else if (mode === 'cook') {
-        html = `
+        html = recipe ? `
           <div class="fd-opt-row">
             <div class="fd-opt-text"><div class="fd-opt-title">Bewertung</div></div>
             ${starsPickerHTML()}
           </div>
-          <div class="fd-opt-row">
-            <div class="fd-opt-text"><div class="fd-opt-title">Änderungen merken</div><div class="small muted">Zutaten und Name in Meine Gerichte übernehmen${s.factor !== 1 ? ' (als 1×-Menge)' : ''}.</div></div>
-            <button type="button" class="switch" role="switch" aria-checked="${s.updateRecipe}" data-act="toggle-update" aria-label="Änderungen in Meine Gerichte übernehmen"></button>
-          </div>`;
+          <button type="button" class="fd-opt-row fd-opt-link" data-act="edit-recipe">
+            <span class="fd-opt-text"><span class="fd-opt-title">Name, Foto und Rezept bearbeiten</span></span>${icon('chevron-right', { size: 18 })}
+          </button>` : '';
       } else if (mode === 'edit' && linked) {
         html = `
           <div class="fd-opt-row">
@@ -2975,25 +2840,66 @@ function mountFood(root, params) {
         b.classList.toggle('active', active);
         b.setAttribute('aria-checked', String(active));
       });
-      renderItems();
-      renderSum();
-      if (mode === 'cook' || (mode === 'edit' && linked)) renderOpts();
+      itemsChanged();
+      if (mode === 'edit' && linked) renderOpts();
     }
 
-    function addItem(cand, grams) {
+    /** Zutat hinzufügen bzw. (mit index) an ihrer Stelle ersetzen. */
+    function putItem(cand, grams, index = -1) {
       const it = itemFromCand(cand, grams);
-      s.items.push({ ...it, base: r1(it.grams / s.factor), fixedBase: null });
-      renderItems();
-      renderSum();
+      const next = { ...it, base: it.grams / s.factor, fixedBase: null };
+      if (index >= 0 && index < s.items.length) s.items[index] = next;
+      else s.items.push(next);
+      itemsChanged();
     }
 
-    function openPicker() {
-      openIngredientPicker({
-        onPick: (cand, grams) => {
-          if (disposed) return;
-          addItem(cand, grams);
+    function removeItem(i) {
+      const [gone] = s.items.splice(i, 1);
+      if (!gone) return;
+      haptic();
+      itemsChanged();
+      const f = s.factor;
+      toast(`${gone.name} entfernt`, {
+        actionText: 'Rückgängig',
+        onAction: () => {
+          if (closed) return;
+          s.items.splice(Math.min(i, s.items.length), 0, gone);
+          if (s.factor !== f) applyFactor(s.factor);
+          else itemsChanged();
         }
       });
+    }
+
+    async function itemMenu(i) {
+      const it = s.items[i];
+      if (!it) return;
+      const actions = [{ label: 'Ersetzen …', icon: icon('repeat'), value: 'replace' }];
+      if (it.per100) actions.push({ label: 'Portion wählen …', icon: icon('sliders'), value: 'amount' });
+      actions.push({ label: 'Entfernen', icon: icon('trash'), value: 'remove', danger: true });
+      const v = await actionSheet({ title: it.name, actions });
+      if (!v || closed || disposed) return;
+      const at = s.items.indexOf(it);
+      if (at < 0) return;
+      if (v === 'remove') removeItem(at);
+      else if (v === 'replace') {
+        openIngredientPicker({
+          replace: { name: it.name, grams: it.grams },
+          onPick: (cand, grams) => { if (!closed) putItem(cand, grams, s.items.indexOf(it)); }
+        });
+      } else {
+        const cand = { ...candFromItemLike(it), name: it.name, per100: it.per100 };
+        openAmount(cand, {
+          mode: 'pick',
+          grams: it.grams,
+          onPick: (c, grams) => {
+            if (closed) return;
+            it.grams = r1(grams);
+            it.base = it.grams / s.factor;
+            compute(it);
+            itemsChanged();
+          }
+        });
+      }
     }
 
     async function handlePhoto(file) {
@@ -3012,7 +2918,7 @@ function mountFood(root, params) {
     }
 
     function finalName() {
-      const n = String(nameInput.value || '').trim().slice(0, 80);
+      const n = String(nameInput ? nameInput.value : s.name).trim().slice(0, 80);
       if (n) return n;
       if (!s.items.length) return '';
       return s.items.length === 1 ? s.items[0].name : `${s.items[0].name} & ${s.items.length - 1} weitere`;
@@ -3025,13 +2931,14 @@ function mountFood(root, params) {
     }
 
     function save() {
-      const typed = String(nameInput.value || '').trim();
+      const typed = String(nameInput ? nameInput.value : s.name).trim();
       const needsName = mode === 'recipe' || (showRecipeOpts && s.remember);
       if (!s.items.length) {
         haptic(30);
         toast('Füge mindestens eine Zutat hinzu.', { type: 'error' });
         return;
       }
+      if (hasInvalidGrams()) return;
       if (needsName && !typed) {
         haptic(30);
         nameInput.classList.add('invalid');
@@ -3044,18 +2951,8 @@ function mountFood(root, params) {
         return;
       }
       const name = finalName();
-      // Werte sind nach jeder Änderung schon berechnet – unveränderte Zutaten behalten ihre exakten Werte.
-      const current = s.items.map((it) => cleanItem(it));
-      const baseItems = s.factor === 1 ? current : s.items.map((it) => {
-        const copy = { ...it };
-        if (copy.per100) copy.grams = copy.base;
-        const keep = s.factor;
-        s.factor = 1;
-        compute(copy);
-        s.factor = keep;
-        return cleanItem(copy);
-      });
-      const recipeData = { name, items: baseItems, rating: s.rating, photoId: s.photoId || '', quick: s.quick };
+      const current = s.items.map(cleanItem);
+      const recipeData = { name, items: baseItems(), rating: s.rating, photoId: s.photoId || '', quick: s.quick, note: s.note.trim() };
 
       if (mode === 'recipe') {
         if (recipe && store.get('recipes', recipe.id)) {
@@ -3064,7 +2961,7 @@ function mountFood(root, params) {
           finishPhotos(s.photoId, old.photoId || '');
           toast(`„${name}“ gespeichert`, { type: 'success' });
         } else {
-          store.add('recipes', { ...recipeData, note: '', timesCooked: 0, lastCooked: '' });
+          addRecipe(recipeData);
           finishPhotos(s.photoId, '');
           toast(s.quick ? `„${name}“ ist jetzt Schnell-Favorit` : `„${name}“ in Meine Gerichte gespeichert`, { type: 'success' });
         }
@@ -3073,18 +2970,16 @@ function mountFood(root, params) {
         return;
       }
 
-      if (mode === 'cook' && recipe) {
-        const cur = store.get('recipes', recipe.id);
+      if (mode === 'cook') {
+        saved = true;
+        const cur = recipe ? store.get('recipes', recipe.id) : null;
         if (cur) {
-          const patch = { rating: s.rating };
-          if (s.updateRecipe) Object.assign(patch, { name, items: baseItems });
-          finishPhotos(cur.photoId || '', '');
-          logRecipe(cur, current, { meal: s.meal, date, name, onAdded: opts.onAdded, updateRecipe: patch });
+          logRecipe(cur, current, { meal: s.meal, date, name, onAdded: opts.onAdded });
         } else {
-          saved = true;
-          const added = store.add('foodLog', dishEntry({ name, items: current, meal: s.meal, date }));
+          const added = store.add('foodLog', dishEntry({ name, items: current, meal: s.meal, date, ideaId: idea ? idea.id : null }));
+          haptic();
           revealMeal(date, s.meal);
-          undoToast(`„${added.name}“ eingetragen · ${fmt.kcal(added.kcal)}`, [added]);
+          undoToast(loggedText(added), [added]);
           if (typeof opts.onAdded === 'function') opts.onAdded(added);
         }
         sheet.close();
@@ -3104,9 +2999,9 @@ function mountFood(root, params) {
           sugar: f.sugar, fiber: f.fiber, salt: f.salt, per100: f.per100, source: 'dish'
         };
         if (linked && s.updateRecipe && store.get('recipes', linked.id)) {
-          store.update('recipes', linked.id, { name, items: baseItems });
+          store.update('recipes', linked.id, { name, items: recipeData.items });
         } else if (!linked && s.remember) {
-          const r = store.add('recipes', { ...recipeData, note: '', timesCooked: 1, lastCooked: cur.date });
+          const r = addRecipe({ ...recipeData, timesCooked: 1, lastCooked: cur.date, ideaId: cur.ideaId });
           patch.recipeId = r.id;
         }
         finishPhotos(s.remember ? s.photoId : '', '');
@@ -3116,17 +3011,17 @@ function mountFood(root, params) {
         return;
       }
 
-      // new / photo
+      // new
       let recipeId = null;
       if (s.remember) {
-        const r = store.add('recipes', { ...recipeData, note: '', timesCooked: 1, lastCooked: date });
+        const r = addRecipe({ ...recipeData, timesCooked: 1, lastCooked: date });
         recipeId = r.id;
       }
       finishPhotos(s.remember ? s.photoId : '', '');
       const added = store.add('foodLog', dishEntry({ name, items: current, meal: s.meal, date, recipeId }));
       haptic();
       revealMeal(date, s.meal);
-      toast(`„${added.name}“ eingetragen · ${fmt.kcal(added.kcal)}`, {
+      toast(loggedText(added), {
         actionText: 'Rückgängig',
         onAction: () => {
           store.remove('foodLog', added.id);
@@ -3140,21 +3035,23 @@ function mountFood(root, params) {
       sheet.close();
     }
 
-    renderItems();
-    renderSum();
+    renderHead();
+    itemsChanged();
+    renderSteps();
     renderOpts();
 
     on(el, 'click', '[data-act]', async (e, btn) => {
       const act = btn.dataset.act;
-      if (act === 'add-item') openPicker();
-      else if (act === 'del-item') {
-        const i = Number(btn.dataset.idx);
-        if (s.items[i]) {
-          s.items.splice(i, 1);
-          haptic();
-          renderItems();
-          renderSum();
-        }
+      if (act === 'add-item') openIngredientPicker({ onPick: (cand, grams) => { if (!closed) putItem(cand, grams); } });
+      else if (act === 'del-item') removeItem(Number(btn.dataset.idx));
+      else if (act === 'item-menu') itemMenu(Number(btn.dataset.idx));
+      else if (act === 'variant-save') saveVariant();
+      else if (act === 'variant-reset') resetVariant();
+      else if (act === 'edit-recipe') {
+        const cur = recipe ? store.get('recipes', recipe.id) : null;
+        if (!cur) return;
+        sheet.close();
+        openDishEditor({ mode: 'recipe', recipe: cur });
       } else if (act === 'factor') {
         const f = Number(btn.dataset.f);
         if (FACTORS.includes(f) && f !== s.factor) {
@@ -3181,6 +3078,7 @@ function mountFood(root, params) {
         const v = Number(btn.dataset.v);
         s.rating = v === s.rating ? v - 1 : v;
         haptic();
+        if (mode === 'cook' && recipe) store.update('recipes', recipe.id, { rating: s.rating });
         renderOpts();
       } else if (act === 'photo-remove') {
         s.photoId = '';
@@ -3213,6 +3111,10 @@ function mountFood(root, params) {
         nameInput.classList.remove('invalid');
         return;
       }
+      if (t instanceof HTMLTextAreaElement && t.classList.contains('fd-note')) {
+        s.note = t.value;
+        return;
+      }
       if (!(t instanceof HTMLInputElement) || !t.classList.contains('fd-ing-g')) return;
       const i = Number(t.dataset.idx);
       const it = s.items[i];
@@ -3222,7 +3124,7 @@ function mountFood(root, params) {
       t.classList.toggle('invalid', !ok && t.value.trim() !== '');
       if (!ok) return;
       it.grams = r1(g);
-      it.base = r1(g / s.factor);
+      it.base = it.grams / s.factor;   // ungerundet, sonst wird aus 100 g nach 1,5× → 1× → 1,5× 100,1 g
       compute(it);
       const sub = itemsEl.querySelector(`[data-sub="${i}"]`);
       if (sub) sub.textContent = itemSub(it);
@@ -3299,7 +3201,7 @@ function mountFood(root, params) {
     };
   }
 
-  function rowHTML(cand, lastGrams, cands, { quickLabel = 'direkt hinzufügen' } = {}) {
+  function rowHTML(cand, lastGrams, cands, { quickLabel = 'direkt hinzufügen', grams = 0 } = {}) {
     cands.set(cand.key, cand);
     let qty;
     let n;
@@ -3312,7 +3214,7 @@ function mountFood(root, params) {
       qty = `Gericht · ${plural(e.items.length, 'Zutat', 'Zutaten')}`;
       n = { kcal: e.kcal, protein: e.protein };
     } else {
-      const g = defaultGrams(cand, lastGrams);
+      const g = grams || defaultGrams(cand, lastGrams);
       qty = fmt.g(g);
       n = calcNutrition(cand.per100, g);
     }
@@ -3338,17 +3240,17 @@ function mountFood(root, params) {
     </div>`;
   }
 
-  function onlineHTML(online, q, isCode, lastGrams, cands) {
+  function onlineHTML(online, q, isCode, lastGrams, cands, rowOpts) {
     const o = online.state;
     if (isCode) {
       return `<button type="button" class="btn block fd-online-btn" data-act="lookup-code">${icon('barcode', { size: 18 })}Barcode ${esc(q)} nachschlagen</button>`;
     }
     if (q.length < 2) return '';
     if (o.query !== q || o.status === 'idle') {
-      return `<button type="button" class="btn block fd-online-btn" data-act="online">${icon('search', { size: 18 })}Online suchen (Open Food Facts)</button>`;
+      return `<button type="button" class="btn block fd-online-btn" data-act="online">${icon('search', { size: 18 })}Online suchen</button>`;
     }
     if (o.status === 'loading') {
-      return `<div class="fd-online-state"><span class="spinner"></span><span class="grow">Suche bei Open Food Facts …</span>
+      return `<div class="fd-online-state"><span class="spinner"></span><span class="grow">Suche online …</span>
         <button type="button" class="btn sm ghost" data-act="online-cancel">Abbrechen</button></div>`;
     }
     if (o.status === 'error') {
@@ -3364,16 +3266,16 @@ function mountFood(root, params) {
     const shown = o.showAll ? o.items : fitting;
     if (!shown.length) {
       return `<div class="fd-online-state muted">
-        <span class="grow small">${hidden ? `Bei Open Food Facts nur ${esc(plural(hidden, 'Treffer', 'Treffer'))} mit Fleisch/Fisch.` : 'Bei Open Food Facts nichts gefunden.'}</span>
+        <span class="grow small">${hidden ? `Online nur ${esc(plural(hidden, 'Treffer', 'Treffer'))} mit Fleisch/Fisch.` : 'Online nichts gefunden.'}</span>
         ${hidden ? '<button type="button" class="btn sm" data-act="online-all">Trotzdem zeigen</button>' : '<button type="button" class="btn sm" data-act="manual">Selbst anlegen</button>'}
       </div>`;
     }
-    return `<div class="fd-res-head">${icon('external-link', { size: 14 })}Open Food Facts</div>
-      <div class="list">${shown.map((it) => rowHTML(candFromOff(it), lastGrams, cands)).join('')}</div>
+    return `<div class="fd-res-head">${icon('search', { size: 14 })}Online gefunden</div>
+      <div class="list">${shown.map((it) => rowHTML(candFromOff(it), lastGrams, cands, rowOpts)).join('')}</div>
       ${hidden && !o.showAll ? `<div class="fd-res-foot"><button type="button" class="link small" data-act="online-all">${esc(plural(hidden, 'Treffer', 'Treffer'))} mit Fleisch/Fisch ausgeblendet – zeigen</button></div>` : ''}`;
   }
 
-  function localSearchHTML(q, lastGrams, cands, online) {
+  function localSearchHTML(q, lastGrams, cands, online, rowOpts = {}) {
     const toks = normalizeText(q).split(' ').filter(Boolean);
     const customs = toks.length
       ? store.all('customFoods').filter((cf) => {
@@ -3386,43 +3288,34 @@ function mountFood(root, params) {
     const digits = q.replace(/\s/g, '');
     const isCode = /^\d{6,14}$/.test(digits);
     const localHtml = local.length
-      ? `<div class="fd-res-head">${icon('list', { size: 14 })}Lokal</div><div class="list">${local.map((c) => rowHTML(c, lastGrams, cands)).join('')}</div>`
+      ? `<div class="fd-res-head">${icon('list', { size: 14 })}Lokal</div><div class="list">${local.map((c) => rowHTML(c, lastGrams, cands, rowOpts)).join('')}</div>`
       : `<p class="small muted fd-noresult">Nichts in der lokalen Datenbank gefunden${isCode ? '' : ' – probier die Online-Suche'}.</p>`;
-    return localHtml + onlineHTML(online, isCode ? digits : q, isCode, lastGrams, cands) +
+    return localHtml + onlineHTML(online, isCode ? digits : q, isCode, lastGrams, cands, rowOpts) +
       `<div class="fd-res-foot"><button type="button" class="link" data-act="manual">Nicht dabei? Selbst anlegen</button></div>`;
   }
 
-  function recipeSuggestions(q, limit = 3) {
+  /** Eigene Gerichte und Ideen, deren Name zur Suche passt (eigene zuerst). */
+  function dishMatches(q, limit = 5) {
     if (normalizeText(q).length < 3) return [];
-    return store.all('recipes')
-      .map((r) => ({ r, score: recipeMatchScore(q, r.name || '') }))
-      .filter((x) => x.score > 0 && Array.isArray(x.r.items) && x.r.items.length)
-      .sort((a, b) => b.score - a.score || num(b.r.timesCooked) - num(a.r.timesCooked))
+    const { ideas, own } = dishSuggestions({ left: { kcal: 0, protein: 0 }, diet: dietSetting() });
+    const quick = quickRecipes().filter((r) => !(r.ideaId && findIdea(r.ideaId))).map((r) => recipeView(r, '', null));
+    return [...quick, ...own, ...ideas]
+      .map((v) => ({ v: { ...v, fits: true }, score: recipeMatchScore(q, v.name) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score || num(b.v.timesCooked) - num(a.v.timesCooked))
       .slice(0, limit)
-      .map((x) => x.r);
+      .map((x) => x.v);
   }
 
-  function recipeSuggestHTML(list) {
+  function dishMatchesHTML(list) {
     if (!list.length) return '';
-    return `<div class="fd-res-head">${icon('chef-hat', { size: 14 })}Schon mal gekocht</div>
-      <div class="list fd-sugg">${list.map((r) => {
-        const tot = recipeTotals(r);
-        const line = `Schon mal gekocht${r.rating ? ` – ${starsText(r.rating)}` : ''}${num(r.timesCooked) ? ` · ${fmt.int(r.timesCooked)}×` : ''}`;
-        return `<button type="button" class="list-item tappable fd-sugg-row" data-act="recipe-cook" data-id="${esc(r.id)}">
-          ${recipeThumbHTML(r)}
-          <span class="li-main">
-            <span class="li-title">${esc(r.name || 'Gericht')}</span>
-            <span class="li-sub">${esc(line)}</span>
-          </span>
-          <span class="li-end fd-two-line">
-            <span class="num fd-strong">${esc(fmt.kcal(tot.kcal))}</span>
-            <span class="num fd-p">${esc(protTxt(tot.protein))}</span>
-          </span>
-        </button>`;
-      }).join('')}</div>`;
+    return `<div class="fd-res-head">${icon('chef-hat', { size: 14 })}Gerichte</div>
+      <div class="list fd-sugg">${list.map(suggestionRowHTML).join('')}</div>`;
   }
 
-  function openIngredientPicker({ onPick }) {
+  /** onPick(cand, grams). replace:{ name, grams } → genau eine Zutat wählen, die bisherige Menge ist vorgewählt. */
+  function openIngredientPicker({ onPick, replace = null }) {
+    const rowOpts = { quickLabel: 'übliche Menge übernehmen', grams: replace ? num(replace.grams) : 0 };
     const state = { query: '', count: 0, names: [], cands: new Map() };
     let closed = false;
     const online = createOnline(() => renderResults());
@@ -3442,10 +3335,10 @@ function mountFood(root, params) {
         </div>
         <div class="fd-add-results"></div>
       </div>`;
-    const footer = `<div class="fd-tally" aria-live="polite"></div>
+    const footer = replace ? null : `<div class="fd-tally" aria-live="polite"></div>
       <button type="button" class="btn primary fd-done" data-act="done">Fertig</button>`;
     const sheet = openSheet({
-      title: 'Zutat hinzufügen',
+      title: replace ? `Ersatz für ${replace.name}` : 'Zutat hinzufügen',
       body,
       footer,
       full: true,
@@ -3464,13 +3357,18 @@ function mountFood(root, params) {
 
     const picked = (cand, grams) => {
       onPick(cand, grams);
+      if (replace) {
+        sheet.close();
+        return;
+      }
       state.count += 1;
       state.names.push(cand.name);
       renderTally();
     };
-    const ctx = () => ({ mode: 'pick', onPick: picked });
+    const ctx = () => ({ mode: 'pick', grams: rowOpts.grams, onPick: picked });
 
     function renderTally() {
+      if (!tallyEl) return;
       tallyEl.innerHTML = state.count
         ? `<span class="bold">${esc(plural(state.count, 'Zutat', 'Zutaten'))} hinzugefügt</span><span class="small muted">${esc(state.names.slice(-3).join(', '))}</span>`
         : '<span class="small muted">Tippe eine Zutat an, um die Menge zu wählen – oder + für die übliche Menge.</span>';
@@ -3482,14 +3380,14 @@ function mountFood(root, params) {
       const lastGrams = buildLastGrams();
       const q = state.query.trim();
       if (q) {
-        resultsEl.innerHTML = localSearchHTML(q, lastGrams, state.cands, online);
+        resultsEl.innerHTML = localSearchHTML(q, lastGrams, state.cands, online, rowOpts);
         return;
       }
       const recent = recentCands(30, { ingredients: true });
       const favs = favCands();
       resultsEl.innerHTML = `
-        ${favs.length ? `<div class="fd-res-head">${icon('star', { size: 14 })}Favoriten</div><div class="list">${favs.slice(0, 12).map((c) => rowHTML(c, lastGrams, state.cands, { quickLabel: 'übliche Menge übernehmen' })).join('')}</div>` : ''}
-        ${recent.length ? `<div class="fd-res-head">${icon('history', { size: 14 })}Zuletzt</div><div class="list">${recent.map((c) => rowHTML(c, lastGrams, state.cands, { quickLabel: 'übliche Menge übernehmen' })).join('')}</div>` : ''}
+        ${favs.length ? `<div class="fd-res-head">${icon('star', { size: 14 })}Favoriten</div><div class="list">${favs.slice(0, 12).map((c) => rowHTML(c, lastGrams, state.cands, rowOpts)).join('')}</div>` : ''}
+        ${recent.length ? `<div class="fd-res-head">${icon('history', { size: 14 })}Zuletzt</div><div class="list">${recent.map((c) => rowHTML(c, lastGrams, state.cands, rowOpts)).join('')}</div>` : ''}
         ${!favs.length && !recent.length ? smallEmpty('search', 'Zutat suchen', 'Such oben nach einer Zutat – lokal, online oder per Barcode.') : ''}`;
     }
     const renderSoon = debounce(renderResults, 90);
@@ -3509,11 +3407,11 @@ function mountFood(root, params) {
       } else if (act === 'quick-add') {
         let c = state.cands.get(btn.dataset.key);
         if (!c) return;
-        const g = defaultGrams(c, buildLastGrams());
+        const g = rowOpts.grams || defaultGrams(c, buildLastGrams());
         if (c.kind === 'off' || c.kind === 'log') c = ensureCustom(c);
         picked(c, g);
         haptic();
-        toast(`${c.name} (${fmt.g(g)}) hinzugefügt`);
+        toast(`${c.name} (${fmt.g(g)}) ${replace ? 'übernommen' : 'hinzugefügt'}`);
       } else if (act === 'online') online.run(state.query.trim());
       else if (act === 'online-cancel') online.cancel();
       else if (act === 'online-all') {
@@ -3550,111 +3448,6 @@ function mountFood(root, params) {
     return sheet;
   }
 
-  // ---------- Foto-Schätzung (über die Claude-App, ohne KI in der App) ----------
-
-  function openPhotoEstimate({ meal = mealForNow(), date = st.date, onAdded = null } = {}) {
-    const canRead = typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.readText === 'function';
-    const body = `
-      <div class="fd-photo">
-        <ol class="fd-steps">
-          <li><span class="fd-step-n">1</span><span>Beschreib kurz, was auf dem Foto ist (optional, macht die Schätzung genauer).</span></li>
-          <li><span class="fd-step-n">2</span><span>Tippe auf „Frage kopieren“, öffne die Claude-App, füge die Frage ein und häng dein Foto an.</span></li>
-          <li><span class="fd-step-n">3</span><span>Kopiere Claudes Antwort und tippe hier auf „Antwort einfügen“.</span></li>
-        </ol>
-        <div class="field">
-          <label for="fd-photo-desc">Was ist drauf?</label>
-          <textarea id="fd-photo-desc" class="textarea fd-photo-desc" rows="2" maxlength="400" placeholder="z. B. Linsen-Bolognese mit Vollkornnudeln, große Portion"></textarea>
-        </div>
-        <button type="button" class="btn block fd-copy-btn" data-act="copy">${icon('copy', { size: 18 })}Frage kopieren</button>
-        <div class="fd-copy-fallback hidden" data-part="fallback">
-          <p class="small muted">Kopieren hat nicht geklappt – markiere den Text und kopiere ihn selbst:</p>
-          <textarea class="textarea fd-prompt-text" rows="6" readonly aria-label="Frage für Claude"></textarea>
-        </div>
-        <div class="divider"></div>
-        <div class="field">
-          <label for="fd-photo-answer">Antwort von Claude</label>
-          <textarea id="fd-photo-answer" class="textarea fd-photo-answer" rows="4" placeholder="Antwort hier einfügen"></textarea>
-        </div>
-        <div class="fd-photo-actions">
-          ${canRead ? `<button type="button" class="btn" data-act="paste">${icon('download', { size: 18 })}Antwort einfügen</button>` : ''}
-          <button type="button" class="btn primary" data-act="parse">Auswerten</button>
-        </div>
-        <p class="fd-privacy small muted">${icon('lock', { size: 14 })}<span>Die App sendet nichts – nur was du selbst in der Claude-App abschickst, verlässt dein Handy.</span></p>
-      </div>`;
-    const sheet = openSheet({
-      title: 'Foto schätzen lassen',
-      body,
-      full: true,
-      className: 'v-food fd-sheet fd-photo-sheet'
-    });
-    const el = sheet.el;
-    const descEl = el.querySelector('.fd-photo-desc');
-    const answerEl = el.querySelector('.fd-photo-answer');
-    const fallbackEl = el.querySelector('[data-part="fallback"]');
-    const promptEl = el.querySelector('.fd-prompt-text');
-    const copyBtn = el.querySelector('[data-act="copy"]');
-
-    const showFallback = (text) => {
-      promptEl.value = text;
-      fallbackEl.classList.remove('hidden');
-    };
-
-    const evaluate = () => {
-      const res = parseEstimate(answerEl.value);
-      if (!res) {
-        haptic(30);
-        toast('Darin habe ich keine Nährwerte gefunden. Kopiere bitte Claudes komplette Antwort.', { type: 'error', duration: 4500 });
-        return;
-      }
-      const items = res.items.map(itemFromEstimate);
-      sheet.close();
-      openDishEditor({ mode: 'photo', name: res.name, items, meal, date, onAdded });
-    };
-
-    on(el, 'click', '[data-act]', async (e, btn) => {
-      const act = btn.dataset.act;
-      if (act === 'copy') {
-        const text = buildEstimatePrompt(descEl.value, dietSetting());
-        let ok = false;
-        try {
-          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            await navigator.clipboard.writeText(text);
-            ok = true;
-          }
-        } catch (err) {
-          ok = false;
-        }
-        if (ok) {
-          haptic();
-          fallbackEl.classList.add('hidden');
-          copyBtn.innerHTML = `${icon('check', { size: 18 })}Kopiert – jetzt in Claude einfügen`;
-          toast('Frage kopiert');
-        } else {
-          showFallback(text);
-        }
-      } else if (act === 'paste') {
-        try {
-          const text = await navigator.clipboard.readText();
-          if (text && text.trim()) {
-            answerEl.value = text;
-            evaluate();
-          } else {
-            toast('Die Zwischenablage ist leer. Kopiere zuerst Claudes Antwort.');
-          }
-        } catch (err) {
-          toast('Einfügen nicht erlaubt – füge die Antwort bitte ins Feld ein.');
-        }
-      } else if (act === 'parse') {
-        if (!answerEl.value.trim()) {
-          toast('Füge zuerst Claudes Antwort ins Feld ein.');
-          return;
-        }
-        evaluate();
-      }
-    });
-    return sheet;
-  }
-
   // ---------- Hinzufügen-Sheet ----------
 
   function openAddSheet({ meal = mealForNow(), tab = 'recent' } = {}) {
@@ -3683,7 +3476,6 @@ function mountFood(root, params) {
           <div class="fd-add-actions">
             <button type="button" class="btn fd-action" data-act="scan">${icon('barcode')}<span>Scannen</span></button>
             <button type="button" class="btn fd-action" data-act="dish">${icon('chef-hat')}<span>Gericht</span></button>
-            <button type="button" class="btn fd-action" data-act="photo">${icon('camera')}<span>Foto</span></button>
             ${showDrinks ? `<button type="button" class="btn fd-action" data-act="drink">${icon('wine')}<span>Getränk</span></button>` : ''}
             <button type="button" class="btn fd-action" data-act="quick">${icon('zap')}<span>Schnell</span></button>
           </div>
@@ -3764,15 +3556,16 @@ function mountFood(root, params) {
           ${RECIPE_SORTS.map((s) => `<button type="button" class="chip${s.id === recipeSort ? ' active' : ''}" role="radio" aria-checked="${s.id === recipeSort}" data-act="rec-sort" data-sort="${s.id}">${esc(s.label)}</button>`).join('')}
         </div>
       </div>`;
+      const ideasBtn = `<button type="button" class="btn block fd-own-new" data-act="ideas">${icon('sparkles', { size: 18 })}Ideen ansehen</button>`;
       if (!all.length) {
         return smallEmpty('chef-hat', 'Noch keine Gerichte', 'Stell ein Gericht aus Zutaten zusammen und merk es dir – dann trägst du es beim nächsten Mal mit wenigen Tipps ein.',
-          `<button type="button" class="btn primary" data-act="new-recipe">${icon('plus', { size: 18 })}Gericht anlegen</button>`);
+          `<button type="button" class="btn primary" data-act="new-recipe">${icon('plus', { size: 18 })}Gericht anlegen</button>${ideasBtn}`);
       }
       const rows = sortRecipes(all, recipeSort).map((r) => {
         const tot = recipeTotals(r);
         const meta = recipeMetaText(r);
         return `<div class="list-item fd-rec">
-          <button type="button" class="fd-row-main fd-rec-main" data-act="recipe-cook" data-id="${esc(r.id)}">
+          <button type="button" class="fd-row-main fd-rec-main" data-act="open-dish" data-kind="recipe" data-id="${esc(r.id)}">
             ${recipeThumbHTML(r)}
             <span class="li-main">
               <span class="li-title">${r.quick ? `<span class="fd-quick-badge" aria-label="Schnell-Favorit">${icon('zap', { size: 12 })}</span>` : ''}${esc(r.name || 'Gericht')}</span>
@@ -3785,6 +3578,7 @@ function mountFood(root, params) {
       }).join('');
       return `${head}<div class="list fd-recs">${rows}</div>
         <button type="button" class="btn block fd-own-new" data-act="new-recipe">${icon('plus', { size: 18 })}Neues Gericht anlegen</button>
+        ${ideasBtn}
         ${hasQuick ? '' : '<p class="small muted fd-hint">Tipp: Lege deinen Shake einmal als Gericht an und markiere ihn als Schnell-Favorit – dann trägst du ihn mit einem Tipp ein.</p>'}`;
     }
 
@@ -3821,7 +3615,7 @@ function mountFood(root, params) {
       const lastGrams = buildLastGrams();
       const q = state.query.trim();
       resultsEl.innerHTML = q
-        ? recipeSuggestHTML(recipeSuggestions(q)) + localSearchHTML(q, lastGrams, state.cands, online)
+        ? dishMatchesHTML(dishMatches(q)) + localSearchHTML(q, lastGrams, state.cands, online)
         : tabHTML(lastGrams);
       hydratePhotos(resultsEl);
     }
@@ -3833,10 +3627,10 @@ function mountFood(root, params) {
         if (cand.recipe && store.get('recipes', cand.recipe.id)) {
           logRecipe(store.get('recipes', cand.recipe.id), e.items.map(normItem), { meal: state.meal, date, name: e.name, onAdded });
         } else {
-          const entry = store.add('foodLog', dishEntry({ name: e.name, items: e.items.map(normItem), meal: state.meal, date }));
+          const entry = store.add('foodLog', dishEntry({ name: e.name, items: e.items.map(normItem), meal: state.meal, date, ideaId: e.ideaId }));
           haptic();
           revealMeal(date, state.meal);
-          undoToast(`„${entry.name}“ → ${mealInfo(state.meal).short}`, [entry]);
+          undoToast(loggedText(entry), [entry]);
           onAdded(entry);
         }
         return;
@@ -3847,7 +3641,7 @@ function mountFood(root, params) {
       const entry = store.add('foodLog', makeEntry(c, g, state.meal, date));
       haptic();
       revealMeal(date, state.meal);
-      undoToast(`„${entry.name}“${g ? ` (${fmt.g(g)})` : ''} → ${mealInfo(state.meal).short}`, [entry]);
+      undoToast(loggedText(entry), [entry]);
       onAdded(entry);
     }
 
@@ -3902,8 +3696,6 @@ function mountFood(root, params) {
       } else if (act === 'dish') {
         const q = state.query.trim();
         openDishEditor({ mode: 'new', name: /^\d+$/.test(q) ? '' : q, meal: state.meal, date, onAdded });
-      } else if (act === 'photo') {
-        openPhotoEstimate({ meal: state.meal, date, onAdded });
       } else if (act === 'drink') {
         const m = await loadMod('drinks');
         if (closed || disposed) return;
@@ -3918,10 +3710,11 @@ function mountFood(root, params) {
           toast('Getränk konnte nicht eingetragen werden.', { type: 'error' });
         }
       } else if (act === 'quick-fav') {
-        openQuickFav(btn.dataset.id, { date, meal: state.meal, onAdded });
-      } else if (act === 'recipe-cook') {
-        const r = store.get('recipes', btn.dataset.id);
-        if (r) openDishEditor({ mode: 'cook', recipe: r, meal: state.meal, date, onAdded });
+        openDish({ recipeId: btn.dataset.id, title: 'Wie immer?', date, meal: state.meal, onAdded });
+      } else if (act === 'open-dish') {
+        openDish({ [btn.dataset.kind === 'recipe' ? 'recipeId' : 'ideaId']: btn.dataset.id, meal: state.meal, date, onAdded });
+      } else if (act === 'ideas') {
+        openIdeasSheet({ date, meal: state.meal, onAdded });
       } else if (act === 'recipe-menu') {
         const r = store.get('recipes', btn.dataset.id);
         if (r) recipeMenu(r, { meal: state.meal, date, onAdded });
@@ -3948,7 +3741,7 @@ function mountFood(root, params) {
       const digits = q.replace(/\s/g, '');
       if (/^\d{6,14}$/.test(digits)) {
         handleBarcode(digits, ctxFor());
-      } else if (q.length >= 2 && !resultsEl.querySelector('[data-act="pick"], [data-act="recipe-cook"]')) {
+      } else if (q.length >= 2 && !resultsEl.querySelector('[data-act="pick"], [data-act="open-dish"]')) {
         online.run(q);
       }
       input.blur();
@@ -3992,16 +3785,17 @@ function mountFood(root, params) {
         break;
       case 'day-menu': dayMenu(); break;
       case 'meal-menu': mealMenu(el.dataset.meal); break;
-      case 'toggle-meal': toggleMeal(el); break;
+      case 'toggle-fold': toggleFold(el); break;
       case 'toggle-dish': toggleDish(el); break;
       case 'dish-remember': rememberDishEntry(el.dataset.id); break;
       case 'add': openAddSheet({ meal: el.dataset.meal || mealForNow() }); break;
       case 'edit': editEntry(el.dataset.id); break;
       case 'repeat-prev': copyFrom(addDays(st.date, -1)); break;
       case 'copy-day': chooseSourceDay(null); break;
-      case 'idea': logIdea(el.dataset.idea); break;
+      case 'open-dish': openDish({ [el.dataset.kind === 'recipe' ? 'recipeId' : 'ideaId']: el.dataset.id }); break;
+      case 'more-ideas': ideaPage += 1; haptic(); renderIdeas(); break;
       case 'all-ideas': openIdeasSheet(); break;
-      case 'quick-fav': openQuickFav(el.dataset.id, { date: st.date, meal: mealForNow() }); break;
+      case 'quick-fav': openDish({ recipeId: el.dataset.id, title: 'Wie immer?', meal: mealForNow() }); break;
       case 'quick-setup': openDishEditor({ mode: 'recipe', quick: true }); break;
       case 'quick-hint-hide':
         store.setSetting('foodQuickHintHidden', true);
@@ -4010,22 +3804,6 @@ function mountFood(root, params) {
       case 'booster': {
         const food = findFood(el.dataset.food);
         if (food) openAmount(candFromDb(food), { mode: 'add', grams: Number(el.dataset.g) || 100, meal: mealForNow(), date: st.date });
-        break;
-      }
-      case 'range':
-        if (el.dataset.range !== st.range) {
-          st.range = el.dataset.range;
-          haptic();
-          syncUrl();
-          renderLegacyStats();
-        }
-        break;
-      case 'prev-period': haptic(); shiftPeriod(-1); break;
-      case 'next-period': if (!el.disabled) { haptic(); shiftPeriod(1); } break;
-      case 'open-day': openDay(el.dataset.date); break;
-      case 'top-add': {
-        const item = topList[Number(el.dataset.idx)];
-        if (item) logAgain(item.last, { date: todayISO(), meal: mealOf(item.last) });
         break;
       }
       default: break;

@@ -8,10 +8,12 @@
 //   scaleDrinkEntry(entry, ml)                 → Patch { grams, kcal, carbs, sugar, alcoholG, … } für eine neue Menge
 //   drinkTotals(entries)                       → { count, alcoholG, standard, kcal }
 //   isDrinkEntry(entry)                        → Boolean
+//   lastLogged(match)                          → ISO | null  (letzter Tag <= heute mit passendem foodLog-Eintrag)
+//   lastLoggedText(iso, today?)                → 'vor 3 Tagen (12.12.)' | 'Noch nie eingetragen'  (auch von food.js genutzt)
 import { store } from '../core/store.js';
 import { esc, on, openSheet, toast, fmt, haptic } from '../core/ui.js';
 import { icon } from '../core/icons.js';
-import { todayISO, fmtDate, nowTime, timeToMin, isValidISO } from '../core/date.js';
+import { todayISO, fmtDate, nowTime, timeToMin, isValidISO, daysBetween } from '../core/date.js';
 import {
   DRINKS, DRINK_TYPES, findDrink, customDrink, drinkLogFields, standardDrinks, alcoholGrams, drinkKcal
 } from '../data/drinks.js';
@@ -52,6 +54,41 @@ export function drinkTotals(entries) {
     standard: standardDrinks(alcoholG),
     kcal: Math.round(list.reduce((s, e) => s + num(e.kcal), 0))
   };
+}
+
+/** Letzter Tag (nicht in der Zukunft), an dem match(eintrag) zutrifft. Liest ohne Kopien – match darf nichts ändern. */
+export function lastLogged(match, today = todayISO()) {
+  let last = null;
+  store.where('foodLog', (e) => {
+    if (typeof e.date === 'string' && e.date <= today && (last === null || e.date > last) && match(e) && isValidISO(e.date)) last = e.date;
+    return false;
+  });
+  return last;
+}
+
+export function lastLoggedText(iso, today = todayISO()) {
+  if (!iso) return 'Noch nie eingetragen';
+  const n = daysBetween(iso, today);
+  if (n <= 0) return 'heute';
+  const day = fmtDate(iso, iso.slice(0, 4) === today.slice(0, 4) ? 'short' : 'numeric');
+  let ago;
+  if (n === 1) ago = 'gestern';
+  else if (n < 14) ago = `vor ${n} Tagen`;
+  else if (n < 62) ago = `vor ${Math.floor(n / 7)} Wochen`;
+  else if (n < 365) ago = `vor ${Math.floor(n / 30.44)} Monaten`;
+  else ago = n < 731 ? 'vor über 1 Jahr' : `vor über ${Math.floor(n / 365.25)} Jahren`;
+  return `${ago} (${day})`;
+}
+
+const drinkNameKey = (name) => normalizeText(String(name || '').replace(/^\d+(?:[.,]\d+)?\s*×\s*/, ''));
+
+/** „Zuletzt getrunken“ für ein Getränk: über ref, ersatzweise über den Namen. exceptId = gerade bearbeiteter Eintrag. */
+function lastDrunkHTML(d, exceptId = '') {
+  const id = d.id && d.id !== 'custom' ? d.id : '';
+  const key = drinkNameKey(d.name);
+  const last = lastLogged((e) => e.id !== exceptId && isDrinkEntry(e) && ((id && e.ref === id) || (!e.ref && drinkNameKey(e.name) === key)));
+  if (!last && exceptId) return '';
+  return `<div class="li-sub">${last ? 'Zuletzt getrunken: ' : ''}${esc(lastLoggedText(last))}</div>`;
 }
 
 /** Mahlzeit passend zur Uhrzeit – Getränke landen meist bei „Snacks“. */
@@ -339,7 +376,7 @@ export function openDrinkSheet(date, { meal = null } = {}) {
         <button type="button" class="link fx-back" data-act="back">${icon('chevron-left', { size: 16 })}Andere Auswahl</button>
         <div class="fx-drink-head">
           <span class="li-icon">${icon(typeIcon(d.type), { size: 20 })}</span>
-          <div class="li-main"><div class="li-title wrap">${esc(d.name)}</div><div class="li-sub">${esc(`${fmt.num(d.ml)} ml · ${fmt.num(d.abv, 1)} % Vol.`)}</div></div>
+          <div class="li-main"><div class="li-title wrap">${esc(d.name)}</div><div class="li-sub">${esc(`${fmt.num(d.ml)} ml · ${fmt.num(d.abv, 1)} % Vol.`)}</div>${lastDrunkHTML(d)}</div>
         </div>
         <div class="field fx-mt"><label>Anzahl</label>${stepperHTML(st.count, 'Anzahl')}</div>
         <div data-slot="preview">${amountPreview()}</div>
@@ -558,7 +595,8 @@ export function editDrinkEntry(entryOrId) {
       <div class="fx-drink-head">
         <span class="li-icon">${icon(typeIcon(entry.drinkType || base.type), { size: 20 })}</span>
         <div class="li-main"><div class="li-title wrap">${esc(base.name)}</div>
-          <div class="li-sub">${esc(`${fmt.num(base.ml)} ml · ${fmt.num(base.abv, 1)} % Vol. · ${fmtDate(entry.date, 'relative')}`)}</div></div>
+          <div class="li-sub">${esc(`${fmt.num(base.ml)} ml · ${fmt.num(base.abv, 1)} % Vol. · ${fmtDate(entry.date, 'relative')}`)}</div>
+          ${lastDrunkHTML(base, entry.id)}</div>
       </div>
       <div class="field fx-mt"><label>${byCount ? 'Anzahl' : 'Menge (ml)'}</label>${stepperHTML(st.value, byCount ? 'Anzahl' : 'Menge in ml')}</div>
       <div data-slot="preview">${preview()}</div>

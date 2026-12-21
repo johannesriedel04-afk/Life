@@ -2202,3 +2202,56 @@ html:not([data-accent="mono"]) .switch.on {
   height: 0;
   border-top: 1.5px solid var(--text-2);
 }
+
+/* ---------- Ziehen zum Sortieren (js/core/reorder.js) ---------- */
+.ro-grip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.ro-active {
+  position: relative;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ro-active .ro-row {
+  position: relative;
+}
+
+.ro-row.ro-dragging {
+  z-index: 3;
+  background: var(--bg-elev-2);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.ro-dragging .ro-grip {
+  color: var(--text);
+  cursor: grabbing;
+}
+
+/* Dicke Linie: hier wird die gezogene Zeile eingefügt */
+.ro-line {
+  display: none;
+  position: absolute;
+  top: -2.5px;
+  left: 8px;
+  right: 8px;
+  z-index: 4;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+  pointer-events: none;
+}

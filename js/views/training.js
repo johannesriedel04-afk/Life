@@ -1,20 +1,23 @@
-// Training: Übersicht mit Wochenplan, aktives Workout, Workout-Detail, Übungs-Fortschritt,
-// eigene Trainingspläne und Körpergewicht.
+// Training: Übersicht mit Wochenplan (wann) und Trainingsplan (was), aktives Workout, Workout-Detail,
+// Übungs-Fortschritt, eigene Trainingspläne und Körpergewicht.
 // Unteransichten laufen über Hash-Parameter
-// (#training?workout=…, ?exercise=…, ?plan=…, ?view=exercises|bodyweight|history|plans).
+// (#training?workout=…, ?exercise=…, ?plan=…[&day=…], ?view=exercises|bodyweight|history|plans,
+//  ?view=calendar[&mode=year][&m=YYYY-MM] = trainierte Tage in Monat/Jahr).
 // #training?start=1 öffnet direkt „Was trainierst du heute?“, #training?view=plans&create=1 „Neuer Plan“.
 
 import { store } from '../core/store.js';
 import { esc, h, on, openSheet, confirmDialog, toast, formSheet, actionSheet, navigate, buildHash, fmt, debounce, haptic } from '../core/ui.js';
+import { setupReorder } from '../core/reorder.js';
 import { icon } from '../core/icons.js';
 import { line } from '../core/charts.js';
 import {
-  todayISO, addDays, startOfWeek, rangeDays, weekdayShort, weekdayLong, fmtDate, daysBetween,
-  fmtDuration, isValidISO, isoWeek, parseISO, weekdayIndexMon, isoFromTs, WEEKDAYS_SHORT_MON
+  todayISO, addDays, addMonths, startOfWeek, endOfWeek, startOfMonth, endOfMonth, rangeDays,
+  weekdayShort, weekdayLong, monthName, fmtDate, daysBetween, fmtDuration, isValidISO, isoWeek,
+  parseISO, weekdayIndexMon, isoFromTs, WEEKDAYS_SHORT_MON
 } from '../core/date.js';
 import {
   MUSCLES, EQUIPMENT, TYPE_LABELS, UNIT_LABELS, LEVEL_LABELS, SPLIT_TEMPLATES,
-  findExercise, searchExercises, suggestProgression, estimateStartWeight, buildExerciseHistory
+  findExercise, searchExercises, suggestProgression, parseRepRange, estimateStartWeight, buildExerciseHistory
 } from '../data/exercises.js';
 import { bodyMap, bodyMapLegend, regionsText } from '../components/bodymap.js';
 import { exerciseAnimation } from '../components/exanim.js';
@@ -35,6 +38,7 @@ const SPARK_SESSIONS = 12;
 const MAX_PLAN_DAYS = 7;
 const MAX_DAY_EXERCISES = 15;
 const MAX_WORKOUT_EVENT_MS = 12 * 3600 * 1000;
+const QUICK_WORKOUT_MS = 3600 * 1000; // „Als erledigt eintragen“: 1 Stunde bis jetzt
 
 // Modul-Zustand, der Routenwechsel überdauert
 let pendingSummaryId = null;
@@ -218,6 +222,16 @@ function unitSuffix(def) {
   return u === 'reps' ? '' : `${NBSP}${UNIT_LABELS[u]}`;
 }
 
+/** Wert für ein nicht eingetragenes Gewicht: leer, wenn die Übung eins (oder Hilfe) braucht, sonst 0 (Körpergewicht, Cardio). */
+function emptyWeight(def) {
+  return def.type === 'weight' || def.assisted ? null : 0;
+}
+
+/** false, wenn zu diesen Sätzen gar kein Gewicht bekannt ist (ohne Verlauf als erledigt eingetragen). */
+function knowsLoad(sets) {
+  return sets.some((s) => isNum(s.weight));
+}
+
 function rangeText(range) {
   return String(range || '').replace('-', '–');
 }
@@ -298,7 +312,7 @@ function setsStats(sets) {
     if (!heavy || w > num(heavy.weight) || (w === num(heavy.weight) && r > num(heavy.reps))) heavy = s;
     if (!repsSet || r > num(repsSet.reps) || (r === num(repsSet.reps) && w > num(repsSet.weight))) repsSet = s;
     maxW = Math.max(maxW, w);
-    minW = Math.min(minW, w);
+    if (isNum(s.weight)) minW = Math.min(minW, w);
     maxReps = Math.max(maxReps, r);
     totalReps += r;
     vol += w * r;
@@ -335,6 +349,11 @@ function workoutStats(w) {
 
 function finishedWorkouts() {
   return store.where('workouts', (w) => Boolean(w.endedAt)).sort(byRecent);
+}
+
+/** Abgeschlossene Workouts im Zeitraum (inkl.), neueste zuerst. */
+function trainedBetween(from, to) {
+  return store.between('workouts', from, to).filter((w) => Boolean(w.endedAt)).sort(byRecent);
 }
 
 function runningWorkout() {
@@ -402,13 +421,63 @@ function workoutRecords(w) {
       if (cs.totalReps > bestTotal) items.push({ label: 'Wdh. gesamt', value: fmt.int(cs.totalReps) });
     } else if (kind === 'assisted') {
       if (cs.maxReps > ps.maxReps) items.push({ label: 'Meiste Wdh.', value: `${fmt.int(cs.maxReps)}${NBSP}Wdh.` });
-      if (cs.minW < ps.minW) items.push({ label: 'Wenigste Hilfe', value: kgText(cs.minW) });
+      if (knowsLoad(g.sets) && cs.minW < ps.minW) items.push({ label: 'Wenigste Hilfe', value: kgText(cs.minW) });
     } else if (cs.maxReps > ps.maxReps) {
       items.push({ label: 'Längster Satz', value: `${fmt.int(cs.maxReps)}${unitSuffix(def)}` });
     }
     if (items.length) records.push({ exerciseId: id, name: def.missing ? g.name : def.name, items });
   });
   return { records, firsts };
+}
+
+// ---------------------------------------------------------------------------
+// „Als erledigt eintragen“: Sätze aus dem Verlauf übernehmen
+// ---------------------------------------------------------------------------
+
+/** Sätze einer Übung aus ihrer letzten Einheit; nth: wievieltes Vorkommen im selben Workout. */
+function lastSets(sessions, exerciseId, nth = 0) {
+  if (!sessions || !sessions.length) return [];
+  const own = (sessions[0].workout.exercises || [])
+    .filter((ex) => ex && ex.exerciseId === exerciseId).map(workSets).filter((sets) => sets.length);
+  return own[nth] || own[own.length - 1] || [];
+}
+
+/**
+ * Übungen komplett erledigt machen. Eingetragene Werte bleiben, fehlende kommen vom letzten Mal;
+ * ohne Verlauf: Wdh. = unterer Zielwert, Gewicht bleibt leer.
+ * keepRows: vorhandene Satz-Zeilen behalten (laufendes Workout), sonst so viele Sätze wie letztes Mal.
+ * → { exercises, noWeight } (noWeight = Anzahl Übungen, denen ein Gewicht fehlt)
+ */
+function completeExercises(list, hist, { keepRows = false } = {}) {
+  const seen = new Map();
+  let noWeight = 0;
+  const exercises = list.map((ex) => {
+    const def = getDef(ex.exerciseId, ex.name);
+    const nth = seen.get(ex.exerciseId) || 0;
+    seen.set(ex.exerciseId, nth + 1);
+    const last = lastSets(hist.get(ex.exerciseId), ex.exerciseId, nth);
+    const empty = { weight: emptyWeight(def), reps: Math.max(1, parseRepRange(ex.repRange || def.repRange).lo) };
+    const rows = keepRows || !last.length ? ex.sets : last;
+    const sets = rows.map((s, i) => {
+      const prev = last[i] || last[last.length - 1] || empty;
+      const weight = [s.weight, prev.weight, empty.weight].find(isNum);
+      return {
+        weight: weight === undefined ? null : Number(weight),
+        reps: Math.round(num(s.reps) > 0 ? num(s.reps) : num(prev.reps)),
+        done: true
+      };
+    });
+    const needsLoad = def.type === 'weight' && !def.assisted;
+    if (sets.length && (sets.some((s) => s.weight === null) || (needsLoad && sets.every((s) => s.weight <= 0)))) noWeight++;
+    return { ...ex, sets };
+  }).filter((ex) => ex.sets.length);
+  return { exercises, noWeight };
+}
+
+/** Zeiten dafür: Ende jetzt, Dauer 1 h. Das Datum folgt dem Start, damit es kurz nach Mitternacht passt. */
+function quickTimes(now = Date.now()) {
+  const startedAt = now - QUICK_WORKOUT_MS;
+  return { date: isoFromTs(startedAt), startedAt, endedAt: now };
 }
 
 // ---------------------------------------------------------------------------
@@ -853,6 +922,12 @@ function linkSlot(w, slotId = null) {
   else store.add('planSlots', { date: w.date, planId: w.planId, dayId: w.dayId, workoutId: w.id, extra: true });
 }
 
+/** Verknüpfte Einheiten auf das (geänderte) Datum des Workouts ziehen. */
+function moveLinkedSlots(workoutId, date) {
+  const linked = store.where('planSlots', (s) => s.workoutId === workoutId && s.date !== date);
+  if (linked.length) store.updateMany('planSlots', linked.map((s) => ({ id: s.id, date })));
+}
+
 /** Verknüpfte Slots eines Workouts lösen (Zusatz-Einheiten entfernen). → undo() */
 function detachSlots(workoutId) {
   const linked = store.where('planSlots', (s) => s.workoutId === workoutId);
@@ -948,6 +1023,54 @@ function startPlanDay(plan, dayId, slotId = null) {
   startWorkout({ name: dayName(day, i), exercises, planId: plan.id, dayId: day.id, slotId });
 }
 
+let quickAt = 0; // Doppeltipp-Schutz
+
+function quickToast(name, noWeight, onAction) {
+  const hint = noWeight ? ` – ${plural(noWeight, 'Übung', 'Übungen')} ohne Gewicht, trag es über „Bearbeiten“ nach` : '';
+  toast(`${name} eingetragen${hint}`, { type: 'success', duration: 8000, actionText: 'Rückgängig', onAction });
+}
+
+/** Plan-Tag mit den Werten vom letzten Mal als abgeschlossenes Workout eintragen (Ende jetzt, 1 h). */
+function quickCompleteDay(plan, dayId, slotId = null) {
+  if (Math.abs(Date.now() - quickAt) < 1500) return;
+  const i = dayIndex(plan, dayId);
+  if (i < 0) return;
+  const name = dayName(planDays(plan)[i], i);
+  const items = buildExercises(dayExercises(planDays(plan)[i]));
+  if (!items.length) {
+    toast(`„${name}“ hat noch keine Übungen – füg sie zuerst im Trainingsplan hinzu.`);
+    return;
+  }
+  quickAt = Date.now();
+  const { exercises, noWeight } = completeExercises(items, historyIndex());
+  const slotsBefore = store.all('planSlots');
+  const w = store.add('workouts', { ...quickTimes(), name, note: '', exercises, planId: plan.id, dayId });
+  // Kurz nach Mitternacht gehört das Training zu gestern: eine dort noch offene Einheit hat Vorrang.
+  const slot = slotsBefore.find((s) => s.id === slotId);
+  const openThatDay = slotsBefore.some((s) => s.date === w.date && s.planId === plan.id && !s.workoutId && !s.skipped);
+  linkSlot(w, slot && slot.date !== w.date && openThatDay ? null : slotId);
+  syncWorkoutEvent(w, { create: true });
+  syncPlanSlots();
+  haptic(15);
+  navigate('training', { workout: w.id });
+  quickToast(name, noWeight, () => {
+    const linked = new Set(store.where('planSlots', (s) => s.workoutId === w.id).map((s) => s.id));
+    if (!deleteWorkout(w.id)) return;
+    store.restoreMany('planSlots', slotsBefore.filter((s) => linked.has(s.id)));
+    syncPlanSlots();
+  });
+}
+
+/** Geplante Einheit starten (startPlanDay) oder direkt eintragen (quickCompleteDay). */
+async function runSlot(slotId, action) {
+  if (!(await ensureNoRunning())) return;
+  const slot = store.get('planSlots', slotId);
+  if (slot && slot.workoutId) return; // schon erledigt (Doppeltipp)
+  const plan = slot ? store.get('trainingPlans', slot.planId) : null;
+  if (plan && findDay(plan, slot.dayId)) action(plan, slot.dayId, slot.id);
+  else openStartSheet();
+}
+
 function startSplitDay(tpl, dayIdx) {
   const day = tpl && tpl.days ? tpl.days[dayIdx] : null;
   if (!day) return;
@@ -994,9 +1117,21 @@ function exerciseNames(items, max = 3) {
   return `${names}${list.length > max ? ' …' : ''}`;
 }
 
-function dayRowHTML(attrs, title, items, badge = '', extraCls = '') {
+function dayRowHTML(attrs, title, items, { badge = '', extraCls = '', quick = false } = {}) {
   const list = Array.isArray(items) ? items : [];
   const sub = list.length ? `${plural(list.length, 'Übung', 'Übungen')} · ${exerciseNames(list)}` : 'Noch keine Übungen';
+  if (quick) {
+    return `
+    <div class="list-item tr-tpl-row${extraCls ? ` ${extraCls}` : ''}">
+      <button type="button" class="tr-tpl-main" ${attrs}>
+        <span class="li-main">
+          <span class="li-title">${esc(title)}${badge ? ` ${badge}` : ''}</span>
+          <span class="li-sub">${esc(sub)}</span>
+        </span>
+      </button>
+      ${list.length ? `<button type="button" class="btn sm tr-quick" data-quick ${attrs} aria-label="${esc(`${title} als erledigt eintragen`)}">${icon('check', { size: 16 })}Erledigt</button>` : ''}
+    </div>`;
+  }
   return `
     <button type="button" class="list-item tappable${extraCls ? ` ${extraCls}` : ''}" ${attrs}>
       <span class="li-main">
@@ -1020,11 +1155,13 @@ function openStartSheet() {
     let html = '';
 
     if (plan && days.length) {
-      html += `<div class="tr-sheet-head">${esc(planName(plan))}</div><div class="list">`;
+      html += `
+        <p class="tr-hint">Tipp auf einen Tag, um loszulegen. Schon fertig? „Erledigt“ trägt ihn mit den Gewichten vom letzten Mal ein – 1${NBSP}Stunde, Ende jetzt.</p>
+        <div class="tr-sheet-head">${esc(planName(plan))}</div><div class="list">`;
       html += days.map((d, i) => {
         const sugg = d.id === suggestedId;
         const badge = sugg ? `<span class="badge accent">${slot ? 'Heute geplant' : 'Als Nächstes'}</span>` : '';
-        return dayRowHTML(`data-start-day="${esc(d.id)}"`, dayName(d, i), dayExercises(d), badge, sugg ? 'tr-suggest' : '');
+        return dayRowHTML(`data-start-day="${esc(d.id)}"`, dayName(d, i), dayExercises(d), { badge, extraCls: sugg ? 'tr-suggest' : '', quick: true });
       }).join('');
       html += '</div>';
     } else {
@@ -1070,7 +1207,7 @@ function openStartSheet() {
       html += others.map((p) => `
         <details class="card tr-details">
           <summary>${icon('list', { size: 18 })}<span>${esc(planName(p))}</span>${icon('chevron-down', { size: 18, cls: 'tr-details-chev' })}</summary>
-          <div class="list tr-details-list">${planDays(p).map((d, i) => dayRowHTML(`data-other-plan="${esc(p.id)}" data-other-day="${esc(d.id)}"`, dayName(d, i), dayExercises(d))).join('')}</div>
+          <div class="list tr-details-list">${planDays(p).map((d, i) => dayRowHTML(`data-other-plan="${esc(p.id)}" data-other-day="${esc(d.id)}"`, dayName(d, i), dayExercises(d), { quick: true })).join('')}</div>
         </details>`).join('');
       html += '</div>';
     }
@@ -1102,18 +1239,19 @@ function openStartSheet() {
   sheet.body.addEventListener('click', async (e) => {
     const t = e.target instanceof Element ? e.target : null;
     if (!t) return;
+    const run = t.closest('[data-quick]') ? quickCompleteDay : startPlanDay;
     const dayBtn = t.closest('[data-start-day]');
     if (dayBtn) {
       const plan = activePlan();
       if (!plan) return;
       const slot = todaySlot();
-      go(() => startPlanDay(plan, dayBtn.dataset.startDay, slot ? slot.id : null));
+      go(() => run(plan, dayBtn.dataset.startDay, slot ? slot.id : null));
       return;
     }
     const otherBtn = t.closest('[data-other-plan]');
     if (otherBtn) {
       const plan = store.get('trainingPlans', otherBtn.dataset.otherPlan);
-      if (plan) go(() => startPlanDay(plan, otherBtn.dataset.otherDay));
+      if (plan) go(() => run(plan, otherBtn.dataset.otherDay));
       return;
     }
     const splitBtn = t.closest('[data-split]');
@@ -1338,6 +1476,7 @@ function pickExercises({ title = 'Übung hinzufügen', multi = true, exclude = [
             ${['Alle', ...MUSCLES].map((m) => `<button type="button" class="chip${m === 'Alle' ? ' active' : ''}" data-muscle="${esc(m)}">${esc(m)}</button>`).join('')}
           </div>
         </div>
+        <p class="tr-hint">Tipp auf eine Übung für Infos, auf das Plus zum Auswählen.</p>
         <div data-ref="results"></div>
       </div>`;
     const footer = multi ? '<button type="button" class="btn primary" data-act="confirm" disabled>Übung auswählen</button>' : null;
@@ -1351,10 +1490,12 @@ function pickExercises({ title = 'Übung hinzufügen', multi = true, exclude = [
       const inWorkout = excluded.has(def.id);
       const sub = [def.muscle, def.equipment, def.custom ? 'Eigene' : '', inWorkout ? excludeLabel : ''].filter(Boolean).join(' · ');
       return `
-        <button type="button" class="list-item tappable${sel ? ' tr-picked' : ''}" data-pick="${esc(def.id)}" aria-pressed="${sel}">
-          <span class="li-main"><span class="li-title">${esc(def.name)}</span><span class="li-sub">${esc(sub)}</span></span>
-          <span class="li-end tr-pick-mark">${icon(sel ? 'circle-check' : 'circle-plus', { size: 22 })}</span>
-        </button>`;
+        <div class="list-item tr-tpl-row${sel ? ' tr-picked' : ''}">
+          <button type="button" class="tr-tpl-main" data-info="${esc(def.id)}" aria-label="${esc(`${def.name}: Infos ansehen`)}">
+            <span class="li-main"><span class="li-title">${esc(def.name)}</span><span class="li-sub">${esc(sub)}</span></span>
+          </button>
+          <button type="button" class="icon-btn plain tr-pick-mark" data-pick="${esc(def.id)}" aria-pressed="${sel}" aria-label="${esc(`${def.name} auswählen`)}">${icon(sel ? 'circle-check' : 'circle-plus', { size: 24 })}</button>
+        </div>`;
     };
 
     const renderResults = () => {
@@ -1404,10 +1545,9 @@ function pickExercises({ title = 'Übung hinzufügen', multi = true, exclude = [
       const sel = picked.includes(id);
       resultsEl.querySelectorAll('[data-pick]').forEach((el) => {
         if (el.dataset.pick !== id) return;
-        el.classList.toggle('tr-picked', sel);
+        el.closest('.list-item').classList.toggle('tr-picked', sel);
         el.setAttribute('aria-pressed', String(sel));
-        const mark = el.querySelector('.tr-pick-mark');
-        if (mark) mark.innerHTML = icon(sel ? 'circle-check' : 'circle-plus', { size: 22 });
+        el.innerHTML = icon(sel ? 'circle-check' : 'circle-plus', { size: 24 });
       });
       haptic();
       updateFooter();
@@ -1439,6 +1579,12 @@ function pickExercises({ title = 'Übung hinzufügen', multi = true, exclude = [
       const item = t.closest('[data-pick]');
       if (item) {
         togglePick(item.dataset.pick);
+        return;
+      }
+      const info = t.closest('[data-info]');
+      if (info) {
+        const id = info.dataset.info;
+        openExerciseDetail(id, '', { pick: { selected: picked.includes(id), toggle: () => togglePick(id) } });
         return;
       }
       if (t.closest('[data-act="new-custom"]')) {
@@ -1567,7 +1713,7 @@ function lastTimeText(session, def) {
 
 /** Empfehlung für heute: Progression aus dem Verlauf, sonst geschätztes Startgewicht. */
 function recommendation(def, sessions, { excludeId = null } = {}) {
-  if (sessions.length) {
+  if (sessions.length && knowsLoad(sessions[0].sets)) {
     const s = suggestProgression(sessions[0].sets, def.repRange || '', def);
     return s && s.text ? { text: s.text, action: s.action, basis: 'Basierend auf deiner letzten Einheit', confidence: '' } : null;
   }
@@ -1619,8 +1765,9 @@ function prItems(def, sessions) {
   } else {
     if (st.repsSet) prs.push([kind === 'time' ? 'Längster Satz' : 'Meiste Wdh.', setLong(st.repsSet, def), dateOf(st.repsSet)]);
     if (kind === 'assisted') {
-      const least = allSets.reduce((a, b) => (num(b.weight) < num(a.weight) ? b : a), allSets[0]);
-      prs.push(['Wenigste Hilfe', kgText(num(least.weight)), dateOf(least)]);
+      const known = allSets.filter((s) => isNum(s.weight));
+      const least = known.reduce((a, b) => (num(b.weight) < num(a.weight) ? b : a), known[0]);
+      if (least) prs.push(['Wenigste Hilfe', kgText(num(least.weight)), dateOf(least)]);
     }
     let best = null;
     sessions.forEach((s) => {
@@ -1654,8 +1801,9 @@ function recoHTML(reco) {
 /**
  * Übungs-Detail als Sheet (überall beim Antippen einer Übung).
  * excludeId: laufendes Workout, damit es nicht als „letztes Mal“ zählt.
+ * pick: { selected, toggle() } – aus der Übungsauswahl geöffnet: Knopf wählt aus statt wegzunavigieren.
  */
-function openExerciseDetail(exerciseId, fallbackName = '', { excludeId = null, allowAdd = true } = {}) {
+function openExerciseDetail(exerciseId, fallbackName = '', { excludeId = null, allowAdd = true, pick = null } = {}) {
   const sessions = historyIndex({ exclude: excludeId }).get(exerciseId) || [];
   const def = getDef(exerciseId, fallbackName || (sessions[0] && sessions[0].name) || '');
   const name = def.missing ? (fallbackName || (sessions[0] && sessions[0].name) || def.name) : def.name;
@@ -1696,9 +1844,9 @@ function openExerciseDetail(exerciseId, fallbackName = '', { excludeId = null, a
       </details>
     </div>`;
 
-  const footer = def.missing && !sessions.length
-    ? null
-    : `${canAdd ? `<button type="button" class="btn" data-act="detail-add">${icon('plus', { size: 18 })}Zum Workout</button>` : ''}<a class="btn${canAdd ? '' : ' block'}" href="${esc(href({ exercise: exerciseId }))}" data-act="detail-more">${icon('chart', { size: 18 })}Alle Sätze</a>`;
+  let footer = null;
+  if (pick) footer = `<button type="button" class="btn ${pick.selected ? '' : 'primary '}block" data-act="detail-pick">${icon(pick.selected ? 'x' : 'plus', { size: 18 })}${pick.selected ? 'Auswahl entfernen' : 'Auswählen'}</button>`;
+  else if (!def.missing || sessions.length) footer = `${canAdd ? `<button type="button" class="btn" data-act="detail-add">${icon('plus', { size: 18 })}Zum Workout</button>` : ''}<a class="btn${canAdd ? '' : ' block'}" href="${esc(href({ exercise: exerciseId }))}" data-act="detail-more">${icon('chart', { size: 18 })}Alle Sätze</a>`;
 
   const sheet = openSheet({ title: name, body, footer, full: true, className: SHEET_CLASS });
   sheet.el.addEventListener('click', (e) => {
@@ -1714,6 +1862,11 @@ function openExerciseDetail(exerciseId, fallbackName = '', { excludeId = null, a
       });
       const chart = sheet.body.querySelector('[data-ref="chart"]');
       if (chart) chart.innerHTML = exerciseChartHTML(def, sessions, metric);
+      return;
+    }
+    if (t.closest('[data-act="detail-pick"]')) {
+      sheet.close();
+      pick.toggle();
       return;
     }
     if (t.closest('[data-act="detail-more"]')) {
@@ -1836,7 +1989,7 @@ function createEditor({ root, session, mode, onStats = () => {} }) {
     const last = sessions[0] || null;
     const prevSets = last ? last.sets : [];
     const range = ex.repRange || def.repRange || '';
-    const sugg = active ? (last ? suggestProgression(prevSets, range, def) : startSuggestionFor(def, range)) : null;
+    const sugg = active ? (last && knowsLoad(prevSets) ? suggestProgression(prevSets, range, def) : startSuggestionFor(def, range)) : null;
     ctx.set(ex.uid, { def, prevSets, sugg, last });
     const showW = usesWeight(def);
     const name = def.missing ? (ex.name || def.name) : def.name;
@@ -2236,6 +2389,8 @@ function mountActive(root, id) {
       <button type="button" class="btn block lg tr-add-ex" data-act="add-ex">${icon('plus')}Übung hinzufügen</button>
       <div class="tr-finish-area">
         <button type="button" class="btn primary block lg" data-act="finish">${icon('check')}Workout beenden</button>
+        <button type="button" class="btn block lg" data-act="quick-done">${icon('check-square')}Als erledigt eintragen</button>
+        <p class="tr-hint center">Füllt offene Sätze mit den Werten vom letzten Mal – 1${NBSP}Stunde, Ende jetzt.</p>
         <button type="button" class="btn ghost block danger-text" data-act="discard">Workout verwerfen</button>
       </div>
     </div>
@@ -2404,10 +2559,44 @@ function mountActive(root, id) {
     navigate('training', { workout: id }, { replace: true });
   }
 
+  /** Alles abhaken: Eingetragenes bleibt, offene Sätze wie letztes Mal, Ende jetzt, Dauer 1 h. */
+  function quickDone() {
+    if (session.disposed) return;
+    session.saveNow();
+    const before = store.get('workouts', id);
+    const { exercises, noWeight } = completeExercises(W().exercises || [], historyIndex({ exclude: id }), { keepRows: true });
+    if (!before || !exercises.length) {
+      toast('Füg zuerst Übungen hinzu.');
+      return;
+    }
+    const slotsBefore = store.where('planSlots', (s) => s.workoutId === id);
+    const res = session.commit({ ...quickTimes(), exercises });
+    if (!res) {
+      toast('Speichern fehlgeschlagen.', { type: 'error' });
+      return;
+    }
+    session.dispose();
+    stopRest();
+    moveLinkedSlots(id, res.date);
+    syncWorkoutEvent(res, { create: true });
+    syncPlanSlots();
+    haptic(15);
+    navigate('training', { workout: id }, { replace: true });
+    quickToast(res.name, noWeight, () => {
+      if (!store.get('workouts', id)) return;
+      store.removeMany('events', workoutEvents(id).map((e) => e.id));
+      store.restore('workouts', before);
+      store.restoreMany('planSlots', slotsBefore);
+      syncPlanSlots();
+      navigate('training', { workout: id }, { replace: true });
+    });
+  }
+
   async function workoutMenu() {
     const choice = await actionSheet({
       title: W().name,
       actions: [
+        { label: 'Als erledigt eintragen', value: 'quick', sub: 'Offene Sätze wie letztes Mal', icon: icon('check-square') },
         { label: 'Umbenennen', value: 'rename', icon: icon('edit') },
         { label: W().note ? 'Notiz bearbeiten' : 'Notiz hinzufügen', value: 'note', icon: icon('note') },
         { label: 'Pausen-Timer starten', value: 'rest', icon: icon('timer'), sub: fmt.mmss(num(store.settings().restTimer) || 90) },
@@ -2417,6 +2606,7 @@ function mountActive(root, id) {
     });
     if (session.disposed) return;
     switch (choice) {
+      case 'quick': quickDone(); break;
       case 'rename': rename(); break;
       case 'note': editNote(); break;
       case 'rest': primeAudio(); startRest(store.settings().restTimer); break;
@@ -2432,6 +2622,7 @@ function mountActive(root, id) {
       case 'w-note': editNote(); break;
       case 'w-menu': workoutMenu(); break;
       case 'finish': finish(); break;
+      case 'quick-done': quickDone(); break;
       case 'discard': discard(); break;
       case 'rest-minus': adjustRest(-15); haptic(); break;
       case 'rest-plus': adjustRest(15); haptic(); break;
@@ -2621,8 +2812,8 @@ function mountFinished(root, id) {
   function renderEdit() {
     root.innerHTML = `
       <header class="view-header compact">
-        <div class="vh-sub">Bearbeiten · ${esc(fmtDate(W().date, 'medium'))}</div>
         <h1 class="vh-title">${esc(W().name)}</h1>
+        <div class="vh-sub">Bearbeiten · ${esc(fmtDate(W().date, 'medium'))}</div>
         <div class="vh-actions"><button type="button" class="btn primary sm" data-act="edit-done">Fertig</button></div>
       </header>
       <div class="view-body">
@@ -2641,7 +2832,7 @@ function mountFinished(root, id) {
     const w = W();
     w.exercises = (w.exercises || []).map((ex) => ({
       ...ex,
-      sets: (ex.sets || []).filter((s) => s && num(s.reps) > 0).map((s) => ({ weight: isNum(s.weight) ? Number(s.weight) : 0, reps: Math.round(num(s.reps)), done: true }))
+      sets: (ex.sets || []).filter((s) => s && num(s.reps) > 0).map((s) => ({ weight: isNum(s.weight) ? Number(s.weight) : emptyWeight(getDef(ex.exerciseId, ex.name)), reps: Math.round(num(s.reps)), done: true }))
     })).filter((ex) => ex.sets.length || ex.note);
   }
 
@@ -2673,8 +2864,7 @@ function mountFinished(root, id) {
     const res = session.commit({ date: v.date, startedAt: start.getTime(), endedAt: start.getTime() + duration });
     if (res) {
       syncWorkoutEvent(res);
-      const linked = store.where('planSlots', (s) => s.workoutId === id && s.date !== v.date);
-      if (linked.length) store.updateMany('planSlots', linked.map((s) => ({ id: s.id, date: v.date })));
+      moveLinkedSlots(id, v.date);
     }
     render();
     toast('Datum geändert', { type: 'success' });
@@ -2810,6 +3000,11 @@ function mountFinished(root, id) {
     if (!fresh) {
       session.dispose();
       navigate('training', null, { replace: true });
+      return;
+    }
+    if (!fresh.endedAt) { // „Als erledigt eintragen“ rückgängig gemacht → läuft wieder
+      session.dispose();
+      navigate('training', { workout: id }, { replace: true });
       return;
     }
     if (num(fresh.updatedAt) === num(session.w.updatedAt)) return;
@@ -3456,7 +3651,23 @@ function weekSlots(ws) {
   return slotsBetween(ws, addDays(ws, 6)).filter((s) => s.workoutId || (plan && s.planId === plan.id));
 }
 
-function weekPlanHTML(finished) {
+/** Trainingstage einstellen (aufklappbar in der Wochenplan-Karte). */
+function weekdaysHTML(open) {
+  const weekdays = trainingWeekdays();
+  return `
+    <details class="tr-details tr-wd-box" data-keep="weekdays"${open ? ' open' : ''}>
+      <summary><span>Trainingstage</span><span class="tr-wd-cur">${esc(weekdays.length ? weekdayNames(weekdays) : 'keine')}</span>${icon('chevron-down', { size: 18, cls: 'tr-details-chev' })}</summary>
+      <div class="tr-wd" role="group" aria-label="Trainingstage">
+        ${WEEKDAYS_SHORT_MON.map((l, i) => {
+    const on_ = weekdays.includes(i + 1);
+    return `<button type="button" class="chip${on_ ? ' active' : ''}" data-wd="${i + 1}" aria-pressed="${on_}">${esc(l)}</button>`;
+  }).join('')}
+      </div>
+      <p class="tr-hint mt-2">An diesen Tagen plant die App deine Einheiten für diese und nächste Woche. Im Kalender landet erst das fertige Training.</p>
+    </details>`;
+}
+
+function weekPlanHTML(finished, keepOpen) {
   const today = todayISO();
   const plan = activePlan();
   const ws = addDays(weekStartOf(today), weekTab * 7);
@@ -3512,6 +3723,7 @@ function weekPlanHTML(finished) {
         ${weekTab === 0 ? (vol > 0 ? `<span class="muted num">${esc(volText(vol))}</span>` : `<span class="muted">KW ${esc(String(isoWeek(ws)))}</span>`) : ''}
       </div>
       ${plan ? '<p class="tr-week-hint">Tipp auf einen Tag, um eine Einheit zu verschieben, zu überspringen oder einzuplanen.</p>' : ''}
+      ${weekdaysHTML(keepOpen.has('weekdays'))}
     </div>`;
 }
 
@@ -3548,6 +3760,7 @@ async function slotMenu(slotId) {
   const actions = [];
   if (slot.date === today && !slot.skipped && plan && findDay(plan, slot.dayId)) {
     actions.push({ label: `${name} jetzt starten`, value: 'start', icon: icon('play') });
+    actions.push({ label: 'Als erledigt eintragen', value: 'done', sub: 'Mit den Gewichten vom letzten Mal', icon: icon('check-square') });
   }
   if (slot.skipped) {
     actions.push({ label: 'Wieder einplanen', value: 'unskip', icon: icon('repeat') });
@@ -3561,10 +3774,8 @@ async function slotMenu(slotId) {
   const fresh = store.get('planSlots', slotId);
   if (!choice || !fresh) return;
 
-  if (choice === 'start') {
-    if (!(await ensureNoRunning())) return;
-    const p = store.get('trainingPlans', fresh.planId);
-    if (p && findDay(p, fresh.dayId)) startPlanDay(p, fresh.dayId, fresh.id);
+  if (choice === 'start' || choice === 'done') {
+    runSlot(fresh.id, choice === 'done' ? quickCompleteDay : startPlanDay);
     return;
   }
   if (choice === 'move') {
@@ -3610,6 +3821,17 @@ async function slotMenu(slotId) {
   }
 }
 
+/** Workout(s) eines Tages öffnen; bei mehreren mit Auswahl. */
+async function openWorkoutsOf(list) {
+  const id = list.length > 1
+    ? await actionSheet({
+      title: fmtDate(list[0].date, 'long'),
+      actions: list.map((w) => ({ label: w.name, value: w.id, sub: num(w.startedAt) > 0 ? `${timeOf(w.startedAt)} Uhr` : '', icon: icon('dumbbell') }))
+    })
+    : list.length && list[0].id;
+  if (id) navigate('training', { workout: id });
+}
+
 /** Tipp auf einen Tag der Wochenleiste. */
 async function dayCellAction(date) {
   if (!isValidISO(date)) return;
@@ -3621,13 +3843,9 @@ async function dayCellAction(date) {
     slotMenu(slot.id);
     return;
   }
-  const done = finishedWorkouts().filter((w) => w.date === date);
-  if (done.length === 1) {
-    navigate('training', { workout: done[0].id });
-    return;
-  }
-  if (done.length > 1) {
-    navigate('training', { view: 'history' });
+  const done = trainedBetween(date, date);
+  if (done.length) {
+    openWorkoutsOf(done);
     return;
   }
   const plan = activePlan();
@@ -3670,6 +3888,7 @@ function todayCardHTML(running) {
         <div class="tr-today-title">${esc(dayName(day, i))}</div>
         <div class="tr-today-sub">${esc(items.length ? `${plural(items.length, 'Übung', 'Übungen')} · ${exerciseNames(items, 4)}` : 'Noch keine Übungen – füg sie im Workout hinzu.')}</div>
         <button type="button" class="btn primary block lg" data-act="start-slot" data-slot="${esc(slot.id)}">${icon('play')}Starten</button>
+        ${items.length ? `<button type="button" class="btn block lg tr-today-quick" data-act="quick-slot" data-slot="${esc(slot.id)}">${icon('check-square')}Als erledigt eintragen</button>` : ''}
         <div class="tr-today-more">
           <button type="button" class="btn ghost sm" data-act="slot-menu" data-slot="${esc(slot.id)}">Verschieben oder überspringen</button>
           <button type="button" class="btn ghost sm" data-act="start-sheet">Anderes Training</button>
@@ -3683,7 +3902,7 @@ function todayCardHTML(running) {
   const next = nextOpenSlot();
   let info = '';
   if (doneToday) {
-    info = `<div class="tr-today-label done">${icon('circle-check', { size: 15 })}Heute erledigt: ${esc(slotLabel(doneToday))}</div>`;
+    info = `<a class="tr-today-label done" href="${esc(href({ workout: doneToday.workoutId }))}">${icon('circle-check', { size: 15 })}Heute erledigt: ${esc(slotLabel(doneToday))}${icon('chevron-right', { size: 15 })}</a>`;
   }
   if (next) {
     info += `<div class="tr-today-next">${icon('calendar', { size: 15 })}<span>Nächstes Training: <b>${esc(`${weekdayShort(next.date)}, ${fmtDate(next.date, 'short')}`)}</b> · ${esc(slotLabel(next))}</span></div>`;
@@ -3697,17 +3916,38 @@ function todayCardHTML(running) {
       </div>`;
   }
 
-  const hasPlans = allPlans().length > 0;
-  return `
-    <div class="vstack gap-2">
-      <button type="button" class="btn primary block lg" data-act="start-sheet">${icon('play')}Workout starten</button>
+  return `<button type="button" class="btn primary block lg" data-act="start-sheet">${icon('play')}Workout starten</button>`;
+}
+
+// ---------------------------------------------------------------------------
+// Übersicht: Trainingsplan (Tage des aktiven Plans mit Übungen)
+// ---------------------------------------------------------------------------
+
+function trainingPlanHTML(plan, keepOpen) {
+  if (!plan) {
+    const hasPlans = allPlans().length > 0;
+    return `
       <a class="card pad tr-cta" href="${esc(href(hasPlans ? { view: 'plans' } : { view: 'plans', create: 1 }))}">
-        <span class="tr-cta-title">${icon('list-checks', { size: 20 })}${hasPlans ? 'Keinen Plan aktiv' : 'Mein Plan'}</span>
+        <span class="tr-cta-title">${icon('list-checks', { size: 20 })}${hasPlans ? 'Plan auswählen' : 'Plan erstellen'}</span>
         <span class="tr-hint">${hasPlans
           ? 'Aktiviere einen deiner Pläne – dann plant die App deine Woche und sagt dir, was heute dran ist.'
-          : 'Erstell deinen eigenen Trainingsplan, z. B. Push/Pull/Beine. Die Tage wechseln sich automatisch ab.'}</span>
-      </a>
-    </div>`;
+          : 'Zum Beispiel Push/Pull/Beine. Die Tage wechseln sich automatisch ab.'}</span>
+      </a>`;
+  }
+  const days = planDays(plan);
+  if (!days.length) return `<a class="card pad tr-cta" href="${esc(href({ plan: plan.id }))}"><span class="tr-cta-title">${icon('plus', { size: 20 })}Ersten Tag anlegen</span></a>`;
+  return `<div class="vstack gap-2">${days.map((d, i) => {
+    const items = dayExercises(d);
+    const name = dayName(d, i);
+    return `
+      <details class="card tr-details tr-plan-day" data-keep="${esc(d.id)}"${keepOpen.has(d.id) ? ' open' : ''}>
+        <summary><span class="ellipsis">${esc(name)}</span><span class="tr-wd-cur">${esc(plural(items.length, 'Übung', 'Übungen'))}</span>${icon('chevron-down', { size: 18, cls: 'tr-details-chev' })}</summary>
+        ${items.length
+    ? `<div class="list tr-pday-list">${items.map((item, n) => `<button type="button" class="list-item tappable tr-pex" data-detail="${esc(item.exerciseId)}">${planExMainHTML(item, n)}</button>`).join('')}</div>`
+    : '<p class="tr-hint">Noch keine Übungen an diesem Tag.</p>'}
+        <a class="btn block" href="${esc(href({ plan: plan.id, day: d.id }))}">${icon('edit', { size: 18 })}${esc(name)} anpassen</a>
+      </details>`;
+  }).join('')}</div>`;
 }
 
 function exerciseProgressHTML(done) {
@@ -3750,6 +3990,8 @@ function mountOverview(root) {
     const running = runningWorkout();
     const today = todayISO();
     const plan = activePlan();
+    const keepOpen = new Set(Array.from(root.querySelectorAll('details[data-keep][open]')).map((d) => d.dataset.keep));
+    const calHref = esc(href({ view: 'calendar' }));
 
     const historyHTML = finished.length
       ? `<div class="list">${finished.slice(0, HISTORY_PREVIEW).map(workoutRowHTML).join('')}</div>`
@@ -3775,8 +4017,8 @@ function mountOverview(root) {
 
     root.innerHTML = `
       <header class="view-header">
-        <div class="vh-sub">${esc(`KW ${isoWeek(today)} · ${fmtDate(today, 'medium')}`)}</div>
         <h1 class="vh-title">Training</h1>
+        <div class="vh-sub">${esc(`KW ${isoWeek(today)} · ${fmtDate(today, 'medium')}`)}</div>
         <div class="vh-actions">
           <a class="icon-btn" href="${esc(href({ view: 'plans' }))}" aria-label="Meine Trainingspläne">${icon('list-checks')}</a>
           <a class="icon-btn" href="${esc(href({ view: 'exercises' }))}" aria-label="Übungen & Fortschritt">${icon('chart')}</a>
@@ -3785,11 +4027,18 @@ function mountOverview(root) {
       <div class="view-body">
         <section class="section">${todayCardHTML(running)}</section>
         <section class="section">
-          <div class="section-head">
-            <h2 class="section-title">Wochenplan</h2>
-            <a href="${esc(href(plan ? { plan: plan.id } : { view: 'plans' }))}">${esc(plan ? planName(plan) : 'Pläne')}${icon('chevron-right', { size: 16 })}</a>
+          <div class="section-head tr-sec-head">
+            <h2 class="section-title"><a href="${calHref}">Wochenplan</a></h2>
+            <a href="${calHref}">Monat & Jahr${icon('chevron-right', { size: 16 })}</a>
           </div>
-          ${weekPlanHTML(finished)}
+          ${weekPlanHTML(finished, keepOpen)}
+        </section>
+        <section class="section">
+          <div class="section-head tr-sec-head">
+            <h2 class="section-title">Trainingsplan</h2>
+            ${plan ? `<a href="${esc(href({ plan: plan.id }))}"><span class="ellipsis">${esc(planName(plan))}</span>${icon('chevron-right', { size: 16 })}</a>` : ''}
+          </div>
+          ${trainingPlanHTML(plan, keepOpen)}
         </section>
         <section class="section">
           <div class="section-head">
@@ -3826,19 +4075,17 @@ function mountOverview(root) {
   };
 
   const offs = [
-    on(root, 'click', '[data-act]', async (e, el) => {
+    on(root, 'click', '[data-act]', (e, el) => {
       switch (el.dataset.act) {
         case 'start-sheet':
           openStartFlow();
           break;
-        case 'start-slot': {
-          if (!(await ensureNoRunning())) break;
-          const slot = store.get('planSlots', el.dataset.slot);
-          const plan = slot ? store.get('trainingPlans', slot.planId) : null;
-          if (plan && findDay(plan, slot.dayId)) startPlanDay(plan, slot.dayId, slot.id);
-          else openStartSheet();
+        case 'start-slot':
+          runSlot(el.dataset.slot, startPlanDay);
           break;
-        }
+        case 'quick-slot':
+          runSlot(el.dataset.slot, quickCompleteDay);
+          break;
         case 'slot-menu':
           slotMenu(el.dataset.slot);
           break;
@@ -3854,6 +4101,17 @@ function mountOverview(root) {
       render();
     }),
     on(root, 'click', '[data-cell]', (e, el) => dayCellAction(el.dataset.cell)),
+    on(root, 'click', '[data-wd]', (e, el) => {
+      const n = Number(el.dataset.wd);
+      const cur = trainingWeekdays();
+      const next = cur.includes(n) ? cur.filter((x) => x !== n) : cur.concat([n]);
+      if (!next.length) {
+        toast('Mindestens ein Trainingstag muss bleiben.');
+        return;
+      }
+      haptic();
+      if (setTrainingWeekdays(next)) syncPlanSlots({ force: true });
+    }),
     on(root, 'click', '[data-detail]', (e, el) => openExerciseDetail(el.dataset.detail, el.dataset.name || '')),
     store.subscribe('workouts', resync),
     store.subscribe('trainingPlans', resync),
@@ -3872,7 +4130,121 @@ function mountOverview(root) {
 }
 
 // ---------------------------------------------------------------------------
-// Meine Pläne (Liste, Trainingstage)
+// Wochenplan → Monat & Jahr: trainierte Tage rot
+// ---------------------------------------------------------------------------
+
+/** Ganze Wochen eines Monats als ISO-Tage; Tage der Nachbarmonate sind null. */
+function monthCells(monthIso, weekStart = 1) {
+  const first = startOfMonth(monthIso);
+  const last = endOfMonth(monthIso);
+  return rangeDays(startOfWeek(first, weekStart), endOfWeek(last, weekStart)).map((d) => (d >= first && d <= last ? d : null));
+}
+
+/** Kurz fürs Monatsraster: Plan-Tag, sonst Workout-Name ohne „-Training“. */
+function shortWorkoutLabel(w) {
+  const name = cleanName(w.name, 40);
+  return dayNameOf(w.planId, w.dayId) || name.replace(/[\s–-]+(training|workout)$/i, '') || 'Training';
+}
+
+function mountCalendar(root, { mode = 'month', month = '' } = {}) {
+  const today = todayISO();
+  let year = mode === 'year';
+  let cur = startOfMonth(isValidISO(`${month}-01`) ? `${month}-01` : today);
+
+  root.innerHTML = `
+    <header class="view-header">
+      <a class="vh-back" href="#training">${icon('chevron-left')}<span>Training</span></a>
+      <h1 class="vh-title">Trainingstage</h1>
+    </header>
+    <div class="view-body" data-ref="cal"></div>`;
+  const body = root.querySelector('[data-ref="cal"]');
+
+  const monthHTML = (byDay, weekStart) => {
+    const heads = weekStart === 0 ? [6, 0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6];
+    return `
+      <div class="tr-cal">
+        ${heads.map((i) => `<span class="tr-cal-wd" aria-hidden="true">${WEEKDAYS_SHORT_MON[i]}</span>`).join('')}
+        ${monthCells(cur, weekStart).map((d) => {
+    if (!d) return '<span></span>';
+    const list = byDay.get(d);
+    const day = `<span class="tr-cal-n num">${parseISO(d).getDate()}</span>`;
+    const cls = `tr-cal-day${d === today ? ' today' : ''}`;
+    if (!list) return `<span class="${cls}">${day}</span>`;
+    const label = list.map(shortWorkoutLabel).join(', ');
+    return `<button type="button" class="${cls} on" data-trained="${esc(d)}" aria-label="${esc(`${fmtDate(d, 'long')}: ${label}`)}">${day}<span class="tr-cal-tag">${esc(shortWorkoutLabel(list[0]))}</span>${list.length > 1 ? `<span class="tr-cal-tag">+${list.length - 1}</span>` : ''}</button>`;
+  }).join('')}
+      </div>`;
+  };
+
+  const yearHTML = (byDay, weekStart) => `
+    <div class="tr-year">
+      ${Array.from({ length: 12 }, (_, i) => {
+    const m = addMonths(`${cur.slice(0, 4)}-01-01`, i);
+    let count = 0;
+    const cells = monthCells(m, weekStart).map((d) => {
+      if (!d) return '<i></i>';
+      const n = (byDay.get(d) || []).length;
+      count += n;
+      return `<i class="${n ? 'on' : ''}${d === today ? ' today' : ''}">${parseISO(d).getDate()}</i>`;
+    }).join('');
+    return `
+      <button type="button" class="tr-mini" data-month="${esc(m)}" aria-label="${esc(`${fmtDate(m, 'month')}, ${plural(count, 'Training', 'Trainings')}`)}">
+        <span class="tr-mini-head"><span>${esc(monthName(m))}</span>${count ? `<b class="num">${count}</b>` : ''}</span>
+        <span class="tr-mini-grid num" aria-hidden="true">${cells}</span>
+      </button>`;
+  }).join('')}
+    </div>`;
+
+  const render = () => {
+    const y = cur.slice(0, 4);
+    const list = year ? trainedBetween(`${y}-01-01`, `${y}-12-31`) : trainedBetween(cur, endOfMonth(cur));
+    const byDay = new Map();
+    list.forEach((w) => byDay.set(w.date, (byDay.get(w.date) || []).concat([w])));
+    const weekStart = Number(store.settings().weekStart) === 0 ? 0 : 1;
+    const isLast = year ? y >= today.slice(0, 4) : cur >= startOfMonth(today);
+    body.innerHTML = `
+      <div class="segmented" role="tablist" aria-label="Ansicht">
+        ${[['month', 'Monat'], ['year', 'Jahr']].map(([k, l]) => `<button type="button" role="tab" class="${(k === 'year') === year ? 'active' : ''}" aria-selected="${(k === 'year') === year}" data-mode="${k}">${l}</button>`).join('')}
+      </div>
+      <div class="date-nav tr-cal-nav">
+        <button type="button" class="icon-btn" data-step="-1" aria-label="${year ? 'Voriges Jahr' : 'Voriger Monat'}">${icon('chevron-left')}</button>
+        <div aria-live="polite"><span class="dn-title">${esc(year ? y : fmtDate(cur, 'month'))}</span><span class="dn-sub">${esc(plural(list.length, 'Training', 'Trainings'))}</span></div>
+        <button type="button" class="icon-btn" data-step="1" aria-label="${year ? 'Nächstes Jahr' : 'Nächster Monat'}"${isLast ? ' disabled' : ''}>${icon('chevron-right')}</button>
+      </div>
+      ${year ? yearHTML(byDay, weekStart) : monthHTML(byDay, weekStart)}`;
+  };
+
+  // Stand in der Adresse merken, damit „Zurück“ aus einem Workout wieder hier landet
+  const show = () => {
+    try { history.replaceState(history.state, '', href({ view: 'calendar', mode: year ? 'year' : '', m: cur.slice(0, 7) })); } catch (e) { /* ignorieren */ }
+    render();
+  };
+
+  const offs = [
+    on(root, 'click', '[data-mode]', (e, el) => {
+      year = el.dataset.mode === 'year';
+      show();
+    }),
+    on(root, 'click', '[data-step]', (e, el) => {
+      const next = addMonths(cur, Number(el.dataset.step) * (year ? 12 : 1));
+      cur = next > startOfMonth(today) ? startOfMonth(today) : next;
+      show();
+    }),
+    on(root, 'click', '[data-month]', (e, el) => {
+      cur = el.dataset.month;
+      year = false;
+      show();
+      window.scrollTo(0, 0);
+    }),
+    on(root, 'click', '[data-trained]', (e, el) => openWorkoutsOf(trainedBetween(el.dataset.trained, el.dataset.trained))),
+    store.subscribe('workouts', render)
+  ];
+  render();
+  return () => offs.forEach((off) => off());
+}
+
+// ---------------------------------------------------------------------------
+// Meine Pläne (Liste)
 // ---------------------------------------------------------------------------
 
 function planDaysText(plan) {
@@ -3886,8 +4258,6 @@ function mountPlans(root, { create = false } = {}) {
   const render = () => {
     const plans = allPlans();
     const activeId = store.settings().activePlanId;
-    const weekdays = trainingWeekdays();
-    const n = weekdays.length;
 
     const listHTML = plans.length
       ? `<div class="list">${plans.map((p) => {
@@ -3917,18 +4287,6 @@ function mountPlans(root, { create = false } = {}) {
       </header>
       <div class="view-body">
         <section class="section">
-          <div class="section-head"><h2 class="section-title">Trainingstage</h2><span class="small muted">${esc(n ? `${n}× pro Woche` : 'keine')}</span></div>
-          <div class="card pad">
-            <div class="tr-wd" role="group" aria-label="Trainingstage">
-              ${WEEKDAYS_SHORT_MON.map((l, i) => {
-                const on_ = weekdays.includes(i + 1);
-                return `<button type="button" class="chip${on_ ? ' active' : ''}" data-wd="${i + 1}" aria-pressed="${on_}">${esc(l)}</button>`;
-              }).join('')}
-            </div>
-            <p class="tr-hint mt-2">An diesen Tagen plant die App automatisch deine Einheiten für diese und nächste Woche – die Plan-Tage wechseln sich der Reihe nach ab. Im Kalender landet erst das fertige Training.</p>
-          </div>
-        </section>
-        <section class="section">
           <div class="section-head"><h2 class="section-title">Pläne</h2>${plans.length ? `<button type="button" data-act="new-plan">${icon('plus', { size: 16 })}Neu</button>` : ''}</div>
           ${listHTML}
         </section>
@@ -3938,17 +4296,6 @@ function mountPlans(root, { create = false } = {}) {
   const schedule = renderScheduler(render);
   const offs = [
     on(root, 'click', '[data-act="new-plan"]', () => createPlanFlow()),
-    on(root, 'click', '[data-wd]', (e, el) => {
-      const n = Number(el.dataset.wd);
-      const cur = trainingWeekdays();
-      const next = cur.includes(n) ? cur.filter((x) => x !== n) : cur.concat([n]);
-      if (!next.length) {
-        toast('Mindestens ein Trainingstag muss bleiben.');
-        return;
-      }
-      haptic();
-      if (setTrainingWeekdays(next)) syncPlanSlots({ force: true });
-    }),
     store.subscribe('trainingPlans', schedule),
     store.subscribe('settings', schedule)
   ];
@@ -3988,25 +4335,57 @@ function normalizeReps(raw) {
   return hi !== null && hi !== lo ? `${lo}-${hi}` : String(lo);
 }
 
-function planExRowHTML(item, i) {
+/** Inhalt einer Plan-Übung (Übersicht & Editor): Nummer, Name, Sätze × Wdh. */
+function planExMainHTML(item, i) {
   const def = getDef(item.exerciseId);
-  const name = def.missing ? 'Gelöschte Übung' : def.name;
   const sets = clamp(Math.round(num(item.sets)) || DEFAULT_SETS, 1, MAX_PLAN_SETS);
   const reps = rangeText(item.reps || def.repRange || '');
   const unit = unitOf(def) === 'reps' ? '' : unitSuffix(def);
   return `
-    <button type="button" class="list-item tappable tr-pex" data-act="pex" data-i="${i}">
       <span class="tr-pex-no num" aria-hidden="true">${i + 1}</span>
       <span class="li-main">
-        <span class="li-title">${esc(name)}</span>
+        <span class="li-title">${esc(def.missing ? 'Gelöschte Übung' : def.name)}</span>
         ${def.muscle ? `<span class="li-sub">${esc(def.muscle)}</span>` : ''}
       </span>
-      <span class="li-end"><span class="tr-pex-sets num">${esc(`${sets} × ${reps || '–'}${unit}`)}</span>${icon('chevron-right', { size: 18 })}</span>
-    </button>`;
+      <span class="tr-pex-sets num">${esc(`${sets} × ${reps || '–'}${unit}`)}</span>`;
 }
 
-function mountPlanEditor(root, planId) {
+/** Zeile im Editor: Tippen öffnet das Menü, der Griff rechts verschiebt. */
+function planExRowHTML(item, i, list) {
+  return `
+    <div class="list-item ro-row tr-pex" data-id="${i}">
+      <button type="button" class="tr-tpl-main" data-act="pex" data-i="${i}">${planExMainHTML(item, i)}</button>
+      ${list.length > 1 ? `<span class="ro-grip" aria-hidden="true">${icon('grip', { size: 20 })}</span>` : ''}
+    </div>`;
+}
+
+function mountPlanEditor(root, planId, { dayId = '' } = {}) {
+  let sorters = [];
+  let deferred = false; // Änderung während des Ziehens → danach neu zeichnen
+
+  /** Übungen eines Tages per Griff sortieren; ids = bisherige Positionen in neuer Reihenfolge. */
+  const setupDay = (listEl, day) => setupReorder(listEl, {
+    indicator: 'line',
+    onDrop: (ids) => mutatePlan(planId, (days) => {
+      const d = days.find((x) => x.id === day.id);
+      const same = d && d.exercises.map((e) => e.exerciseId).join() === dayExercises(day).map((e) => e.exerciseId).join();
+      if (same) d.exercises = ids.map((i) => d.exercises[i]);
+      return Boolean(same);
+    }),
+    onState: (active) => {
+      if (active || !deferred) return;
+      deferred = false;
+      schedule();
+    }
+  });
+
   const render = () => {
+    if (sorters.some((x) => x.active)) {
+      deferred = true;
+      return;
+    }
+    sorters.forEach((x) => x.destroy());
+    sorters = [];
     const plan = store.get('trainingPlans', planId);
     if (!plan) {
       root.innerHTML = `
@@ -4026,17 +4405,13 @@ function mountPlanEditor(root, planId) {
     }
     const active = store.settings().activePlanId === plan.id;
     const days = planDays(plan);
-    const weekdays = trainingWeekdays();
 
     const statusHTML = active
-      ? `<div class="card pad tr-plan-status">
-          <span class="tr-plan-status-main">${icon('calendar-check', { size: 18 })}<span><b>Aktiver Plan</b><span class="tr-hint">${esc(weekdays.length ? `Trainingstage: ${weekdayNames(weekdays)} · ${weekdays.length}× pro Woche` : 'Keine Trainingstage festgelegt')}</span></span></span>
-          <a class="btn sm" href="${esc(href({ view: 'plans' }))}">Tage ändern</a>
-        </div>`
-      : `<div class="card pad tr-plan-status off">
+      ? ''
+      : `<section class="section"><div class="card pad tr-plan-status">
           <p class="tr-hint">Aktiviere den Plan, damit er deine Woche plant und dir zeigt, was heute dran ist.</p>
           <button type="button" class="btn primary block" data-act="plan-activate">${icon('check', { size: 18 })}Als aktiven Plan nutzen</button>
-        </div>`;
+        </div></section>`;
 
     const daysHTML = days.map((d, di) => {
       const items = dayExercises(d);
@@ -4062,9 +4437,10 @@ function mountPlanEditor(root, planId) {
         <div class="vh-actions"><button type="button" class="icon-btn" data-act="plan-menu" aria-label="Weitere Optionen">${icon('more')}</button></div>
       </header>
       <div class="view-body">
-        <section class="section">${statusHTML}</section>
+        ${statusHTML}
         <section class="section">
           <div class="section-head"><h2 class="section-title">Plan-Tage</h2><span class="small muted">in dieser Reihenfolge</span></div>
+          <p class="tr-hint mb-2">Zieh eine Übung am Griff rechts, um sie zu verschieben.</p>
           <div class="vstack gap-3">${daysHTML || '<div class="card pad"><p class="tr-hint">Noch keine Tage – leg den ersten an.</p></div>'}</div>
           ${days.length < MAX_PLAN_DAYS ? `<button type="button" class="btn block lg tr-add-ex" data-act="day-add">${icon('plus')}Tag hinzufügen</button>` : ''}
         </section>
@@ -4072,6 +4448,10 @@ function mountPlanEditor(root, planId) {
           <button type="button" class="btn ghost block danger-text" data-act="plan-delete">${icon('trash', { size: 18 })}Plan löschen</button>
         </section>
       </div>`;
+    root.querySelectorAll('.tr-pday').forEach((card, i) => {
+      const listEl = card.querySelector('.tr-pday-list');
+      if (listEl) sorters.push(setupDay(listEl, days[i]));
+    });
   };
 
   const getDay = (el) => {
@@ -4197,6 +4577,7 @@ function mountPlanEditor(root, planId) {
       title: name,
       actions: [
         { label: 'Jetzt trainieren', value: 'start', icon: icon('play') },
+        { label: 'Als erledigt eintragen', value: 'done', sub: 'Mit den Gewichten vom letzten Mal', icon: icon('check-square') },
         { label: 'Umbenennen', value: 'rename', icon: icon('edit') },
         { label: 'Nach oben', value: 'up', icon: icon('arrow-up'), disabled: L.idx === 0 },
         { label: 'Nach unten', value: 'down', icon: icon('arrow-down'), disabled: L.idx >= total - 1 },
@@ -4205,10 +4586,10 @@ function mountPlanEditor(root, planId) {
       ]
     });
     if (!choice) return;
-    if (choice === 'start') {
+    if (choice === 'start' || choice === 'done') {
       if (!(await ensureNoRunning())) return;
       const plan = store.get('trainingPlans', planId);
-      if (plan && findDay(plan, L.day.id)) startPlanDay(plan, L.day.id);
+      if (plan) (choice === 'done' ? quickCompleteDay : startPlanDay)(plan, L.day.id);
       return;
     }
     if (choice === 'rename') {
@@ -4426,8 +4807,15 @@ function mountPlanEditor(root, planId) {
     store.subscribe('customExercises', schedule)
   ];
   render();
+  if (dayId) {
+    requestAnimationFrame(() => {
+      const card = Array.from(root.querySelectorAll('.tr-pday')).find((c) => c.dataset.day === dayId);
+      if (card) card.scrollIntoView({ block: 'start' });
+    });
+  }
   return () => {
     schedule.stop();
+    sorters.forEach((x) => x.destroy());
     offs.forEach((off) => off());
   };
 }
@@ -4460,7 +4848,8 @@ export default {
       return mountOverview(root);
     }
     if (exerciseId) return mountExercise(root, exerciseId);
-    if (planId) return mountPlanEditor(root, planId);
+    if (planId) return mountPlanEditor(root, planId, { dayId: get('day') || '' });
+    if (view === 'calendar') return mountCalendar(root, { mode: get('mode') || '', month: get('m') || '' });
     if (view === 'plans') return mountPlans(root, { create: get('create') === '1' });
     if (view === 'exercises') return mountLibrary(root);
     if (view === 'bodyweight') return mountBodyweight(root);

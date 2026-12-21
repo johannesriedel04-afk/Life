@@ -52,7 +52,7 @@ function isOffline() {
 async function fetchJson(url, { signal, timeout }) {
   if (signal?.aborted) throw apiError('aborted', 'Abgebrochen.');
   if (isOffline()) {
-    throw apiError('offline', 'Du bist offline. Online-Suche und Barcode-Lookup brauchen Internet.');
+    throw apiError('offline', 'Du bist offline. Online-Suche und Barcode-Suche brauchen Internet.');
   }
 
   const ctrl = new AbortController();
@@ -71,24 +71,24 @@ async function fetchJson(url, { signal, timeout }) {
         cache: 'default'
       });
     } catch (e) {
-      if (timedOut) throw apiError('timeout', 'Zeitüberschreitung – Open Food Facts antwortet gerade nicht. Versuch es gleich nochmal.', e);
+      if (timedOut) throw apiError('timeout', 'Zeitüberschreitung – die Online-Suche antwortet gerade nicht. Versuch es gleich nochmal.', e);
       if (signal?.aborted) throw apiError('aborted', 'Abgebrochen.', e);
-      if (isOffline()) throw apiError('offline', 'Du bist offline. Online-Suche und Barcode-Lookup brauchen Internet.', e);
-      throw apiError('network', 'Keine Verbindung zu Open Food Facts. Prüf deine Internetverbindung.', e);
+      if (isOffline()) throw apiError('offline', 'Du bist offline. Online-Suche und Barcode-Suche brauchen Internet.', e);
+      throw apiError('network', 'Keine Verbindung zur Online-Suche. Prüf deine Internetverbindung.', e);
     }
 
     if (res.status === 404) return { status: 404, data: null };
-    if (res.status === 429) throw apiError('busy', 'Zu viele Anfragen an Open Food Facts – warte kurz und versuch es nochmal.');
-    if (res.status >= 500) throw apiError('busy', 'Open Food Facts ist gerade überlastet. Versuch es gleich nochmal.');
-    if (!res.ok) throw apiError('http', `Open Food Facts meldet einen Fehler (${res.status}).`);
+    if (res.status === 429) throw apiError('busy', 'Zu viele Online-Anfragen – warte kurz und versuch es nochmal.');
+    if (res.status >= 500) throw apiError('busy', 'Die Online-Suche ist gerade überlastet. Versuch es gleich nochmal.');
+    if (!res.ok) throw apiError('http', `Die Online-Suche meldet einen Fehler (${res.status}).`);
 
     let data;
     try {
       data = await res.json();
     } catch (e) {
-      if (timedOut) throw apiError('timeout', 'Zeitüberschreitung – Open Food Facts antwortet gerade nicht. Versuch es gleich nochmal.', e);
+      if (timedOut) throw apiError('timeout', 'Zeitüberschreitung – die Online-Suche antwortet gerade nicht. Versuch es gleich nochmal.', e);
       if (signal?.aborted) throw apiError('aborted', 'Abgebrochen.', e);
-      throw apiError('busy', 'Open Food Facts hat eine ungültige Antwort geschickt. Versuch es gleich nochmal.', e);
+      throw apiError('busy', 'Die Online-Suche hat eine ungültige Antwort geschickt. Versuch es gleich nochmal.', e);
     }
     return { status: res.status, data };
   } finally {

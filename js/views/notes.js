@@ -4,6 +4,7 @@
 
 import { store } from '../core/store.js';
 import { esc, on, openSheet, confirmDialog, toast, actionSheet, navigate, buildHash, debounce, haptic } from '../core/ui.js';
+import { setupReorder } from '../core/reorder.js';
 import { icon } from '../core/icons.js';
 import {
   todayISO, isoFromTs, daysBetween, fmtDate, weekdayLong, weekdayShort, addDays, startOfWeek,
@@ -832,6 +833,27 @@ async function clearDone(listId) {
   });
 }
 
+/** Leert eine Liste: alle Einträge weg, die Liste selbst (Name, Symbol, Vorschläge) bleibt. */
+async function clearList(listId) {
+  const list = store.get('noteLists', listId);
+  const items = itemsOf(listId);
+  if (!list || !items.length) return;
+  const ok = await confirmDialog({
+    title: `„${shorten(list.name, 28)}“ leeren?`,
+    message: `${items.length === 1 ? 'Der Eintrag wird' : `Alle ${items.length} Einträge werden`} entfernt. Die Liste selbst bleibt.`,
+    confirmText: 'Leeren',
+    danger: true
+  });
+  if (!ok) return;
+  const removed = store.removeMany('notes', items.map((n) => n.id));
+  if (!removed.length) return;
+  haptic();
+  toast(`„${shorten(list.name, 28)}“ geleert`, {
+    actionText: 'Rückgängig',
+    onAction: () => store.restoreMany('notes', removed)
+  });
+}
+
 async function deleteList(listId) {
   const list = store.get('noteLists', listId);
   if (!list) return false;
@@ -1136,6 +1158,13 @@ async function openListMenu(listId, { inside = false, onDeleted = null } = {}) {
       { label: 'Nach unten', value: 'down', icon: icon('arrow-down'), disabled: idx === -1 || idx >= lists.length - 1 }
     );
   }
+  actions.push({
+    label: 'Liste leeren',
+    sub: items.length ? `${plural(items.length, 'Eintrag', 'Einträge')} entfernen, Liste behalten` : 'Die Liste ist schon leer',
+    value: 'clear-all',
+    icon: icon('refresh'),
+    disabled: !items.length
+  });
   actions.push({ label: 'Liste löschen', value: 'delete', icon: icon('trash'), danger: true });
 
   const choice = await actionSheet({ title: list.name, actions });
@@ -1144,6 +1173,7 @@ async function openListMenu(listId, { inside = false, onDeleted = null } = {}) {
     case 'up': moveList(listId, -1); break;
     case 'down': moveList(listId, 1); break;
     case 'clear-done': clearDone(listId); break;
+    case 'clear-all': clearList(listId); break;
     case 'sort-due':
       toggleSortDue(listId);
       break;
@@ -1496,93 +1526,6 @@ function editListHTML(lists) {
     <button type="button" class="btn ghost block nt-newlist" data-act="new-list-stay">${icon('plus')}Neue Liste</button>`;
 }
 
-/** Ziehen-zum-Sortieren am Griff (.nt-grip) per Pointer Events. */
-function setupReorder(container, { onDrop, onState }) {
-  let st = null;
-
-  const onDown = (e) => {
-    const grip = e.target instanceof Element ? e.target.closest('.nt-grip') : null;
-    if (!grip || st || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const row = grip.closest('.nt-edrow');
-    if (!row || !container.contains(row)) return;
-    e.preventDefault();
-    const rows = Array.from(container.querySelectorAll('.nt-edrow'));
-    const rects = rows.map((r) => r.getBoundingClientRect());
-    const from = rows.indexOf(row);
-    if (from === -1) return;
-    st = { row, rows, rects, from, to: from, y0: e.clientY, pid: e.pointerId, h: rects[from].height };
-    try { grip.setPointerCapture(e.pointerId); } catch (err) { /* ignorieren */ }
-    row.classList.add('nt-dragging');
-    container.classList.add('nt-reordering');
-    onState(true);
-    haptic();
-  };
-
-  const onMove = (e) => {
-    if (!st || e.pointerId !== st.pid) return;
-    if (e.cancelable) e.preventDefault();
-    const { rows, rects, from, h } = st;
-    const minDy = rects[0].top - rects[from].top;
-    const maxDy = rects[rects.length - 1].bottom - rects[from].bottom;
-    const dy = Math.max(minDy, Math.min(maxDy, e.clientY - st.y0));
-    st.row.style.transform = `translateY(${dy}px)`;
-    const center = rects[from].top + rects[from].height / 2 + dy;
-    let to = from;
-    rects.forEach((r, i) => {
-      const mid = r.top + r.height / 2;
-      if (i < from && center < mid) to = Math.min(to, i);
-      if (i > from && center > mid) to = Math.max(to, i);
-    });
-    if (to === st.to) return;
-    st.to = to;
-    haptic(5);
-    rows.forEach((r, i) => {
-      if (i === from) return;
-      let shift = 0;
-      if (from < to && i > from && i <= to) shift = -h;
-      else if (from > to && i >= to && i < from) shift = h;
-      r.style.transform = shift ? `translateY(${shift}px)` : '';
-    });
-  };
-
-  const finish = (e, commit) => {
-    if (!st || (e && e.pointerId !== st.pid)) return;
-    const { rows, from, to, row } = st;
-    st = null;
-    rows.forEach((r) => { r.style.transform = ''; });
-    row.classList.remove('nt-dragging');
-    container.classList.remove('nt-reordering');
-    const ids = rows.map((r) => r.dataset.id);
-    const changed = commit && from !== to;
-    if (changed) {
-      const [moved] = ids.splice(from, 1);
-      ids.splice(to, 0, moved);
-    }
-    onState(false);
-    if (changed) onDrop(ids);
-  };
-  const onUp = (e) => finish(e, true);
-  const onCancel = (e) => finish(e, false);
-
-  container.addEventListener('pointerdown', onDown);
-  container.addEventListener('pointermove', onMove);
-  container.addEventListener('pointerup', onUp);
-  container.addEventListener('pointercancel', onCancel);
-  container.addEventListener('lostpointercapture', onUp);
-
-  return {
-    get active() { return Boolean(st); },
-    destroy() {
-      finish(null, false);
-      container.removeEventListener('pointerdown', onDown);
-      container.removeEventListener('pointermove', onMove);
-      container.removeEventListener('pointerup', onUp);
-      container.removeEventListener('pointercancel', onCancel);
-      container.removeEventListener('lostpointercapture', onUp);
-    }
-  };
-}
-
 function mountOverview(root) {
   let query = '';
   let editing = false;
@@ -1653,6 +1596,8 @@ function mountOverview(root) {
   };
 
   reorder = setupReorder(content, {
+    row: '.nt-edrow',
+    grip: '.nt-grip',
     onDrop: (ids) => saveListOrder(ids),
     onState: (active) => { if (!active) flushDeferred(); }
   });

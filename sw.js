@@ -4,7 +4,7 @@
    app.js zeigt dann „Neue Version geladen“ mit „Neu laden“. Daten (localStorage/IndexedDB) bleiben unberührt.
    Open Food Facts & unpkg: network-first mit Laufzeit-Cache als Offline-Fallback. */
 
-const VERSION = 'life-v3';
+const VERSION = 'life-v4';
 const CACHE = VERSION;
 const RUNTIME = `${VERSION}-runtime`;
 const RUNTIME_MAX_ENTRIES = 150;
@@ -36,6 +36,8 @@ const APP_FILES = [
   'js/core/charts.js',
   'js/core/media.js',
   'js/core/goals.js',
+  'js/core/lz.js',
+  'js/core/reorder.js',
   // Komponenten
   'js/components/bodymap.js',
   'js/components/exanim.js',
@@ -71,7 +73,7 @@ const APP_FILES = [
 
 // Zwingend nötig für den Offline-Start; schlägt einer fehl, wird die Installation abgebrochen.
 // Alle übrigen Dateien sind optional: fehlen sie (404) oder schlägt der Abruf fehl, wird nur übersprungen.
-const REQUIRED = ['index.html', 'js/app.js', 'js/core/store.js', 'js/core/ui.js', 'js/core/goals.js'];
+const REQUIRED = ['index.html', 'js/app.js', 'js/core/store.js', 'js/core/ui.js', 'js/core/goals.js', 'js/core/lz.js'];
 
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;
 

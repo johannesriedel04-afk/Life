@@ -585,8 +585,8 @@ function headerHtml(m) {
   const name = String(m.s.name || '').trim();
   return `
     <header class="view-header">
-      <div class="vh-sub">${esc(fmtDate(m.today, 'long'))}</div>
       <h1 class="vh-title">${esc(greeting(m.now))}${name ? `, <span class="hm-name">${esc(name)}</span>` : ''}</h1>
+      <div class="vh-sub">${esc(fmtDate(m.today, 'long'))}</div>
       <div class="vh-actions">
         <a class="icon-btn" href="#settings" aria-label="Einstellungen">${ic('settings', 22)}</a>
       </div>
@@ -1290,9 +1290,9 @@ function pageHtml(m) {
   return `
     ${headerHtml(m)}
     <div class="view-body">
+      ${todayHtml(m)}
       ${deadlinesHtml(m)}
       ${runningHtml(m)}
-      ${todayHtml(m)}
       ${onboardingHtml(m)}
       ${quickActionsHtml(m)}
       ${nutritionHtml(m)}

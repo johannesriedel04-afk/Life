@@ -458,6 +458,27 @@ html[data-accent="mono"] .v-settings .st-inline-icon {
   font-weight: 600;
 }
 
+/* Speicher-Zeile */
+.v-settings .st-usage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.v-settings .st-usage-bar {
+  margin: 8px 0 4px;
+}
+
+.v-settings .st-usage-bar .progress {
+  height: 6px;
+}
+
+.v-settings .st-usage-warn {
+  margin-top: 6px;
+  color: var(--warning);
+}
+
 .v-settings .st-privacy {
   display: flex;
   align-items: flex-start;

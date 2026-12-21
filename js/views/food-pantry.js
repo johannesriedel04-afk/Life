@@ -3,7 +3,7 @@
 // Wird von food.js als Unteransicht gemountet (food.js rendert den Seitenkopf). Alles offline.
 //
 // Exporte:
-//   mount(el, {})                 → cleanup
+//   mount(el, { onOpenDish })     → cleanup   (onOpenDish(kind, id) öffnet Rezept & Eintragen in food.js)
 //   openReceiptImport()           → Promise<Anzahl übernommener Artikel>
 //   parseReceipt(text)            → [{ name, raw, qty, unit, count, nonFood }]   (rein, testbar)
 //   parseQuickItem(text)          → { name, qty, unit }                           (rein, testbar)
@@ -383,7 +383,9 @@ export function cookSuggestions(pantry = store.all('pantry'), { diet = store.set
       }))
     });
   });
-  MEAL_IDEAS.filter((idea) => !diet || fitsDiet(idea.diet, diet)).forEach((idea) => {
+  // Ideen, die als eigene Variante gespeichert sind, stehen schon oben.
+  const linked = new Set(store.where('recipes', (r) => r.ideaId && Array.isArray(r.items) && r.items.length).map((r) => r.ideaId));
+  MEAL_IDEAS.filter((idea) => !linked.has(idea.id) && (!diet || fitsDiet(idea.diet, diet))).forEach((idea) => {
     out.push({
       kind: 'idea',
       id: idea.id,
@@ -475,7 +477,7 @@ function sortPantry(list) {
 
 // ---------- Ansicht ----------
 
-export function mount(el /* , params */) {
+export function mount(el, { onOpenDish = null } = {}) {
   const st = { query: '' };
   let raf = 0;
 
@@ -645,7 +647,7 @@ export function mount(el /* , params */) {
     on(el, 'click', '[data-act]', (ev, btn) => {
       const act = btn.dataset.act;
       if (act === 'receipt') { openReceiptImport(); return; }
-      if (act === 'cook') { openCookDetail(btn.dataset.kind, btn.dataset.id); return; }
+      if (act === 'cook') { openCookDetail(btn.dataset.kind, btn.dataset.id, onOpenDish); return; }
       const p = btn.dataset.id ? store.get('pantry', btn.dataset.id) : null;
       if (!p) return;
       if (act === 'used') {
@@ -678,7 +680,7 @@ export function mount(el /* , params */) {
 
 // ---------- Kochvorschlag-Detail ----------
 
-function openCookDetail(kind, id) {
+function openCookDetail(kind, id, onOpenDish = null) {
   const c = cookSuggestions(store.all('pantry'), { limit: Infinity, minHave: 0 }).find((x) => x.kind === kind && x.id === id);
   if (!c) return;
   const sheet = openSheet({
@@ -699,15 +701,17 @@ function openCookDetail(kind, id) {
             </div>`).join('')}
         </div>
       </div>`,
-    footer: c.missing.length
-      ? `<button type="button" class="btn primary block" data-act="shop">${icon('cart', { size: 18 })}<span>${c.missing.length === 1 ? 'Fehlende Zutat' : `${c.missing.length} fehlende Zutaten`} auf die Einkaufsliste</span></button>`
-      : null
+    footer: `
+      ${c.missing.length ? `<button type="button" class="btn" data-act="shop">${icon('cart', { size: 18 })}<span>Fehlendes einkaufen</span></button>` : ''}
+      ${onOpenDish ? `<button type="button" class="btn primary" data-act="open">${icon('book-open', { size: 18 })}<span>Rezept</span></button>` : ''}`.trim()
   });
   if (sheet.footer) {
     sheet.footer.addEventListener('click', (ev) => {
-      if (!(ev.target instanceof Element) || !ev.target.closest('[data-act="shop"]')) return;
-      shoppingToast(addToShoppingList(c.missing), c.missing.length);
+      const btn = ev.target instanceof Element ? ev.target.closest('[data-act]') : null;
+      if (!btn) return;
+      if (btn.dataset.act === 'shop') shoppingToast(addToShoppingList(c.missing), c.missing.length);
       sheet.close();
+      if (btn.dataset.act === 'open') onOpenDish(kind, id);
     });
   }
 }

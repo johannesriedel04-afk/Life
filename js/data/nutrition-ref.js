@@ -3,6 +3,7 @@
 //
 // referenceRanges(settings) → { kcal, protein, carbs, fat, sugar, fiber, salt, alcohol }
 //   jeder Eintrag: { key, label, unit, min?, max?, target?, ideal?, overOk, info, source, perKg? }
+//   source ist nur Dokumentation und wird in der App nicht angezeigt; info ohne Quellen-/Behördennamen schreiben
 //   - min/max: Grenzen für classify(); fehlt eine Seite, gibt es dort keine Grenze
 //   - target: dein Ziel aus den Einstellungen (falls sinnvoll), ideal: strengere Empfehlung
 //   - overOk: true = über max ist unbedenklich (z. B. Protein), nur „mehr als nötig“
@@ -137,7 +138,7 @@ export function referenceRanges(settings = {}) {
     max: sugarMax,
     ideal: sugarIdeal,
     overOk: false,
-    info: `WHO: freier Zucker unter 10 % der Energie (bei dir max. ${sugarMax} g), besser unter 5 % (${sugarIdeal} g). `
+    info: `Empfohlen: freier Zucker unter 10 % der Energie (bei dir max. ${sugarMax} g), besser unter 5 % (${sugarIdeal} g). `
       + 'Die App zählt „davon Zucker“ vom Etikett – also auch Zucker aus Obst und Milch. Nimm den Wert als Orientierung.',
     source: 'WHO Guideline Sugars Intake 2015; DGE/DAG/DDG-Konsensuspapier Zucker 2018'
   };
@@ -165,7 +166,7 @@ export function referenceRanges(settings = {}) {
     max: saltMax,
     ideal: Math.min(saltMax, SALT.ideal),
     overOk: false,
-    info: `Höchstens ${de(saltMax, saltMax % 1 ? 1 : 0)} g Salz pro Tag (WHO: unter 5 g). `
+    info: `Höchstens ${de(saltMax, saltMax % 1 ? 1 : 0)} g Salz pro Tag, besser unter 5 g. `
       + 'Das meiste steckt in Brot, Käse, Fertiggerichten, Soßen und Fleischersatz – nicht im Salzstreuer.',
     source: 'DGE-Orientierungswert Speisesalz (6 g/Tag); WHO Guideline Sodium Intake 2012'
   };

@@ -806,15 +806,15 @@ html[data-accent="mono"] .v-notes .nt-editbtn:not(.done) {
   user-select: none;
 }
 
-.v-notes .nt-reordering .nt-edrow {
+.v-notes .ro-active .nt-edrow {
   transition: transform 0.2s var(--ease);
 }
 
-.v-notes .nt-reordering .nt-edrow::before {
+.v-notes .ro-active .nt-edrow::before {
   opacity: 0;
 }
 
-.v-notes .nt-edrow.nt-dragging {
+.v-notes .nt-edrow.ro-dragging {
   z-index: 3;
   transition: none;
   background: var(--bg-elev-2);
@@ -822,7 +822,7 @@ html[data-accent="mono"] .v-notes .nt-editbtn:not(.done) {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
 }
 
-.v-notes .nt-edrow.nt-dragging .nt-grip {
+.v-notes .nt-edrow.ro-dragging .nt-grip {
   color: var(--text);
   cursor: grabbing;
 }
@@ -1059,7 +1059,7 @@ html[data-accent="mono"] .v-notes .nt-addhint-btn {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .v-notes .nt-reordering .nt-edrow,
+  .v-notes .ro-active .nt-edrow,
   .v-notes .nt-addfield.nt-attn .nt-addinput {
     transition: none;
     animation: none;

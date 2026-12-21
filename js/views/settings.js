@@ -2,6 +2,7 @@
 import { store, APP_VERSION } from '../core/store.js';
 import { esc, openSheet, confirmDialog, actionSheet, toast, navigate, fmt, haptic, debounce } from '../core/ui.js';
 import { icon } from '../core/icons.js';
+import { progress } from '../core/charts.js';
 import { todayISO, fmtDate, isoFromTs } from '../core/date.js';
 import { computeGoals, GOAL_PRESETS, ACTIVITY_LEVELS, activityLevel, FIBER_GOAL, SALT_MAX } from '../core/goals.js';
 import { exportImages, importImages, imageUsage, clearImages, mediaSupported } from '../core/media.js';
@@ -137,6 +138,25 @@ function fmtBytes(bytes) {
   if (b < 1024) return `${fmt.num(b)} B`;
   if (b < 1024 * 1024) return `${fmt.num(b / 1024, b < 10240 ? 1 : 0)} KB`;
   return `${fmt.num(b / (1024 * 1024), 1)} MB`;
+}
+
+const STORAGE_WARN_PERCENT = 80;
+
+/** Inhalt der Zeile „Speicher“. Fotos liegen in einem eigenen Speicher und zählen nicht zum Balken. */
+function usageHTML({ bytes, items, limitBytes, percent }, media) {
+  const low = percent >= STORAGE_WARN_PERCENT;
+  const photos = media && media.count
+    ? `<div class="li-sub wrap num">Fotos getrennt: ${esc(fmt.num(media.count))} · ${esc(fmtBytes(media.bytes))}</div>`
+    : '';
+  return `
+    <div class="st-usage-head">
+      <span class="li-title">Speicher</span>
+      <span class="small muted num">${percent < 1 ? 'unter 1' : esc(fmt.num(percent))} % belegt</span>
+    </div>
+    <div class="st-usage-bar">${progress({ value: percent, max: 100, color: low ? 'var(--warning)' : 'var(--accent)' })}</div>
+    <div class="li-sub wrap num">${esc(fmt.num(items))} ${items === 1 ? 'Eintrag' : 'Einträge'} · ${esc(fmtBytes(bytes))} von ${esc(fmtBytes(limitBytes))}</div>
+    ${photos}
+    ${low ? '<div class="li-sub wrap st-usage-warn">Der Platz wird knapp. Exportiere ein Backup und lösche Einträge, die du nicht mehr brauchst.</div>' : ''}`;
 }
 
 function backupFileName(withPhotos) {
@@ -366,7 +386,7 @@ function template(s) {
           ${limitRow('sugarMax', 'Zucker', 'g', 'droplet', '--c-sugar', 'Höchstens · leer = automatisch')}
           ${limitRow('saltMax', 'Salz', 'g', 'alert', '--c-salt', 'Höchstens · leer = automatisch')}
         </div>
-        <p class="tiny muted mt-2">Richtwerte nach DGE/WHO: mind. ${esc(fmt.num(FIBER_GOAL))} g Ballaststoffe, Zucker max. 10 % der Kalorien, Salz max. ${esc(fmt.num(SALT_MAX))} g.</p>
+        <p class="tiny muted mt-2">Richtwerte pro Tag: mind. ${esc(fmt.num(FIBER_GOAL))} g Ballaststoffe, Zucker max. 10 % der Kalorien, Salz max. ${esc(fmt.num(SALT_MAX))} g.</p>
         <button type="button" class="btn block mt-3" data-act="calc">${safeIcon('target', { size: 18 })}Ziele aus Profil berechnen</button>
       </section>
 
@@ -423,7 +443,12 @@ function template(s) {
           ${switchRow('backupPhotos', 'image', 'Fotos ins Backup aufnehmen', 'Fotos deiner Gerichte werden mitgesichert – die Datei wird größer.', s.backupPhotos)}
         </div>
         <input type="file" accept="application/json,.json,text/plain" class="hidden" data-ref="fileInput" tabindex="-1" aria-hidden="true">
-        <p class="tiny muted mt-2" data-ref="usage"></p>
+        <div class="list mt-3">
+          <div class="list-item">
+            <span class="li-icon">${safeIcon('smartphone')}</span>
+            <div class="li-main" data-ref="usage"></div>
+          </div>
+        </div>
         <div class="list mt-3">
           ${dataRow('wipe', 'trash', 'Alle Daten löschen', 'Entfernt alles von diesem Gerät', true)}
         </div>
@@ -612,15 +637,11 @@ export default {
       }
       if (refs.storage) refs.storage.textContent = store.persistent ? 'Gerät' : 'Nur temporär';
       if (!refs.usage) return;
-      const { bytes, items } = store.usage();
-      const base = `${fmt.num(items)} ${items === 1 ? 'Eintrag' : 'Einträge'} gespeichert · ca. ${fmtBytes(bytes)}`;
-      refs.usage.textContent = base;
+      const usage = store.usage();
+      refs.usage.innerHTML = usageHTML(usage);
       if (!mediaSupported()) return;
       const media = await imageUsage();
-      if (!alive || !refs.usage) return;
-      if (media.count) {
-        refs.usage.textContent = `${base} · ${fmt.num(media.count)} ${media.count === 1 ? 'Foto' : 'Fotos'} (${fmtBytes(media.bytes)})`;
-      }
+      if (alive && refs.usage && media.count) refs.usage.innerHTML = usageHTML(usage, media);
     }
 
     // ---------- Automatische Ziele ----------
@@ -846,7 +867,7 @@ export default {
     }
 
     async function copyBackup() {
-      const text = JSON.stringify(store.exportAll(), null, 2);
+      const text = JSON.stringify(store.exportAll());
       const ok = await copyText(text);
       if (ok) toast('Backup in die Zwischenablage kopiert.');
       else showManualCopy(text);

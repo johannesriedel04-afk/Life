@@ -44,7 +44,7 @@
   --content-max: 640px;
   --tabbar-h: 56px;   /* Höhe OHNE Safe-Area */
   --header-h: 56px;   /* Höhe OHNE Safe-Area */
-  --header-gap: 18px; /* Abstand Statusleiste → Header-Inhalt */
+  --header-gap: 22px; /* Abstand Statusleiste → Header-Inhalt */
 
   /* Safe Areas (iPhone Notch / Dynamic Island / Home-Indicator)
      --safe-top-fallback setzt app.js (inline am <html>), falls iOS im Standalone-Modus

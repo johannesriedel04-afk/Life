@@ -133,6 +133,7 @@ const SECTIONS = [
     ['mozzarella-light', 'Mozzarella light', 160, 19, 1, 9, 1, 0, 0.5, '1 Kugel (abgetropft):125', '', 'Mozzarella fettarm, Käse'],
     ['feta', 'Feta', 264, 14.2, 4.1, 21.3, 0.7, 0, 2.8, '1 Portion:50|1 Packung:200', '', 'Schafskäse, Hirtenkäse, Käse'],
     ['parmesan', 'Parmesan', 392, 32, 0, 29, 0, 0, 1.6, '1 EL gerieben:6|1 Portion:20', '', 'Parmigiano, Grana Padano, Hartkäse, Käse'],
+    ['hard-cheese-veg', 'Hartkäse gerieben (vegetarisch, ohne Tierlab)', 390, 32, 0, 29, 0, 0, 1.6, '1 EL gerieben:6|1 Portion:20', '', 'Vegetarischer Parmesan, Montello, Hartkäse, Käse'],
     ['camembert', 'Camembert (45 % Fett i. Tr.)', 290, 20, 0, 23.5, 0, 0, 1.7, '1 Ecke:30|1 Packung:125', '', 'Käse, Brie, Weichkäse'],
     ['cream-cheese', 'Frischkäse (Doppelrahmstufe)', 255, 5.5, 3, 24, 3, 0, 0.75, '1 EL:20|1 Packung:200', 'breakfast', 'Frischkäse, Cream Cheese'],
     ['cream-cheese-light', 'Frischkäse, fettreduziert (light)', 125, 8, 4, 8.5, 4, 0, 0.8, '1 EL:20|1 Packung:200', 'breakfast', 'Frischkäse light, Frischkäse leicht'],
@@ -201,6 +202,9 @@ const SECTIONS = [
     ['spaetzle-cooked', 'Eierspätzle, gekocht', 150, 5.5, 28, 1.8, 0.5, 1.2, 0.3, '1 Portion:200', '-vegan vegetarian', 'Spätzle, Knöpfle'],
     ['rice-noodles-raw', 'Reisnudeln, roh', 360, 6, 80, 0.6, 0.1, 1.6, 0.05, '1 Portion:75', '', 'Glasnudeln, Asia-Nudeln'],
     ['flour', 'Weizenmehl Type 405', 348, 10, 72, 1, 0.7, 4, 0.01, '1 EL:10|1 Tasse:120', '', 'Mehl'],
+    ['semolina-raw', 'Weichweizengrieß, roh', 345, 10.5, 71, 1, 0.8, 4, 0.01, '1 EL:12|1 Portion:40', '', 'Grieß, Hartweizengrieß'],
+    ['lasagne-sheets-raw', 'Lasagneplatten, roh', 355, 12, 71, 1.5, 3, 3, 0.02, '1 Platte:18|1 Portion:60', '', 'Lasagneblätter, Nudelplatten, Pasta'],
+    ['mie-noodles-raw', 'Mie-Nudeln, roh (ohne Ei)', 355, 12, 71, 1.5, 2, 3.5, 1, '1 Portion:75|1 Packung:250', '', 'Mie Nudeln, Asia-Nudeln, Wok-Nudeln, Ramen-Nudeln'],
     ['protein-oats', 'Protein-Porridge-Mix (mit Milchprotein)', 380, 30, 45, 7, 4, 7, 0.2, '1 Portion:60|1 Schüssel:80', '-vegan vegetarian breakfast', 'Protein Oats, Protein Porridge, Proteinhaferflocken'],
     ['buckwheat-raw', 'Buchweizen, roh', 343, 10, 71, 1.7, 0.5, 3.7, 0.01, '1 Portion:70', '', 'Buchweizen'],
     ['polenta-raw', 'Polenta (Maisgrieß), roh', 350, 8, 74, 1.5, 0.6, 4, 0.01, '1 Portion:70', '', 'Maisgrieß, Polenta'],
@@ -274,7 +278,11 @@ const SECTIONS = [
     ['canned-tomatoes', 'Gehackte Tomaten (Dose)', 22, 1.2, 3.5, 0.2, 3.2, 1, 0.05, '1 Dose:400', '', 'Tomaten Dose, Pizzatomaten, stückige Tomaten'],
     ['kale', 'Grünkohl', 40, 4.3, 2.5, 0.9, 2, 4.2, 0.1, '1 Portion:200', '', 'Kale, Braunkohl'],
     ['brussels-sprouts', 'Rosenkohl', 43, 4.5, 3.3, 0.3, 2.5, 4.4, 0.02, '1 Portion:200', '', 'Kohlsprossen'],
-    ['red-beet', 'Rote Bete, vorgegart', 44, 1.5, 8.5, 0.1, 8, 2.5, 0.2, '1 Knolle:100|1 Packung:500', '', 'Rote Rüben, Rote Beete']
+    ['red-beet', 'Rote Bete, vorgegart', 44, 1.5, 8.5, 0.1, 8, 2.5, 0.2, '1 Knolle:100|1 Packung:500', '', 'Rote Rüben, Rote Beete'],
+    ['white-cabbage', 'Weißkohl', 29, 1.3, 4.2, 0.2, 3.9, 3, 0.03, '1 Portion:200|1 Kopf:1200', '', 'Weißkraut, Spitzkohl, Kohl'],
+    ['spring-onion', 'Frühlingszwiebeln', 29, 1.6, 4, 0.3, 2.3, 2, 0.02, '1 Stück:20|1 Bund:120', '', 'Lauchzwiebeln, Frühlingszwiebel, Schnittzwiebel'],
+    ['ginger', 'Ingwer, frisch', 61, 1.5, 11, 0.8, 1.7, 2, 0.03, '1 Scheibe:3|1 Stück (daumengroß):20', '', 'Ingwerwurzel'],
+    ['olives', 'Oliven, abgetropft', 150, 1, 1, 15, 0.2, 3, 3.5, '5 Stück:20|1 Portion:40', '', 'Grüne Oliven, Schwarze Oliven']
   ]],
 
   ['Hülsenfrüchte & Tofu', 'vegan', [
@@ -297,6 +305,7 @@ const SECTIONS = [
     ['soy-chunks', 'Sojaschnetzel, trocken', 340, 50, 15, 1.5, 7, 17, 0.03, '1 Portion:50|1 Packung:200', '', 'Sojaschnetzel grob, Soja Chunks, TVP, Sojafleisch'],
     ['soy-chunks-cooked', 'Sojaschnetzel, eingeweicht & gegart', 110, 16.5, 5, 0.5, 2.3, 5.6, 0.4, '1 Portion:150', '', 'Sojaschnetzel gekocht, Soja Chunks'],
     ['silken-tofu', 'Seidentofu', 55, 5.5, 1.5, 3, 0.5, 0.3, 0.02, '1 Packung:400', '', 'Silken Tofu, Tofu weich'],
+    ['soy-yogurt', 'Sojajoghurt natur (ungesüßt)', 42, 4, 0.5, 2.3, 0.4, 1, 0.1, '1 EL:20|1 Becher:150|1 Becher groß:500', 'breakfast', 'Joghurt vegan, Veganer Joghurt, Sojaghurt, Joghurtalternative'],
     ['tofu-firm', 'Tofu extra fest (High Protein)', 150, 17, 1.5, 8.5, 0.5, 1, 0.02, '1 Portion:100|1 Packung:200', '', 'Tofu fest, Protein Tofu'],
     ['tofu-marinated', 'Tofu mariniert (Kräuter/Teriyaki)', 160, 15, 4, 9, 2.5, 1, 1.5, '1 Portion:100|1 Packung:175', '', 'Marinierter Tofu, Tofu Teriyaki'],
     ['tofu-nuggets', 'Tofu-Nuggets, paniert', 230, 13, 18, 11, 1.5, 3, 1.3, '1 Portion:125|1 Packung:250', '', 'Tofu Nuggets, Vegane Nuggets'],
@@ -374,6 +383,7 @@ const SECTIONS = [
     ['chocolate-bar', 'Schokoriegel (Erdnuss-Karamell)', 490, 9, 58, 24, 47, 2, 0.6, '1 Riegel:50', '', 'Schokoriegel'],
     ['rice-cakes-choc', 'Reiswaffeln mit Schokolade', 485, 7, 62, 23, 30, 3, 0.15, '1 Waffel:17', '', 'Schokoreiswaffeln'],
     ['sugar', 'Zucker', 400, 0, 100, 0, 100, 0, 0, '1 TL:5|1 EL:15', 'vegan -snack', 'Haushaltszucker, Rohrzucker'],
+    ['cocoa-powder', 'Backkakao (Pulver, ungesüßt)', 370, 20, 11, 21, 1, 30, 0.05, '1 TL:4|1 EL:8', 'vegan -snack', 'Kakaopulver, Kakao, Kakao pur'],
     ['protein-bar-vegan', 'Veganer Proteinriegel', 370, 30, 30, 13, 5, 10, 0.5, '1 Riegel:55', 'vegan', 'Proteinriegel vegan, Plant Protein Bar']
   ]],
 
@@ -661,233 +671,1525 @@ function dietOfItems(items) {
 }
 
 // Muskelaufbau-taugliche, günstige & schnelle Ideen. Mengen in Gramm (roh, wo nicht anders angegeben).
+// time = Minuten Zubereitung inkl. Kochen/Backen, ohne passives Kühlen oder Einfrieren.
+// steps = Kurzrezept. Mengen der Zutaten stehen bewusst nicht drin (der Nutzer kann sie anpassen);
+// Gewürze, Kräuter, Essig, Backpulver und Wasser sind nicht als Zutat erfasst.
 const RAW_IDEAS = [
   // Frühstück
   { id: 'quark-berries-oats', name: 'Magerquark mit Beeren & Haferflocken', meal: 'breakfast',
     items: [{ foodId: 'magerquark', g: 250 }, { foodId: 'berries-frozen', g: 100 }, { foodId: 'oats', g: 40 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Beeren mit 1 EL Wasser 2–3 Min. aufkochen (TK-Beeren immer erhitzen), kurz abkühlen lassen.',
+      'Quark cremig rühren, Haferflocken unterheben.',
+      'Beeren darübergeben und 2 Min. ziehen lassen.'
+    ] },
   { id: 'overnight-oats-skyr', name: 'Overnight Oats mit Skyr & Blaubeeren', meal: 'breakfast',
     items: [{ foodId: 'oats', g: 60 }, { foodId: 'skyr', g: 150 }, { foodId: 'milk-15', g: 150 }, { foodId: 'blueberries', g: 70 }],
-    tags: ['highprotein', 'günstig', 'mealprep', 'vegetarisch'] },
+    tags: ['highprotein', 'günstig', 'mealprep', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Haferflocken, Skyr und Milch in einem Glas verrühren.',
+      'Abgedeckt über Nacht in den Kühlschrank stellen (mind. 4 Std.).',
+      'Morgens umrühren, bei Bedarf mit einem Schluck Wasser lockern und die Blaubeeren daraufgeben.'
+    ] },
   { id: 'scrambled-eggs-bread', name: 'Rührei (3 Eier) mit Vollkornbrot & Tomate', meal: 'breakfast',
     items: [{ foodId: 'egg', g: 165 }, { foodId: 'butter', g: 5 }, { foodId: 'wholegrain-bread', g: 100 }, { foodId: 'tomato', g: 80 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 10,
+    steps: [
+      'Eier mit Salz und Pfeffer verquirlen, Tomate würfeln.',
+      'Butter bei mittlerer Hitze schmelzen, Eier 3–4 Min. unter Rühren ganz stocken lassen.',
+      'Mit Tomate und Brot servieren.'
+    ] },
   { id: 'protein-porridge', name: 'Protein-Porridge mit Banane', meal: 'breakfast',
     items: [{ foodId: 'oats', g: 60 }, { foodId: 'milk-15', g: 250 }, { foodId: 'whey-powder', g: 30 }, { foodId: 'banana', g: 100 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 10,
+    steps: [
+      'Haferflocken mit der Milch aufkochen und 5 Min. bei kleiner Hitze quellen lassen.',
+      'Vom Herd nehmen, 2 Min. abkühlen lassen, dann das Whey einrühren (sonst klumpt es).',
+      'Banane in Scheiben daraufgeben.'
+    ] },
   { id: 'skyr-bowl-pb', name: 'Skyr-Bowl mit Banane & Erdnussbutter', meal: 'breakfast',
     items: [{ foodId: 'skyr', g: 250 }, { foodId: 'banana', g: 100 }, { foodId: 'peanut-butter', g: 15 }, { foodId: 'oats', g: 30 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Skyr in einer Schüssel glatt rühren.',
+      'Banane in Scheiben schneiden und mit den Haferflocken daraufgeben.',
+      'Erdnussbutter darüber verteilen – kurz angewärmt läuft sie besser.'
+    ] },
   { id: 'bread-cottage-tomato', name: 'Vollkornbrot mit Hüttenkäse & Tomate', meal: 'breakfast',
     items: [{ foodId: 'wholegrain-bread', g: 100 }, { foodId: 'cottage-cheese', g: 150 }, { foodId: 'tomato', g: 100 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Brot nach Wunsch toasten.',
+      'Hüttenkäse darauf verteilen, Tomate in Scheiben darüberlegen.',
+      'Mit Pfeffer und Schnittlauch würzen.'
+    ] },
   { id: 'rolls-turkey', name: 'Brötchen mit Putenbrust & Frischkäse light', meal: 'breakfast',
     items: [{ foodId: 'broetchen', g: 110 }, { foodId: 'cream-cheese-light', g: 30 }, { foodId: 'turkey-cold-cut', g: 80 }, { foodId: 'cucumber', g: 50 }],
-    tags: ['highprotein', 'schnell'] },
+    tags: ['highprotein', 'schnell'],
+    time: 5,
+    steps: [
+      'Brötchen aufschneiden und mit Frischkäse bestreichen.',
+      'Gurke in Scheiben schneiden.',
+      'Mit Putenbrust und Gurke belegen.'
+    ] },
   { id: 'protein-pancakes', name: 'Protein-Pancakes (Hafer, Ei, Quark) mit Beeren', meal: 'breakfast',
     items: [{ foodId: 'oats', g: 60 }, { foodId: 'egg', g: 110 }, { foodId: 'magerquark', g: 150 }, { foodId: 'rapeseed-oil', g: 5 }, { foodId: 'berries-frozen', g: 80 }],
-    tags: ['highprotein', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'günstig', 'vegetarisch'],
+    time: 20,
+    steps: [
+      'Beeren aufkochen und beiseitestellen.',
+      'Haferflocken fein mixen, mit Eiern und Quark zu einem Teig rühren und 5 Min. quellen lassen.',
+      'Öl in einer Pfanne erhitzen, kleine Pancakes bei mittlerer Hitze 2–3 Min. pro Seite durchbacken.',
+      'Mit den Beeren servieren.'
+    ] },
   { id: 'toast-egg-cheese', name: 'Vollkorntoast mit Spiegelei & Gouda light', meal: 'breakfast',
     items: [{ foodId: 'toast-wholegrain', g: 56 }, { foodId: 'egg', g: 110 }, { foodId: 'rapeseed-oil', g: 5 }, { foodId: 'gouda-light', g: 25 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 10,
+    steps: [
+      'Toast rösten und sofort mit dem Käse belegen.',
+      'Öl erhitzen und die Eier 3–4 Min. braten, bis das Eiweiß fest ist.',
+      'Eier auf den Toast legen, salzen und pfeffern.'
+    ] },
 
   // Mittag
   { id: 'chicken-rice-broccoli', name: 'Hähnchen mit Reis & Brokkoli', meal: 'lunch',
     items: [{ foodId: 'chicken-breast-raw', g: 150 }, { foodId: 'rice-raw', g: 80 }, { foodId: 'broccoli', g: 200 }, { foodId: 'olive-oil', g: 5 }],
-    tags: ['highprotein', 'günstig', 'mealprep'] },
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 25,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Brokkoli in Röschen teilen und 5–6 Min. dämpfen.',
+      'Hähnchen in Stücke schneiden, im Öl 6–8 Min. braten, bis es innen nicht mehr rosa ist.',
+      'Alles würzen und zusammen anrichten.'
+    ] },
   { id: 'tuna-pasta', name: 'Nudeln mit Thunfisch-Tomatensoße', meal: 'lunch',
     items: [{ foodId: 'pasta-raw', g: 100 }, { foodId: 'tuna-can-water', g: 150 }, { foodId: 'passata', g: 200 }, { foodId: 'onion', g: 40 }, { foodId: 'olive-oil', g: 5 }],
-    tags: ['highprotein', 'schnell', 'günstig'] },
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 20,
+    steps: [
+      'Nudeln nach Packung in Salzwasser kochen.',
+      'Zwiebel würfeln und im Öl 3 Min. glasig braten.',
+      'Passierte Tomaten zugeben, würzen und 8 Min. köcheln lassen.',
+      'Thunfisch abtropfen lassen, kurz in der Soße erwärmen und mit den Nudeln mischen.'
+    ] },
   { id: 'chili-homemade', name: 'Chili con Carne mit Reis (selbst gekocht)', meal: 'lunch',
     items: [{ foodId: 'beef-mince-lean-raw', g: 125 }, { foodId: 'kidney-beans-can', g: 125 }, { foodId: 'canned-tomatoes', g: 200 }, { foodId: 'corn-can', g: 70 }, { foodId: 'onion', g: 50 }, { foodId: 'rice-raw', g: 70 }],
-    tags: ['highprotein', 'günstig', 'mealprep'] },
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 35,
+    steps: [
+      'Zwiebel würfeln und mit dem Hack krümelig braten, bis nichts mehr rosa ist.',
+      'Tomaten zugeben, mit Chili, Paprikapulver und Kreuzkümmel würzen und 15 Min. köcheln lassen.',
+      'Bohnen und Mais abspülen und 5 Min. mitgaren.',
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen und dazu servieren.'
+    ] },
   { id: 'lentil-bolognese', name: 'Linsen-Bolognese mit Vollkornnudeln', meal: 'lunch',
     items: [{ foodId: 'lentils-red-raw', g: 60 }, { foodId: 'pasta-wholegrain-raw', g: 90 }, { foodId: 'passata', g: 200 }, { foodId: 'carrot', g: 80 }, { foodId: 'olive-oil', g: 5 }, { foodId: 'parmesan', g: 10 }],
-    tags: ['günstig', 'mealprep', 'vegetarisch'] },
+    tags: ['günstig', 'mealprep', 'vegetarisch'],
+    time: 30,
+    steps: [
+      'Karotte fein reiben und im Öl 3 Min. anbraten.',
+      'Linsen, passierte Tomaten und etwa 150 ml Wasser zugeben, mit Oregano würzen und 15 Min. köcheln lassen, bis die Linsen weich sind.',
+      'Nudeln nach Packung in Salzwasser kochen.',
+      'Soße salzen, über die Nudeln geben und mit Parmesan bestreuen (streng vegetarisch: Hartkäse ohne Tierlab).'
+    ] },
   { id: 'chicken-hummus-wrap', name: 'Wraps mit Hähnchen & Hummus', meal: 'lunch',
     items: [{ foodId: 'wrap', g: 124 }, { foodId: 'chicken-breast-cooked', g: 120 }, { foodId: 'hummus', g: 40 }, { foodId: 'iceberg', g: 50 }, { foodId: 'tomato', g: 80 }],
-    tags: ['highprotein', 'schnell'] },
+    tags: ['highprotein', 'schnell'],
+    time: 10,
+    steps: [
+      'Eisbergsalat in Streifen, Tomate in Scheiben schneiden.',
+      'Wraps in der Pfanne 20 Sek. pro Seite erwärmen und mit Hummus bestreichen.',
+      'Mit Hähnchen, Salat und Tomate belegen und fest einrollen.'
+    ] },
   { id: 'potatoes-quark-egg', name: 'Pellkartoffeln mit Kräuterquark & Ei', meal: 'lunch',
     items: [{ foodId: 'potato-boiled', g: 350 }, { foodId: 'magerquark', g: 200 }, { foodId: 'egg-boiled', g: 110 }, { foodId: 'linseed-oil', g: 5 }],
-    tags: ['highprotein', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'günstig', 'vegetarisch'],
+    time: 30,
+    steps: [
+      'Kartoffeln mit Schale 20–25 Min. in Salzwasser weich kochen (vom Vortag geht auch).',
+      'Eier 9–10 Min. hart kochen und abschrecken.',
+      'Quark mit einem Schluck Wasser, Kräutern, Salz und Pfeffer verrühren.',
+      'Alles anrichten und das Leinöl zum Schluss kalt über den Quark geben.'
+    ] },
   { id: 'beef-rice-pepper', name: 'Hack-Reis-Pfanne mit Paprika', meal: 'lunch',
     items: [{ foodId: 'beef-mince-lean-raw', g: 150 }, { foodId: 'rice-raw', g: 80 }, { foodId: 'bell-pepper', g: 150 }, { foodId: 'onion', g: 50 }, { foodId: 'rapeseed-oil', g: 5 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'mealprep'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'mealprep'],
+    time: 25,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Hack im Öl krümelig braten, bis nichts mehr rosa ist.',
+      'Zwiebel und Paprika würfeln und 5 Min. mitbraten.',
+      'Reis unterheben, mit Paprikapulver, Salz und Pfeffer würzen.'
+    ] },
   { id: 'couscous-feta-chickpeas', name: 'Couscous-Salat mit Feta & Kichererbsen', meal: 'lunch',
     items: [{ foodId: 'couscous-raw', g: 70 }, { foodId: 'chickpeas-can', g: 130 }, { foodId: 'feta', g: 50 }, { foodId: 'cucumber', g: 100 }, { foodId: 'tomato', g: 100 }, { foodId: 'olive-oil', g: 5 }],
-    tags: ['schnell', 'günstig', 'mealprep', 'vegetarisch'] },
+    tags: ['schnell', 'günstig', 'mealprep', 'vegetarisch'],
+    time: 15,
+    steps: [
+      'Couscous mit der gleichen Menge kochendem Wasser übergießen, 5 Min. quellen lassen und auflockern.',
+      'Kichererbsen abspülen, Gurke und Tomate würfeln.',
+      'Alles mit dem Öl, etwas Essig, Salz und Pfeffer mischen.',
+      'Feta darüberbröseln. Hält gekühlt 2 Tage.'
+    ] },
   { id: 'tofu-veg-rice', name: 'Tofu-Gemüse-Pfanne mit Reis', meal: 'lunch',
     items: [{ foodId: 'tofu', g: 200 }, { foodId: 'veg-mix-frozen', g: 250 }, { foodId: 'rice-raw', g: 75 }, { foodId: 'soy-sauce', g: 15 }, { foodId: 'rapeseed-oil', g: 10 }],
-    tags: ['highprotein', 'günstig', 'vegan'] },
+    tags: ['highprotein', 'günstig', 'vegan'],
+    time: 25,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Tofu trocken tupfen, würfeln und im Öl 6–8 Min. knusprig braten.',
+      'Gemüse zugeben und 6–8 Min. bei hoher Hitze mitbraten.',
+      'Mit der Sojasoße ablöschen und auf dem Reis servieren.'
+    ] },
   { id: 'turkey-mushroom-pasta', name: 'Puten-Champignon-Pfanne mit Nudeln', meal: 'lunch',
     items: [{ foodId: 'turkey-breast-raw', g: 150 }, { foodId: 'pasta-raw', g: 100 }, { foodId: 'mushrooms', g: 150 }, { foodId: 'sour-cream', g: 50 }, { foodId: 'rapeseed-oil', g: 5 }],
-    tags: ['highprotein', 'schnell'] },
+    tags: ['highprotein', 'schnell'],
+    time: 25,
+    steps: [
+      'Nudeln nach Packung in Salzwasser kochen.',
+      'Pute in Streifen schneiden und im Öl 5–6 Min. braten, bis sie innen nicht mehr rosa ist.',
+      'Champignons in Scheiben zugeben und 5 Min. mitbraten.',
+      'Saure Sahne bei kleiner Hitze einrühren, würzen und die Nudeln unterheben.'
+    ] },
   { id: 'chicken-bean-bowl', name: 'Hähnchen-Bohnen-Bowl mit Reis & Mais', meal: 'lunch',
     items: [{ foodId: 'chicken-breast-raw', g: 125 }, { foodId: 'black-beans-can', g: 125 }, { foodId: 'rice-raw', g: 70 }, { foodId: 'corn-can', g: 50 }, { foodId: 'tomato', g: 80 }, { foodId: 'olive-oil', g: 5 }],
-    tags: ['highprotein', 'günstig', 'mealprep'] },
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 25,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Hähnchen würfeln, mit Paprikapulver und Kreuzkümmel würzen und im Öl 6–8 Min. ganz durchbraten.',
+      'Bohnen und Mais abspülen und 2 Min. mit erwärmen.',
+      'Tomate würfeln und alles in einer Schüssel anrichten.'
+    ] },
 
   // Abend
   { id: 'salmon-potatoes-beans', name: 'Lachs mit Kartoffeln & grünen Bohnen', meal: 'dinner',
     items: [{ foodId: 'salmon-raw', g: 125 }, { foodId: 'potato-raw', g: 300 }, { foodId: 'green-beans', g: 200 }],
-    tags: ['highprotein'] },
+    tags: ['highprotein'],
+    time: 30,
+    steps: [
+      'Kartoffeln schälen und in Salzwasser etwa 20 Min. kochen.',
+      'Bohnen putzen und mind. 10 Min. in Salzwasser garen (roh sind sie giftig).',
+      'Lachs salzen und ohne Fett in einer beschichteten Pfanne 4 Min. pro Seite braten, bis er sich leicht zerteilen lässt.',
+      'Mit Dill und Pfeffer anrichten.'
+    ] },
   { id: 'pollock-rice-veg', name: 'Seelachs mit Reis & Gemüse', meal: 'dinner',
     items: [{ foodId: 'pollock-raw', g: 200 }, { foodId: 'rice-raw', g: 75 }, { foodId: 'veg-mix-frozen', g: 200 }, { foodId: 'rapeseed-oil', g: 5 }],
-    tags: ['highprotein', 'günstig', 'schnell'] },
+    tags: ['highprotein', 'günstig', 'schnell'],
+    time: 20,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Gemüse in der Hälfte des Öls 6–8 Min. braten.',
+      'Seelachs würzen und im restlichen Öl 3–4 Min. pro Seite braten, bis er sich leicht zerteilen lässt.',
+      'Zusammen anrichten.'
+    ] },
   { id: 'omelette-spinach-feta', name: 'Omelett mit Spinat & Feta, dazu Brot', meal: 'dinner',
     items: [{ foodId: 'egg', g: 165 }, { foodId: 'egg-white', g: 100 }, { foodId: 'spinach', g: 100 }, { foodId: 'feta', g: 30 }, { foodId: 'rapeseed-oil', g: 5 }, { foodId: 'wholegrain-bread', g: 50 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 15,
+    steps: [
+      'Spinat waschen und in der Pfanne 1–2 Min. zusammenfallen lassen, dann herausnehmen.',
+      'Eier mit dem Eiklar verquirlen und würzen.',
+      'Öl erhitzen, Eimasse bei mittlerer Hitze 4–5 Min. stocken lassen.',
+      'Spinat und Feta daraufgeben, zuklappen und 1–2 Min. fertig garen. Mit Brot servieren.'
+    ] },
   { id: 'baked-potato-cottage', name: 'Ofenkartoffel mit Hüttenkäse', meal: 'dinner',
     items: [{ foodId: 'potato-raw', g: 400 }, { foodId: 'cottage-cheese', g: 200 }, { foodId: 'rocket', g: 30 }],
-    tags: ['highprotein', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'günstig', 'vegetarisch'],
+    time: 60,
+    steps: [
+      'Backofen auf 200 °C (Umluft 180 °C) vorheizen.',
+      'Kartoffeln waschen, einstechen und 45–55 Min. backen, bis sie weich sind.',
+      'Kreuzweise einschneiden und mit Hüttenkäse füllen.',
+      'Rucola daraufgeben, salzen und pfeffern.'
+    ] },
   { id: 'abendbrot-harzer', name: 'Abendbrot mit Harzer & Gurke', meal: 'dinner',
     items: [{ foodId: 'wholegrain-bread', g: 100 }, { foodId: 'butter', g: 5 }, { foodId: 'harzer', g: 100 }, { foodId: 'cucumber', g: 100 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Brot mit Butter bestreichen.',
+      'Harzer in Scheiben darauflegen.',
+      'Mit Gurke, Kümmel und Pfeffer servieren.'
+    ] },
   { id: 'tuna-egg-salad', name: 'Thunfischsalat mit Ei & Kichererbsen', meal: 'dinner',
     items: [{ foodId: 'tuna-can-water', g: 150 }, { foodId: 'egg-boiled', g: 110 }, { foodId: 'chickpeas-can', g: 130 }, { foodId: 'iceberg', g: 100 }, { foodId: 'corn-can', g: 50 }, { foodId: 'olive-oil', g: 10 }],
-    tags: ['highprotein', 'schnell', 'günstig'] },
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 15,
+    steps: [
+      'Eier 9–10 Min. hart kochen, abschrecken und vierteln.',
+      'Eisbergsalat in Streifen schneiden, Kichererbsen und Mais abspülen.',
+      'Alles mit abgetropftem Thunfisch mischen.',
+      'Mit Öl, Essig, Salz und Pfeffer anmachen.'
+    ] },
   { id: 'turkey-burger', name: 'Puten-Burger selbstgemacht', meal: 'dinner',
     items: [{ foodId: 'turkey-mince-raw', g: 150 }, { foodId: 'burger-bun', g: 75 }, { foodId: 'gouda-light', g: 25 }, { foodId: 'iceberg', g: 30 }, { foodId: 'tomato', g: 50 }, { foodId: 'ketchup', g: 15 }],
-    tags: ['highprotein', 'schnell'] },
+    tags: ['highprotein', 'schnell'],
+    time: 20,
+    steps: [
+      'Hack mit Salz, Pfeffer und Paprikapulver verkneten und zu einem flachen Patty formen.',
+      'In einer beschichteten Pfanne 5–6 Min. pro Seite braten, bis es innen nicht mehr rosa ist.',
+      'Käse in der letzten Minute darauf schmelzen lassen.',
+      'Brötchen toasten und mit Ketchup, Salat, Tomate und Patty belegen.'
+    ] },
   { id: 'egg-pasta-peas-ham', name: 'Nudelpfanne mit Ei, Erbsen & Schinken', meal: 'dinner',
     items: [{ foodId: 'pasta-raw', g: 100 }, { foodId: 'egg', g: 110 }, { foodId: 'ham-cooked', g: 60 }, { foodId: 'peas-frozen', g: 100 }, { foodId: 'rapeseed-oil', g: 5 }],
-    tags: ['highprotein', 'schnell', 'günstig'] },
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 20,
+    steps: [
+      'Nudeln nach Packung in Salzwasser kochen, Erbsen die letzten 3 Min. mitkochen, abgießen.',
+      'Schinken würfeln und im Öl kurz anbraten.',
+      'Nudeln und Erbsen zugeben.',
+      'Verquirlte Eier darübergießen und 3–4 Min. rühren, bis sie ganz gestockt sind. Mit Pfeffer würzen.'
+    ] },
   { id: 'steak-sweet-potato', name: 'Rindersteak mit Süßkartoffel & Brokkoli', meal: 'dinner',
     items: [{ foodId: 'beef-steak-raw', g: 200 }, { foodId: 'sweet-potato-raw', g: 250 }, { foodId: 'broccoli', g: 200 }, { foodId: 'olive-oil', g: 5 }],
-    tags: ['highprotein'] },
+    tags: ['highprotein'],
+    time: 40,
+    steps: [
+      'Backofen auf 200 °C vorheizen. Süßkartoffel in Spalten schneiden, mit dem Öl und Salz mischen und 25–30 Min. backen.',
+      'Brokkoli in Röschen 5–6 Min. dämpfen.',
+      'Steak trocken tupfen und in einer heißen Pfanne 2–4 Min. pro Seite braten.',
+      '5 Min. ruhen lassen, dann salzen und pfeffern.'
+    ] },
   { id: 'lentil-dal-homemade', name: 'Rote-Linsen-Dal mit Reis', meal: 'dinner',
     items: [{ foodId: 'lentils-red-raw', g: 80 }, { foodId: 'rice-raw', g: 60 }, { foodId: 'canned-tomatoes', g: 200 }, { foodId: 'coconut-milk', g: 50 }, { foodId: 'onion', g: 50 }],
-    tags: ['günstig', 'mealprep', 'vegan'] },
+    tags: ['günstig', 'mealprep', 'vegan'],
+    time: 30,
+    steps: [
+      'Zwiebel würfeln und mit 1 EL Kokosmilch glasig dünsten, 1–2 TL Currypulver kurz mitrösten.',
+      'Linsen abspülen und mit Tomaten und etwa 200 ml Wasser zugeben.',
+      '15 Min. köcheln lassen, bis die Linsen zerfallen, dann die restliche Kokosmilch einrühren und salzen.',
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen und dazu servieren.'
+    ] },
 
   // Snacks
   { id: 'shake-banana', name: 'Proteinshake mit Milch & Banane', meal: 'snack',
     items: [{ foodId: 'whey-powder', g: 30 }, { foodId: 'milk-15', g: 300 }, { foodId: 'banana', g: 120 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 3,
+    steps: [
+      'Banane in Stücke brechen.',
+      'Mit Milch und Whey in den Mixer geben.',
+      '30 Sek. mixen und gleich trinken.'
+    ] },
   { id: 'skyr-honey-walnuts', name: 'Skyr mit Honig & Walnüssen', meal: 'snack',
     items: [{ foodId: 'skyr', g: 200 }, { foodId: 'honey', g: 10 }, { foodId: 'walnuts', g: 15 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 3,
+    steps: [
+      'Skyr glatt rühren.',
+      'Walnüsse grob hacken.',
+      'Mit dem Honig über den Skyr geben.'
+    ] },
   { id: 'cottage-apple', name: 'Hüttenkäse mit Apfel', meal: 'snack',
     items: [{ foodId: 'cottage-cheese', g: 200 }, { foodId: 'apple', g: 150 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 3,
+    steps: [
+      'Apfel waschen und in kleine Würfel schneiden.',
+      'Mit dem Hüttenkäse mischen.',
+      'Nach Geschmack mit Zimt bestreuen.'
+    ] },
   { id: 'harzer-knaecke', name: 'Harzer auf Knäckebrot', meal: 'snack',
     items: [{ foodId: 'harzer', g: 100 }, { foodId: 'knaeckebrot', g: 30 }, { foodId: 'radish', g: 50 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Harzer in Scheiben schneiden und auf das Knäckebrot legen.',
+      'Radieschen in Scheiben daraufgeben.',
+      'Mit Pfeffer und Kümmel würzen.'
+    ] },
   { id: 'protein-pudding-banana', name: 'Proteinpudding mit Banane', meal: 'snack',
     items: [{ foodId: 'protein-pudding', g: 200 }, { foodId: 'banana', g: 100 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 2,
+    steps: [
+      'Banane in Scheiben schneiden.',
+      'Auf den Pudding geben und genießen.'
+    ] },
   { id: 'quark-pb-banana', name: 'Magerquark mit Erdnussbutter & Banane', meal: 'snack',
     items: [{ foodId: 'magerquark', g: 250 }, { foodId: 'peanut-butter', g: 15 }, { foodId: 'banana', g: 100 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Quark mit einem Schluck Wasser cremig rühren.',
+      'Erdnussbutter unterrühren.',
+      'Banane in Scheiben daraufgeben.'
+    ] },
   { id: 'tuna-bread', name: 'Thunfisch-Brot mit Frischkäse light', meal: 'snack',
     items: [{ foodId: 'wholegrain-bread', g: 50 }, { foodId: 'cream-cheese-light', g: 20 }, { foodId: 'tuna-can-water', g: 75 }],
-    tags: ['highprotein', 'schnell', 'günstig'] },
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 5,
+    steps: [
+      'Brot mit Frischkäse bestreichen.',
+      'Thunfisch gut abtropfen lassen und darauf verteilen.',
+      'Mit Pfeffer und einem Spritzer Essig würzen.'
+    ] },
   { id: 'edamame-snack', name: 'Edamame mit Salz', meal: 'snack',
     items: [{ foodId: 'edamame', g: 200 }],
-    tags: ['highprotein', 'schnell', 'vegan'] },
+    tags: ['highprotein', 'schnell', 'vegan'],
+    time: 7,
+    steps: [
+      'Edamame gefroren in kochendes Wasser geben und 4–5 Min. garen.',
+      'Abgießen und kurz ausdampfen lassen.',
+      'Mit grobem Salz bestreuen.'
+    ] },
   { id: 'jerky-apple', name: 'Beef Jerky & Apfel', meal: 'snack',
     items: [{ foodId: 'beef-jerky', g: 50 }, { foodId: 'apple', g: 150 }],
-    tags: ['highprotein', 'schnell'] },
+    tags: ['highprotein', 'schnell'],
+    time: 2,
+    steps: [
+      'Apfel waschen und in Spalten schneiden.',
+      'Mit dem Beef Jerky zusammen essen – passt gut für unterwegs.'
+    ] },
   { id: 'eggs-veggie-sticks', name: '3 gekochte Eier mit Gemüsesticks', meal: 'snack',
     items: [{ foodId: 'egg-boiled', g: 165 }, { foodId: 'carrot', g: 100 }, { foodId: 'bell-pepper', g: 75 }],
-    tags: ['highprotein', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'günstig', 'vegetarisch'],
+    time: 15,
+    steps: [
+      'Eier 9–10 Min. hart kochen und kalt abschrecken.',
+      'Karotte und Paprika in Stifte schneiden.',
+      'Eier halbieren, salzen und mit den Sticks servieren.'
+    ] },
   { id: 'protein-bar-milk', name: 'Proteinriegel & Glas Milch', meal: 'snack',
     items: [{ foodId: 'protein-bar', g: 60 }, { foodId: 'milk-15', g: 250 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 1,
+    steps: [
+      'Riegel auspacken, Milch einschenken.',
+      'Zusammen als schnellen Snack nach dem Training nehmen.'
+    ] },
 
   // ---------- Vegetarisch & vegan: High Protein für Muskelaufbau ----------
   // Frühstück
   { id: 'veg-tofu-scramble-bread', name: 'Tofu-Rührei mit Spinat & Vollkornbrot', meal: 'breakfast',
     items: [{ foodId: 'tofu', g: 200 }, { foodId: 'spinach', g: 50 }, { foodId: 'onion', g: 30 }, { foodId: 'rapeseed-oil', g: 5 }, { foodId: 'wholegrain-bread', g: 100 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegan'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegan'],
+    time: 15,
+    steps: [
+      'Zwiebel fein würfeln und im Öl 2–3 Min. glasig braten.',
+      'Tofu mit der Gabel zerbröseln, mit Kurkuma, Salz und Pfeffer würzen und 5–6 Min. braten.',
+      'Spinat waschen, zugeben und zusammenfallen lassen.',
+      'Mit dem Brot servieren.'
+    ] },
   { id: 'veg-protein-bread-cottage-egg', name: 'Eiweißbrot mit Hüttenkäse, Ei & Tomate', meal: 'breakfast',
     items: [{ foodId: 'protein-bread', g: 100 }, { foodId: 'cottage-cheese', g: 100 }, { foodId: 'egg-boiled', g: 55 }, { foodId: 'tomato', g: 80 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 12,
+    steps: [
+      'Ei 9–10 Min. hart kochen, abschrecken und in Scheiben schneiden.',
+      'Brot nach Wunsch toasten und mit Hüttenkäse bestreichen.',
+      'Mit Ei und Tomatenscheiben belegen, salzen und pfeffern.'
+    ] },
   { id: 'veg-skyr-muesli-flax', name: 'Skyr mit Müsli, Leinsamen & Beeren', meal: 'breakfast',
     items: [{ foodId: 'skyr', g: 300 }, { foodId: 'muesli', g: 50 }, { foodId: 'flaxseed', g: 10 }, { foodId: 'berries-frozen', g: 100 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Beeren 2–3 Min. aufkochen (TK-Beeren immer erhitzen) und kurz abkühlen lassen.',
+      'Skyr mit den Leinsamen verrühren.',
+      'Müsli und Beeren daraufgeben. Trink ein Glas Wasser dazu, Leinsamen quellen.'
+    ] },
   { id: 'veg-vegan-protein-oats', name: 'Protein-Porridge mit Sojadrink & Erbsenprotein', meal: 'breakfast',
     items: [{ foodId: 'oats', g: 70 }, { foodId: 'soy-drink', g: 300 }, { foodId: 'pea-protein-powder', g: 30 }, { foodId: 'blueberries', g: 70 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegan'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegan'],
+    time: 10,
+    steps: [
+      'Haferflocken mit dem Sojadrink aufkochen und 5 Min. bei kleiner Hitze quellen lassen.',
+      'Vom Herd nehmen und das Erbsenprotein mit einem Schluck Wasser einrühren.',
+      'Heidelbeeren daraufgeben.'
+    ] },
   { id: 'veg-greek-yogurt-granola', name: 'Griechischer Joghurt 0,2 % mit Granola & Mango', meal: 'breakfast',
     items: [{ foodId: 'greek-yogurt-light', g: 300 }, { foodId: 'granola', g: 40 }, { foodId: 'mango', g: 100 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Mango schälen und würfeln.',
+      'Joghurt in eine Schüssel geben.',
+      'Granola und Mango erst kurz vor dem Essen daraufgeben, damit es knusprig bleibt.'
+    ] },
   { id: 'veg-egg-white-omelette-toast', name: 'Eiweiß-Omelett mit Gouda light & Vollkorntoast', meal: 'breakfast',
     items: [{ foodId: 'egg', g: 110 }, { foodId: 'egg-white', g: 150 }, { foodId: 'gouda-light', g: 30 }, { foodId: 'rapeseed-oil', g: 5 }, { foodId: 'toast-wholegrain', g: 56 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'vegetarisch'],
+    time: 12,
+    steps: [
+      'Eier mit dem Eiklar verquirlen, salzen und pfeffern.',
+      'Öl erhitzen und die Eimasse bei mittlerer Hitze 5 Min. stocken lassen.',
+      'Käse darauflegen, zuklappen und 1–2 Min. schmelzen lassen.',
+      'Toast rösten und dazu servieren.'
+    ] },
 
   // Mittag
   { id: 'veg-lentil-bolognese-lentil-pasta', name: 'Linsen-Bolognese mit Linsennudeln & Parmesan', meal: 'lunch',
-    items: [{ foodId: 'lentil-pasta-raw', g: 100 }, { foodId: 'lentil-bolognese-sauce', g: 300 }, { foodId: 'parmesan', g: 15 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    items: [{ foodId: 'lentil-pasta-raw', g: 100 }, { foodId: 'lentils-red-raw', g: 50 }, { foodId: 'passata', g: 200 }, { foodId: 'carrot', g: 60 }, { foodId: 'onion', g: 40 }, { foodId: 'tomato-paste', g: 15 }, { foodId: 'olive-oil', g: 5 }, { foodId: 'parmesan', g: 15 }],
+    tags: ['highprotein', 'mealprep', 'vegetarisch'],
+    time: 30,
+    steps: [
+      'Zwiebel und Karotte fein würfeln und im Öl 4 Min. anbraten, Tomatenmark 1 Min. mitrösten.',
+      'Rote Linsen, passierte Tomaten und etwa 150 ml Wasser zugeben, mit Oregano und Paprikapulver würzen.',
+      '15 Min. köcheln lassen, bis die Linsen weich sind.',
+      'Linsennudeln nach Packung kochen (meist 6–8 Min.), abgießen.',
+      'Soße salzen, über die Nudeln geben und mit Parmesan bestreuen (streng vegetarisch: Hartkäse ohne Tierlab).'
+    ] },
   { id: 'veg-chili-sin-carne', name: 'Chili sin Carne mit Sojaschnetzel & Reis', meal: 'lunch',
     items: [{ foodId: 'soy-chunks', g: 50 }, { foodId: 'kidney-beans-can', g: 125 }, { foodId: 'canned-tomatoes', g: 200 }, { foodId: 'corn-can', g: 70 }, { foodId: 'onion', g: 50 }, { foodId: 'rapeseed-oil', g: 5 }, { foodId: 'rice-raw', g: 70 }],
-    tags: ['highprotein', 'günstig', 'mealprep', 'vegan'] },
+    tags: ['highprotein', 'günstig', 'mealprep', 'vegan'],
+    time: 35,
+    steps: [
+      'Sojaschnetzel 10 Min. in heißer Brühe einweichen und gut ausdrücken.',
+      'Zwiebel würfeln und mit den Schnetzeln im Öl 5 Min. kräftig anbraten.',
+      'Tomaten zugeben, mit Chili, Paprikapulver und Kreuzkümmel würzen und 15 Min. köcheln lassen.',
+      'Bohnen und Mais abspülen und 5 Min. mitgaren.',
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen und dazu servieren.'
+    ] },
   { id: 'veg-tempeh-rice-broccoli', name: 'Tempeh mit Reis & Brokkoli', meal: 'lunch',
     items: [{ foodId: 'tempeh', g: 150 }, { foodId: 'rice-raw', g: 75 }, { foodId: 'broccoli', g: 200 }, { foodId: 'soy-sauce', g: 15 }, { foodId: 'rapeseed-oil', g: 5 }],
-    tags: ['highprotein', 'mealprep', 'vegan'] },
+    tags: ['highprotein', 'mealprep', 'vegan'],
+    time: 25,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Tempeh in Scheiben schneiden und im Öl 3–4 Min. pro Seite goldbraun braten.',
+      'Brokkoli in Röschen 5–6 Min. dämpfen.',
+      'Alles mit der Sojasoße anrichten.'
+    ] },
   { id: 'veg-seitan-gyros-rice', name: 'Seitan-Gyros mit Reis, Tzatziki & Salat', meal: 'lunch',
     items: [{ foodId: 'seitan-gyros', g: 150 }, { foodId: 'rice-raw', g: 70 }, { foodId: 'tzatziki', g: 60 }, { foodId: 'tomato', g: 80 }, { foodId: 'cucumber', g: 80 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 20,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Seitan-Gyros in einer beschichteten Pfanne 5–6 Min. knusprig braten.',
+      'Tomate und Gurke würfeln, salzen.',
+      'Alles mit dem Tzatziki anrichten.'
+    ] },
   { id: 'veg-halloumi-couscous-bowl', name: 'Halloumi-Couscous-Bowl mit Kichererbsen', meal: 'lunch',
     items: [{ foodId: 'halloumi', g: 80 }, { foodId: 'couscous-raw', g: 60 }, { foodId: 'chickpeas-can', g: 130 }, { foodId: 'cucumber', g: 80 }, { foodId: 'tomato', g: 80 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 15,
+    steps: [
+      'Couscous mit der gleichen Menge kochendem Wasser übergießen, 5 Min. quellen lassen und auflockern.',
+      'Halloumi in Scheiben ohne Öl 2–3 Min. pro Seite goldbraun braten.',
+      'Gurke und Tomate würfeln, Kichererbsen abspülen.',
+      'Alles in einer Schüssel anrichten und mit Essig, Pfeffer und Minze würzen.'
+    ] },
   { id: 'veg-tofu-chickpea-curry', name: 'Tofu-Kichererbsen-Curry mit Reis', meal: 'lunch',
     items: [{ foodId: 'tofu', g: 200 }, { foodId: 'chickpeas-can', g: 130 }, { foodId: 'coconut-milk', g: 50 }, { foodId: 'canned-tomatoes', g: 150 }, { foodId: 'spinach', g: 60 }, { foodId: 'rice-raw', g: 70 }],
-    tags: ['highprotein', 'günstig', 'mealprep', 'vegan'] },
+    tags: ['highprotein', 'günstig', 'mealprep', 'vegan'],
+    time: 30,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Tofu würfeln und mit 1 EL Kokosmilch und Currypulver 5 Min. in einer beschichteten Pfanne anbraten.',
+      'Tomaten, restliche Kokosmilch und abgespülte Kichererbsen zugeben und 10 Min. köcheln lassen.',
+      'Spinat unterheben, zusammenfallen lassen, salzen und mit dem Reis servieren.'
+    ] },
   { id: 'veg-edamame-noodles-peanut', name: 'Edamame-Nudeln mit Gemüse & Erdnusssoße', meal: 'lunch',
     items: [{ foodId: 'edamame-pasta-raw', g: 80 }, { foodId: 'veg-mix-frozen', g: 200 }, { foodId: 'peanut-butter', g: 15 }, { foodId: 'soy-sauce', g: 15 }],
-    tags: ['highprotein', 'schnell', 'vegan'] },
+    tags: ['highprotein', 'schnell', 'vegan'],
+    time: 15,
+    steps: [
+      'Edamame-Nudeln nach Packung kochen (meist 4–6 Min.), etwas Kochwasser aufheben.',
+      'Gemüse in einer beschichteten Pfanne mit einem Schluck Wasser 6–8 Min. garen.',
+      'Erdnussbutter und Sojasoße mit etwas heißem Kochwasser glatt rühren.',
+      'Alles vermengen und nach Geschmack mit Chili würzen.'
+    ] },
   { id: 'veg-lentil-feta-salad', name: 'Linsensalat mit Feta, Paprika & Rucola', meal: 'lunch',
     items: [{ foodId: 'lentils-cooked', g: 250 }, { foodId: 'feta', g: 60 }, { foodId: 'bell-pepper', g: 100 }, { foodId: 'rocket', g: 30 }, { foodId: 'olive-oil', g: 10 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'mealprep', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'mealprep', 'vegetarisch'],
+    time: 10,
+    steps: [
+      'Linsen abspülen und abtropfen lassen (aus der Dose oder vorgekocht).',
+      'Paprika würfeln, Rucola waschen.',
+      'Mit Öl, Essig, Salz und Pfeffer mischen.',
+      'Feta darüberbröseln. Hält gekühlt 2 Tage, Rucola dann frisch dazugeben.'
+    ] },
   { id: 'veg-soy-burger-homemade', name: 'Veggie-Burger selbstgemacht (Soja-Patty & Käse)', meal: 'lunch',
     items: [{ foodId: 'vegan-patty', g: 113 }, { foodId: 'burger-bun', g: 75 }, { foodId: 'gouda-light', g: 25 }, { foodId: 'iceberg', g: 30 }, { foodId: 'tomato', g: 50 }, { foodId: 'ketchup', g: 15 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 15,
+    steps: [
+      'Patty nach Packung in einer beschichteten Pfanne braten (meist 3–4 Min. pro Seite).',
+      'Käse in der letzten Minute darauf schmelzen lassen.',
+      'Brötchen toasten und mit Ketchup bestreichen.',
+      'Mit Salat, Tomate und Patty belegen.'
+    ] },
   { id: 'veg-soy-mince-pasta', name: 'Nudeln mit Soja-Hack-Bolognese', meal: 'lunch',
     items: [{ foodId: 'pasta-raw', g: 100 }, { foodId: 'vegan-mince', g: 125 }, { foodId: 'passata', g: 200 }, { foodId: 'onion', g: 40 }, { foodId: 'olive-oil', g: 5 }],
-    tags: ['highprotein', 'schnell', 'vegan'] },
+    tags: ['highprotein', 'schnell', 'vegan'],
+    time: 25,
+    steps: [
+      'Nudeln nach Packung in Salzwasser kochen.',
+      'Zwiebel würfeln und mit dem veganen Hack im Öl 5–6 Min. kräftig anbraten.',
+      'Passierte Tomaten zugeben, mit Oregano, Salz und Pfeffer würzen und 10 Min. köcheln lassen.',
+      'Mit den Nudeln mischen.'
+    ] },
   { id: 'veg-palak-paneer-rice', name: 'Palak Paneer (Spinat & Paneer) mit Reis', meal: 'lunch',
     items: [{ foodId: 'paneer', g: 100 }, { foodId: 'spinach', g: 200 }, { foodId: 'cooking-cream-15', g: 50 }, { foodId: 'onion', g: 50 }, { foodId: 'rice-raw', g: 70 }],
-    tags: ['highprotein', 'mealprep', 'vegetarisch'] },
+    tags: ['highprotein', 'mealprep', 'vegetarisch'],
+    time: 30,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Paneer würfeln und in einer beschichteten Pfanne ohne Öl 4–5 Min. goldbraun braten, herausnehmen.',
+      'Zwiebel würfeln und mit einem Schluck Wasser weich dünsten, Garam Masala zugeben.',
+      'Spinat waschen, zugeben und zusammenfallen lassen, dann grob pürieren.',
+      'Kochsahne und Paneer einrühren, 3 Min. köcheln lassen, salzen und mit dem Reis servieren.'
+    ] },
 
   // Abend
   { id: 'veg-smoked-tofu-potatoes-quark', name: 'Räuchertofu-Bratkartoffeln mit Quark-Dip', meal: 'dinner',
     items: [{ foodId: 'potato-raw', g: 300 }, { foodId: 'tofu-smoked', g: 150 }, { foodId: 'magerquark', g: 150 }, { foodId: 'rapeseed-oil', g: 10 }],
-    tags: ['highprotein', 'günstig', 'vegetarisch'] },
+    tags: ['highprotein', 'günstig', 'vegetarisch'],
+    time: 35,
+    steps: [
+      'Kartoffeln in dünne Scheiben schneiden und im Öl mit Deckel 15 Min. bei mittlerer Hitze braten, ab und zu wenden.',
+      'Räuchertofu würfeln, zugeben und ohne Deckel 8–10 Min. knusprig braten.',
+      'Quark mit einem Schluck Wasser, Kräutern, Salz und Pfeffer verrühren.',
+      'Kartoffeln würzen und mit dem Dip servieren.'
+    ] },
   { id: 'veg-shakshuka-feta-bread', name: 'Shakshuka mit Feta & Vollkornbrot', meal: 'dinner',
-    items: [{ foodId: 'shakshuka', g: 350 }, { foodId: 'feta', g: 40 }, { foodId: 'wholegrain-bread', g: 100 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    items: [{ foodId: 'egg', g: 110 }, { foodId: 'canned-tomatoes', g: 250 }, { foodId: 'bell-pepper', g: 100 }, { foodId: 'onion', g: 50 }, { foodId: 'olive-oil', g: 8 }, { foodId: 'feta', g: 40 }, { foodId: 'wholegrain-bread', g: 100 }],
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 25,
+    steps: [
+      'Zwiebel und Paprika würfeln und im Öl 5 Min. weich braten, mit Kreuzkümmel und Paprikapulver würzen.',
+      'Tomaten zugeben, salzen und 8 Min. einkochen lassen.',
+      'Mulden in die Soße drücken, Eier hineinschlagen und mit Deckel 6–8 Min. stocken lassen, bis auch das Eigelb fest wird.',
+      'Feta darüberbröseln und mit dem Brot servieren.'
+    ] },
   { id: 'veg-protein-wrap-cottage-beans', name: 'Protein-Wraps mit Hüttenkäse, Bohnen & Paprika', meal: 'dinner',
     items: [{ foodId: 'protein-wrap', g: 120 }, { foodId: 'cottage-cheese', g: 150 }, { foodId: 'black-beans-can', g: 100 }, { foodId: 'bell-pepper', g: 75 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 10,
+    steps: [
+      'Bohnen abspülen und abtropfen lassen, Paprika in Streifen schneiden.',
+      'Wraps in der Pfanne 20 Sek. pro Seite erwärmen.',
+      'Mit Hüttenkäse bestreichen, Bohnen und Paprika darauf verteilen, mit Chili und Salz würzen.',
+      'Fest einrollen.'
+    ] },
   { id: 'veg-vegan-schnitzel-potatoes', name: 'Veganes Schnitzel mit Kartoffeln & grünen Bohnen', meal: 'dinner',
     items: [{ foodId: 'vegan-schnitzel', g: 150 }, { foodId: 'potato-boiled', g: 250 }, { foodId: 'green-beans', g: 150 }],
-    tags: ['highprotein', 'schnell', 'vegan'] },
+    tags: ['highprotein', 'schnell', 'vegan'],
+    time: 20,
+    steps: [
+      'Bohnen putzen und mind. 10 Min. in Salzwasser garen (roh sind sie giftig).',
+      'Schnitzel nach Packung in einer beschichteten Pfanne 3–4 Min. pro Seite braten.',
+      'Gekochte Kartoffeln in der Pfanne oder Mikrowelle erwärmen; roh brauchen sie etwa 20 Min. in Salzwasser.',
+      'Zusammen anrichten und würzen.'
+    ] },
   { id: 'veg-seitan-stirfry-noodles', name: 'Seitan-Gemüse-Pfanne mit Reisnudeln', meal: 'dinner',
     items: [{ foodId: 'seitan', g: 150 }, { foodId: 'veg-mix-frozen', g: 250 }, { foodId: 'rice-noodles-raw', g: 70 }, { foodId: 'soy-sauce', g: 15 }, { foodId: 'rapeseed-oil', g: 10 }],
-    tags: ['highprotein', 'schnell', 'vegan'] },
+    tags: ['highprotein', 'schnell', 'vegan'],
+    time: 20,
+    steps: [
+      'Reisnudeln nach Packung in heißem Wasser einweichen und abgießen.',
+      'Seitan in Streifen schneiden und im Öl 4–5 Min. scharf anbraten.',
+      'Gemüse zugeben und 6–8 Min. bei hoher Hitze mitbraten.',
+      'Nudeln und Sojasoße unterheben und 1 Min. mitbraten.'
+    ] },
   { id: 'veg-quinoa-tofu-edamame-bowl', name: 'Quinoa-Bowl mit Tofu & Edamame', meal: 'dinner',
     items: [{ foodId: 'quinoa-raw', g: 70 }, { foodId: 'tofu', g: 150 }, { foodId: 'edamame', g: 80 }, { foodId: 'carrot', g: 80 }, { foodId: 'soy-sauce', g: 10 }],
-    tags: ['highprotein', 'mealprep', 'vegan'] },
+    tags: ['highprotein', 'mealprep', 'vegan'],
+    time: 30,
+    steps: [
+      'Quinoa heiß abspülen und in der doppelten Menge Salzwasser 15 Min. garen, 5 Min. nachquellen lassen.',
+      'Tofu würfeln und in einer beschichteten Pfanne 6–8 Min. knusprig braten, mit der Sojasoße ablöschen.',
+      'Edamame 4–5 Min. in kochendem Wasser garen.',
+      'Karotte raspeln und alles in einer Schüssel anrichten.'
+    ] },
 
   // Snacks & Shakes
   { id: 'veg-mass-shake', name: 'Masse-Shake (Hafer, Banane, Erdnussbutter, Milch, Whey)', meal: 'snack',
     items: [{ foodId: 'oats', g: 80 }, { foodId: 'banana', g: 120 }, { foodId: 'peanut-butter', g: 30 }, { foodId: 'milk-15', g: 400 }, { foodId: 'whey-powder', g: 30 }],
-    tags: ['highprotein', 'schnell', 'günstig', 'masse', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'günstig', 'masse', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Haferflocken und Milch zuerst in den Mixer geben und 2 Min. quellen lassen.',
+      'Banane, Erdnussbutter und Whey zugeben.',
+      '45–60 Sek. cremig mixen, bei Bedarf mit Wasser verdünnen.'
+    ] },
   { id: 'veg-vegan-mass-shake', name: 'Veganer Masse-Shake (Hafer, Banane, Erdnussmus, Sojadrink, Erbsenprotein)', meal: 'snack',
     items: [{ foodId: 'oats', g: 80 }, { foodId: 'banana', g: 120 }, { foodId: 'peanut-butter', g: 30 }, { foodId: 'soy-drink', g: 400 }, { foodId: 'pea-protein-powder', g: 30 }],
-    tags: ['highprotein', 'schnell', 'masse', 'vegan'] },
+    tags: ['highprotein', 'schnell', 'masse', 'vegan'],
+    time: 5,
+    steps: [
+      'Haferflocken und Sojadrink zuerst in den Mixer geben und 2 Min. quellen lassen.',
+      'Banane, Erdnussmus und Erbsenprotein zugeben.',
+      '45–60 Sek. cremig mixen, bei Bedarf mit Wasser verdünnen.'
+    ] },
   { id: 'veg-gainer-shake', name: 'Weight-Gainer-Shake mit Milch', meal: 'snack',
     items: [{ foodId: 'weight-gainer', g: 100 }, { foodId: 'milk-15', g: 400 }],
-    tags: ['highprotein', 'schnell', 'masse', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'masse', 'vegetarisch'],
+    time: 3,
+    steps: [
+      'Milch in den Shaker füllen, dann das Gainer-Pulver zugeben.',
+      '30 Sek. kräftig schütteln.',
+      'Ist dir die Portion zu groß, trink sie auf zweimal.'
+    ] },
   { id: 'veg-quark-chia-pudding', name: 'Quark-Chia-Pudding mit Himbeeren', meal: 'snack',
     items: [{ foodId: 'magerquark', g: 250 }, { foodId: 'chia', g: 15 }, { foodId: 'milk-15', g: 50 }, { foodId: 'raspberries', g: 100 }],
-    tags: ['highprotein', 'günstig', 'mealprep', 'vegetarisch'] },
+    tags: ['highprotein', 'günstig', 'mealprep', 'vegetarisch'],
+    time: 5,
+    steps: [
+      'Chiasamen mit Milch und Quark gut verrühren.',
+      'Nach 10 Min. noch einmal umrühren, damit nichts klumpt.',
+      'Mind. 2 Std. oder über Nacht kühlen und mit den Himbeeren servieren.'
+    ] },
   { id: 'veg-skyr-trail-mix', name: 'Skyr mit Studentenfutter', meal: 'snack',
     items: [{ foodId: 'skyr', g: 250 }, { foodId: 'trail-mix', g: 30 }],
-    tags: ['highprotein', 'schnell', 'vegetarisch'] },
+    tags: ['highprotein', 'schnell', 'vegetarisch'],
+    time: 2,
+    steps: [
+      'Skyr glatt rühren.',
+      'Studentenfutter grob hacken und darüberstreuen.'
+    ] },
   { id: 'veg-edamame-protein-bar', name: 'Edamame & veganer Proteinriegel', meal: 'snack',
     items: [{ foodId: 'edamame', g: 150 }, { foodId: 'protein-bar-vegan', g: 55 }],
-    tags: ['highprotein', 'schnell', 'vegan'] }
+    tags: ['highprotein', 'schnell', 'vegan'],
+    time: 7,
+    steps: [
+      'Edamame gefroren in kochendes Wasser geben und 4–5 Min. garen, abgießen und salzen.',
+      'Den Proteinriegel dazu oder danach essen.'
+    ] },
+
+  // ---------- Weitere vegetarische & vegane Ideen ----------
+  // Frühstück
+  { id: 'carrot-cake-porridge', name: 'Carrot-Cake-Porridge mit Walnüssen', meal: 'breakfast',
+    items: [{ foodId: 'oats', g: 60 }, { foodId: 'milk-15', g: 250 }, { foodId: 'carrot', g: 60 }, { foodId: 'raisins', g: 15 }, { foodId: 'walnuts', g: 10 }, { foodId: 'whey-powder', g: 20 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 12,
+    steps: [
+      'Karotte fein raspeln.',
+      'Mit Haferflocken, Rosinen und Milch aufkochen und 6–7 Min. bei kleiner Hitze quellen lassen.',
+      'Vom Herd nehmen, 2 Min. abkühlen lassen, dann Whey und Zimt einrühren.',
+      'Walnüsse hacken und darüberstreuen.'
+    ] },
+  { id: 'bircher-apple-hazelnut', name: 'Bircher Müsli mit Apfel & Haselnüssen', meal: 'breakfast',
+    items: [{ foodId: 'oats', g: 50 }, { foodId: 'magerquark', g: 100 }, { foodId: 'yogurt-15', g: 150 }, { foodId: 'apple', g: 120 }, { foodId: 'hazelnuts', g: 15 }],
+    tags: ['highprotein', 'schnell', 'günstig', 'mealprep'],
+    time: 8,
+    steps: [
+      'Haferflocken mit Joghurt, Quark und einem Schluck Wasser verrühren.',
+      'Abgedeckt über Nacht kühlen (mind. 1 Std.).',
+      'Apfel grob reiben und unterheben.',
+      'Haselnüsse hacken und darüberstreuen.'
+    ] },
+  { id: 'breakfast-burrito', name: 'Frühstücks-Wrap mit Rührei & schwarzen Bohnen', meal: 'breakfast',
+    items: [{ foodId: 'wrap', g: 62 }, { foodId: 'egg', g: 110 }, { foodId: 'black-beans-can', g: 80 }, { foodId: 'tomato', g: 60 }, { foodId: 'grated-cheese', g: 20 }, { foodId: 'rapeseed-oil', g: 5 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 12,
+    steps: [
+      'Bohnen abspülen, Tomate würfeln.',
+      'Eier verquirlen und im Öl 3–4 Min. unter Rühren ganz stocken lassen, Bohnen kurz mit erwärmen.',
+      'Wrap in der Pfanne 20 Sek. pro Seite erwärmen.',
+      'Mit Rührei, Bohnen, Tomate und Reibekäse füllen, mit Chili würzen und einrollen.'
+    ] },
+  { id: 'avocado-egg-bread', name: 'Avocado-Brot mit Ei', meal: 'breakfast',
+    items: [{ foodId: 'wholegrain-bread', g: 100 }, { foodId: 'avocado', g: 70 }, { foodId: 'egg-boiled', g: 110 }, { foodId: 'lemon', g: 5 }],
+    tags: ['schnell'],
+    time: 12,
+    steps: [
+      'Eier 9–10 Min. hart kochen, abschrecken und in Scheiben schneiden.',
+      'Avocado mit Zitronensaft, Salz und Pfeffer zerdrücken.',
+      'Brot toasten, mit der Avocado bestreichen und mit Ei belegen.',
+      'Nach Geschmack mit Chiliflocken bestreuen.'
+    ] },
+  { id: 'baked-oats-banana-choc', name: 'Baked Oats mit Banane & Schokolade', meal: 'breakfast',
+    items: [{ foodId: 'oats', g: 60 }, { foodId: 'egg', g: 55 }, { foodId: 'banana', g: 100 }, { foodId: 'magerquark', g: 100 }, { foodId: 'milk-15', g: 80 }, { foodId: 'dark-chocolate', g: 10 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 35,
+    steps: [
+      'Backofen auf 180 °C (Umluft 160 °C) vorheizen.',
+      'Banane zerdrücken und mit Ei, Quark, Milch und Haferflocken verrühren, etwas Backpulver zugeben.',
+      'In eine kleine Auflaufform füllen, Schokolade hacken und daraufgeben.',
+      '25 Min. backen, bis die Mitte fest ist. Schmeckt auch kalt.'
+    ] },
+  { id: 'vegan-banana-pancakes', name: 'Vegane Bananen-Pancakes mit Erdnussbutter', meal: 'breakfast',
+    items: [{ foodId: 'oats', g: 70 }, { foodId: 'banana', g: 120 }, { foodId: 'soy-drink', g: 150 }, { foodId: 'soy-protein-powder', g: 20 }, { foodId: 'peanut-butter', g: 15 }, { foodId: 'rapeseed-oil', g: 5 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 20,
+    steps: [
+      'Haferflocken, Banane, Sojadrink und Sojaprotein fein mixen, etwas Backpulver zugeben und 5 Min. quellen lassen.',
+      'Öl in einer Pfanne erhitzen.',
+      'Kleine Pancakes bei mittlerer Hitze 2–3 Min. pro Seite backen.',
+      'Mit der Erdnussbutter servieren.'
+    ] },
+  { id: 'soy-yogurt-mango-hemp', name: 'Sojajoghurt-Bowl mit Mango & Hanfsamen', meal: 'breakfast',
+    items: [{ foodId: 'soy-yogurt', g: 350 }, { foodId: 'mango', g: 100 }, { foodId: 'muesli', g: 50 }, { foodId: 'hemp-seeds', g: 20 }],
+    tags: ['highprotein', 'schnell'],
+    time: 5,
+    steps: [
+      'Mango schälen und würfeln.',
+      'Sojajoghurt in eine Schüssel geben.',
+      'Müsli, Mango und Hanfsamen darauf verteilen.'
+    ] },
+  { id: 'semolina-quark-cherries', name: 'Grießbrei mit Quark & Kirschen', meal: 'breakfast',
+    items: [{ foodId: 'milk-15', g: 300 }, { foodId: 'semolina-raw', g: 40 }, { foodId: 'magerquark', g: 150 }, { foodId: 'cherries', g: 100 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 12,
+    steps: [
+      'Kirschen entsteinen.',
+      'Milch mit einer Prise Salz aufkochen, Grieß unter Rühren einrieseln lassen.',
+      'Bei kleiner Hitze 3–5 Min. rühren, bis der Brei dick wird.',
+      '3 Min. abkühlen lassen, Quark und Zimt unterrühren und mit den Kirschen servieren.'
+    ] },
+  { id: 'toast-cottage-strawberry', name: 'Vollkorntoast mit Hüttenkäse, Erdbeeren & Honig', meal: 'breakfast',
+    items: [{ foodId: 'toast-wholegrain', g: 84 }, { foodId: 'cottage-cheese-light', g: 200 }, { foodId: 'strawberries', g: 100 }, { foodId: 'honey', g: 10 }],
+    tags: ['highprotein', 'schnell'],
+    time: 7,
+    steps: [
+      'Toast rösten.',
+      'Erdbeeren waschen und in Scheiben schneiden.',
+      'Hüttenkäse auf dem Toast verteilen, Erdbeeren darauflegen und mit Honig beträufeln.'
+    ] },
+  { id: 'seed-roll-hummus-egg', name: 'Körnerbrötchen mit Hummus, Ei & Gurke', meal: 'breakfast',
+    items: [{ foodId: 'broetchen-seeds', g: 70 }, { foodId: 'hummus', g: 40 }, { foodId: 'egg-boiled', g: 110 }, { foodId: 'cucumber', g: 60 }],
+    tags: ['schnell'],
+    time: 12,
+    steps: [
+      'Eier 9–10 Min. hart kochen, abschrecken und in Scheiben schneiden.',
+      'Brötchen aufschneiden und mit Hummus bestreichen.',
+      'Mit Gurkenscheiben und Ei belegen, salzen und pfeffern.'
+    ] },
+  { id: 'bagel-smoked-tofu', name: 'Bagel mit Frischkäse, Räuchertofu & Gurke', meal: 'breakfast',
+    items: [{ foodId: 'bagel', g: 85 }, { foodId: 'cream-cheese-light', g: 40 }, { foodId: 'tofu-smoked', g: 100 }, { foodId: 'cucumber', g: 50 }, { foodId: 'rocket', g: 10 }],
+    tags: ['highprotein', 'schnell'],
+    time: 8,
+    steps: [
+      'Bagel aufschneiden und toasten.',
+      'Räuchertofu in dünne Scheiben schneiden, nach Wunsch kurz in einer beschichteten Pfanne anbraten.',
+      'Bagel mit Frischkäse bestreichen und mit Gurke, Rucola und Tofu belegen.',
+      'Mit Dill und Pfeffer würzen.'
+    ] },
+  { id: 'blueberry-smoothie-bowl', name: 'Heidelbeer-Smoothie-Bowl mit Granola', meal: 'breakfast',
+    items: [{ foodId: 'skyr', g: 250 }, { foodId: 'banana', g: 120 }, { foodId: 'blueberries', g: 100 }, { foodId: 'granola', g: 35 }],
+    tags: ['highprotein', 'schnell'],
+    time: 5,
+    steps: [
+      'Banane am Vorabend in Scheiben einfrieren, dann wird die Bowl schön dick (frisch geht auch).',
+      'Mit Skyr und den meisten Heidelbeeren cremig mixen.',
+      'In eine Schüssel füllen und mit Granola und den übrigen Heidelbeeren toppen.'
+    ] },
+  { id: 'egg-muffins-broccoli', name: 'Eier-Muffins mit Brokkoli & Feta', meal: 'breakfast',
+    items: [{ foodId: 'egg', g: 165 }, { foodId: 'broccoli', g: 100 }, { foodId: 'bell-pepper', g: 50 }, { foodId: 'feta-light', g: 40 }, { foodId: 'wholegrain-bread', g: 50 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 35,
+    steps: [
+      'Backofen auf 180 °C (Umluft 160 °C) vorheizen, Muffinform auslegen oder fetten.',
+      'Brokkoli und Paprika klein schneiden, Brokkoli 3 Min. vorkochen und in die Form verteilen.',
+      'Eier verquirlen, würzen, darübergießen und Feta daraufbröseln.',
+      '20 Min. backen, bis das Ei ganz fest ist. Mit Brot essen; gekühlt 2–3 Tage haltbar.'
+    ] },
+  { id: 'herb-quark-bread-radish', name: 'Vollkornbrot mit Kräuterquark, Radieschen & Ei', meal: 'breakfast',
+    items: [{ foodId: 'wholegrain-bread', g: 100 }, { foodId: 'kraeuterquark', g: 100 }, { foodId: 'radish', g: 60 }, { foodId: 'egg-boiled', g: 55 }],
+    tags: ['schnell', 'günstig'],
+    time: 12,
+    steps: [
+      'Ei 9–10 Min. hart kochen, abschrecken und in Scheiben schneiden.',
+      'Brot dick mit Kräuterquark bestreichen.',
+      'Radieschen in Scheiben schneiden und mit dem Ei darauflegen, pfeffern.'
+    ] },
+  { id: 'menemen-flatbread', name: 'Menemen (türkisches Tomaten-Rührei) mit Fladenbrot', meal: 'breakfast',
+    items: [{ foodId: 'egg', g: 165 }, { foodId: 'tomato', g: 200 }, { foodId: 'bell-pepper', g: 100 }, { foodId: 'onion', g: 40 }, { foodId: 'olive-oil', g: 5 }, { foodId: 'flatbread', g: 80 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 18,
+    steps: [
+      'Zwiebel und Paprika fein würfeln und im Öl 5 Min. weich braten.',
+      'Tomaten würfeln, zugeben, mit Paprikapulver und Salz würzen und 5 Min. einkochen lassen.',
+      'Eier verquirlen, dazugießen und 3–4 Min. langsam rühren, bis sie gestockt sind.',
+      'Mit warmem Fladenbrot servieren.'
+    ] },
+  { id: 'vegan-choc-overnight-oats', name: 'Vegane Schoko-Overnight-Oats mit Banane', meal: 'breakfast',
+    items: [{ foodId: 'oats', g: 60 }, { foodId: 'soy-drink', g: 300 }, { foodId: 'pea-protein-powder', g: 25 }, { foodId: 'chia', g: 10 }, { foodId: 'cocoa-powder', g: 8 }, { foodId: 'banana', g: 80 }],
+    tags: ['highprotein', 'schnell', 'günstig', 'mealprep'],
+    time: 5,
+    steps: [
+      'Haferflocken, Erbsenprotein, Chiasamen und Kakao mischen.',
+      'Sojadrink dazugießen und gründlich verrühren, nach 10 Min. noch einmal umrühren.',
+      'Über Nacht kühlen (mind. 4 Std.).',
+      'Mit Bananenscheiben servieren.'
+    ] },
+  { id: 'millet-apple-almond', name: 'Hirsebrei mit Apfel, Quark & Mandeln', meal: 'breakfast',
+    items: [{ foodId: 'millet-raw', g: 55 }, { foodId: 'milk-15', g: 250 }, { foodId: 'apple', g: 120 }, { foodId: 'magerquark', g: 150 }, { foodId: 'almonds', g: 15 }],
+    tags: ['highprotein', 'günstig'],
+    time: 25,
+    steps: [
+      'Hirse in einem Sieb heiß abspülen, damit sie nicht bitter schmeckt.',
+      'Mit der Milch aufkochen, 10 Min. bei kleiner Hitze köcheln und 5 Min. quellen lassen.',
+      'Apfel würfeln und die letzten 5 Min. mitgaren.',
+      'Quark und Zimt unterrühren, Mandeln hacken und darüberstreuen.'
+    ] },
+  { id: 'french-toast-skyr', name: 'Protein-French-Toast mit Skyr & Himbeeren', meal: 'breakfast',
+    items: [{ foodId: 'toast-wholegrain', g: 84 }, { foodId: 'egg', g: 110 }, { foodId: 'milk-15', g: 60 }, { foodId: 'butter', g: 5 }, { foodId: 'skyr', g: 150 }, { foodId: 'raspberries', g: 80 }],
+    tags: ['highprotein', 'schnell'],
+    time: 15,
+    steps: [
+      'Eier mit Milch und Zimt verquirlen.',
+      'Toast darin von beiden Seiten einweichen, bis die Flüssigkeit aufgesogen ist.',
+      'Butter in der Pfanne schmelzen und den Toast bei mittlerer Hitze 3–4 Min. pro Seite goldbraun und durch braten.',
+      'Mit Skyr und Himbeeren servieren.'
+    ] },
+
+  // Mittag
+  { id: 'red-lentil-soup-flatbread', name: 'Rote-Linsen-Suppe mit Fladenbrot', meal: 'lunch',
+    items: [{ foodId: 'lentils-red-raw', g: 80 }, { foodId: 'carrot', g: 80 }, { foodId: 'onion', g: 40 }, { foodId: 'tomato-paste', g: 15 }, { foodId: 'olive-oil', g: 5 }, { foodId: 'lemon', g: 10 }, { foodId: 'yogurt-15', g: 50 }, { foodId: 'flatbread', g: 80 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 30,
+    steps: [
+      'Zwiebel und Karotte würfeln und im Öl 4 Min. anbraten, Tomatenmark kurz mitrösten.',
+      'Linsen abspülen, mit etwa 500 ml Wasser zugeben, mit Kreuzkümmel und Paprikapulver würzen.',
+      '15 Min. köcheln lassen, bis die Linsen weich sind, dann pürieren.',
+      'Mit Zitronensaft und Salz abschmecken, einen Klecks Joghurt daraufgeben und mit Fladenbrot servieren.'
+    ] },
+  { id: 'soy-burrito-bowl', name: 'Vegane Burrito-Bowl mit Sojahack & Avocado', meal: 'lunch',
+    items: [{ foodId: 'soy-granules', g: 40 }, { foodId: 'rice-raw', g: 65 }, { foodId: 'black-beans-can', g: 100 }, { foodId: 'corn-can', g: 50 }, { foodId: 'tomato', g: 80 }, { foodId: 'avocado', g: 50 }, { foodId: 'rapeseed-oil', g: 5 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 25,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Sojagranulat 5–10 Min. in heißer Brühe einweichen und gut ausdrücken.',
+      'Im Öl 5 Min. kräftig anbraten, mit Paprikapulver, Kreuzkümmel und Chili würzen.',
+      'Bohnen und Mais abspülen und kurz mit erwärmen.',
+      'Mit Tomate und Avocado auf dem Reis anrichten.'
+    ] },
+  { id: 'greek-pasta-salad', name: 'Griechischer Nudelsalat mit Feta & Kichererbsen', meal: 'lunch',
+    items: [{ foodId: 'pasta-raw', g: 70 }, { foodId: 'chickpeas-can', g: 120 }, { foodId: 'feta-light', g: 80 }, { foodId: 'cucumber', g: 100 }, { foodId: 'tomato', g: 100 }, { foodId: 'olives', g: 20 }, { foodId: 'olive-oil', g: 5 }],
+    tags: ['highprotein', 'schnell', 'günstig', 'mealprep'],
+    time: 20,
+    steps: [
+      'Nudeln nach Packung in Salzwasser kochen und kalt abspülen.',
+      'Kichererbsen abspülen, Gurke und Tomate würfeln, Oliven halbieren.',
+      'Alles mit Öl, Essig, Oregano und Pfeffer mischen.',
+      'Feta darüberbröseln. Hält gekühlt 2–3 Tage.'
+    ] },
+  { id: 'falafel-protein-wrap', name: 'Falafel-Wraps mit Hummus & Skyr-Dip', meal: 'lunch',
+    items: [{ foodId: 'protein-wrap', g: 120 }, { foodId: 'falafel', g: 100 }, { foodId: 'hummus', g: 30 }, { foodId: 'skyr', g: 80 }, { foodId: 'iceberg', g: 40 }, { foodId: 'tomato', g: 60 }],
+    tags: ['highprotein', 'schnell'],
+    time: 15,
+    steps: [
+      'Falafel im Backofen nach Packung oder in der Pfanne rundum heiß aufwärmen.',
+      'Skyr mit Salz, Kreuzkümmel und Kräutern verrühren.',
+      'Wraps in der Pfanne 20 Sek. pro Seite erwärmen und mit Hummus bestreichen.',
+      'Mit Salat, Tomate, Falafel und Dip füllen und einrollen.'
+    ] },
+  { id: 'egg-fried-rice-tofu', name: 'Gebratener Reis mit Ei, Erbsen & Räuchertofu', meal: 'lunch',
+    items: [{ foodId: 'rice-cooked', g: 250 }, { foodId: 'egg', g: 110 }, { foodId: 'tofu-smoked', g: 80 }, { foodId: 'peas-frozen', g: 80 }, { foodId: 'carrot', g: 50 }, { foodId: 'soy-sauce', g: 12 }, { foodId: 'rapeseed-oil', g: 8 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 15,
+    steps: [
+      'Am besten gekühlten Reis vom Vortag nehmen. Räuchertofu und Karotte klein würfeln.',
+      'Beides im Öl 4 Min. bei hoher Hitze anbraten, Erbsen zugeben und 3 Min. mitbraten.',
+      'Alles zur Seite schieben, Eier verquirlen und in der freien Fläche ganz stocken lassen.',
+      'Reis und Sojasoße unterheben und 3–4 Min. braten, bis alles richtig heiß ist.'
+    ] },
+  { id: 'chickpea-sweet-potato-curry', name: 'Kichererbsen-Süßkartoffel-Curry mit Spinat', meal: 'lunch',
+    items: [{ foodId: 'chickpeas-can', g: 200 }, { foodId: 'sweet-potato-raw', g: 200 }, { foodId: 'canned-tomatoes', g: 150 }, { foodId: 'coconut-milk', g: 60 }, { foodId: 'spinach', g: 80 }, { foodId: 'onion', g: 40 }],
+    tags: ['günstig', 'mealprep'],
+    time: 30,
+    steps: [
+      'Zwiebel würfeln und mit 1 EL Kokosmilch glasig dünsten, Currypulver kurz mitrösten.',
+      'Süßkartoffel schälen, klein würfeln und mit Tomaten und etwa 100 ml Wasser zugeben.',
+      'Mit Deckel 15 Min. köcheln lassen, bis die Süßkartoffel weich ist.',
+      'Abgespülte Kichererbsen und restliche Kokosmilch 5 Min. mitgaren, Spinat unterheben und salzen.'
+    ] },
+  { id: 'bulgur-salad-halloumi', name: 'Bulgur-Salat (Kısır) mit Halloumi light', meal: 'lunch',
+    items: [{ foodId: 'bulgur-raw', g: 70 }, { foodId: 'halloumi-light', g: 90 }, { foodId: 'tomato', g: 100 }, { foodId: 'cucumber', g: 100 }, { foodId: 'tomato-paste', g: 15 }, { foodId: 'lemon', g: 10 }, { foodId: 'olive-oil', g: 5 }],
+    tags: ['highprotein', 'mealprep'],
+    time: 25,
+    steps: [
+      'Bulgur mit der doppelten Menge kochendem Salzwasser übergießen und mit Deckel 15 Min. quellen lassen.',
+      'Tomatenmark, Öl, Zitronensaft und Paprikapulver unterrühren.',
+      'Gurke und Tomate fein würfeln und mit Petersilie untermischen.',
+      'Halloumi in Scheiben ohne Öl 2–3 Min. pro Seite goldbraun braten und darauflegen.'
+    ] },
+  { id: 'gnocchi-spinach-cottage', name: 'Gnocchi-Pfanne mit Spinat, Tomaten & Hüttenkäse', meal: 'lunch',
+    items: [{ foodId: 'gnocchi', g: 250 }, { foodId: 'spinach', g: 100 }, { foodId: 'tomato', g: 150 }, { foodId: 'cottage-cheese', g: 150 }, { foodId: 'olive-oil', g: 5 }, { foodId: 'garlic', g: 4 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 15,
+    steps: [
+      'Gnocchi im Öl 6–8 Min. goldbraun braten.',
+      'Knoblauch hacken, Tomaten halbieren und 3 Min. mitbraten.',
+      'Spinat waschen, zugeben und zusammenfallen lassen.',
+      'Pfanne vom Herd nehmen, Hüttenkäse unterheben und mit Pfeffer und Muskat würzen.'
+    ] },
+  { id: 'potato-lentil-salad', name: 'Kartoffel-Linsen-Salat mit Räuchertofu', meal: 'lunch',
+    items: [{ foodId: 'potato-boiled', g: 250 }, { foodId: 'lentils-cooked', g: 150 }, { foodId: 'tofu-smoked', g: 100 }, { foodId: 'onion', g: 30 }, { foodId: 'mustard', g: 10 }, { foodId: 'rapeseed-oil', g: 8 }],
+    tags: ['highprotein', 'schnell', 'günstig', 'mealprep'],
+    time: 20,
+    steps: [
+      'Gekochte Kartoffeln in Scheiben schneiden, Linsen abspülen.',
+      'Räuchertofu würfeln und in einer beschichteten Pfanne 5 Min. knusprig braten.',
+      'Zwiebel fein würfeln und mit Senf, Öl, Essig, Salz und einem Schluck heißem Wasser zu einem Dressing rühren.',
+      'Alles mischen und 5 Min. ziehen lassen. Hält gekühlt 2–3 Tage.'
+    ] },
+  { id: 'rice-noodle-salad-edamame', name: 'Asia-Nudelsalat mit Edamame & Erdnussdressing', meal: 'lunch',
+    items: [{ foodId: 'rice-noodles-raw', g: 65 }, { foodId: 'edamame', g: 150 }, { foodId: 'carrot', g: 80 }, { foodId: 'cucumber', g: 80 }, { foodId: 'peanut-butter', g: 20 }, { foodId: 'soy-sauce', g: 12 }, { foodId: 'lemon', g: 10 }],
+    tags: ['highprotein', 'schnell', 'mealprep'],
+    time: 15,
+    steps: [
+      'Reisnudeln nach Packung in heißem Wasser garen und kalt abspülen.',
+      'Edamame 4–5 Min. in kochendem Wasser garen.',
+      'Karotte raspeln, Gurke in Stifte schneiden.',
+      'Erdnussbutter, Sojasoße und Zitronensaft mit etwas heißem Wasser glatt rühren und alles vermengen.'
+    ] },
+  { id: 'paneer-cauliflower-curry', name: 'Paneer-Curry mit Blumenkohl & Erbsen', meal: 'lunch',
+    items: [{ foodId: 'paneer', g: 90 }, { foodId: 'cauliflower', g: 200 }, { foodId: 'peas-frozen', g: 100 }, { foodId: 'canned-tomatoes', g: 150 }, { foodId: 'onion', g: 40 }, { foodId: 'rice-raw', g: 55 }],
+    tags: ['highprotein', 'mealprep'],
+    time: 30,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Paneer würfeln und in einer beschichteten Pfanne ohne Öl 4–5 Min. goldbraun braten, herausnehmen.',
+      'Zwiebel würfeln, mit Currypulver kurz andünsten, Blumenkohl in kleinen Röschen, Tomaten und etwa 100 ml Wasser zugeben.',
+      'Mit Deckel 12 Min. garen, dann Erbsen und Paneer 4 Min. mitköcheln lassen und salzen.'
+    ] },
+  { id: 'chickpea-pasta-ricotta', name: 'Kichererbsennudeln mit Zucchini & Zitronen-Ricotta', meal: 'lunch',
+    items: [{ foodId: 'chickpea-pasta-raw', g: 90 }, { foodId: 'zucchini', g: 200 }, { foodId: 'ricotta', g: 80 }, { foodId: 'lemon', g: 15 }, { foodId: 'olive-oil', g: 5 }, { foodId: 'garlic', g: 4 }],
+    tags: ['highprotein', 'schnell'],
+    time: 18,
+    steps: [
+      'Nudeln nach Packung in Salzwasser kochen, etwas Kochwasser aufheben.',
+      'Zucchini in dünne Scheiben schneiden und im Öl 6 Min. goldbraun braten, Knoblauch hacken und kurz mitbraten.',
+      'Ricotta mit Zitronensaft und einem Schluck Kochwasser cremig rühren.',
+      'Alles mischen und kräftig pfeffern.'
+    ] },
+  { id: 'beet-quinoa-feta-salad', name: 'Rote-Bete-Quinoa-Salat mit Feta & Walnüssen', meal: 'lunch',
+    items: [{ foodId: 'quinoa-raw', g: 65 }, { foodId: 'red-beet', g: 150 }, { foodId: 'feta-light', g: 90 }, { foodId: 'rocket', g: 40 }, { foodId: 'walnuts', g: 10 }, { foodId: 'olive-oil', g: 5 }],
+    tags: ['highprotein', 'mealprep'],
+    time: 25,
+    steps: [
+      'Quinoa heiß abspülen und in der doppelten Menge Salzwasser 15 Min. garen, 5 Min. nachquellen lassen.',
+      'Rote Bete würfeln (färbt stark ab).',
+      'Quinoa mit Roter Bete, Öl, Essig, Salz und Pfeffer mischen.',
+      'Rucola, zerbröselten Feta und gehackte Walnüsse daraufgeben.'
+    ] },
+  { id: 'seitan-doner-homemade', name: 'Seitan-Döner selbstgemacht', meal: 'lunch',
+    items: [{ foodId: 'seitan-gyros', g: 130 }, { foodId: 'flatbread', g: 100 }, { foodId: 'yogurt-15', g: 80 }, { foodId: 'iceberg', g: 40 }, { foodId: 'tomato', g: 60 }, { foodId: 'onion', g: 20 }, { foodId: 'garlic', g: 2 }],
+    tags: ['highprotein', 'schnell'],
+    time: 15,
+    steps: [
+      'Seitan-Gyros in einer beschichteten Pfanne 5–6 Min. knusprig braten.',
+      'Knoblauch fein reiben und mit Joghurt, Salz und Kräutern verrühren.',
+      'Fladenbrot im Ofen oder auf dem Toaster kurz aufbacken und aufschneiden.',
+      'Mit Soße, Salat, Tomate, Zwiebelringen und Seitan füllen.'
+    ] },
+  { id: 'roast-veg-white-beans', name: 'Ofengemüse mit weißen Bohnen & Quark-Dip', meal: 'lunch',
+    items: [{ foodId: 'white-beans-can', g: 200 }, { foodId: 'bell-pepper', g: 150 }, { foodId: 'zucchini', g: 150 }, { foodId: 'carrot', g: 100 }, { foodId: 'olive-oil', g: 10 }, { foodId: 'magerquark', g: 150 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 40,
+    steps: [
+      'Backofen auf 200 °C (Umluft 180 °C) vorheizen.',
+      'Paprika, Zucchini und Karotte in Stücke schneiden, mit Öl, Rosmarin, Salz und Pfeffer mischen und 20 Min. backen.',
+      'Bohnen abspülen, unterheben und weitere 8–10 Min. backen.',
+      'Quark mit einem Schluck Wasser und Kräutern verrühren und dazu servieren.'
+    ] },
+  { id: 'teriyaki-tofu-bowl', name: 'Teriyaki-Tofu-Bowl mit Gurkensalat', meal: 'lunch',
+    items: [{ foodId: 'tofu-marinated', g: 175 }, { foodId: 'rice-raw', g: 70 }, { foodId: 'cucumber', g: 150 }, { foodId: 'edamame', g: 50 }, { foodId: 'sesame', g: 5 }],
+    tags: ['highprotein', 'schnell'],
+    time: 20,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Gurke in dünne Scheiben schneiden und mit Essig und Salz marinieren.',
+      'Tofu würfeln und in einer beschichteten Pfanne 5–6 Min. knusprig braten.',
+      'Edamame 4–5 Min. in kochendem Wasser garen, alles anrichten und mit Sesam bestreuen.'
+    ] },
+  { id: 'lentils-spaetzle-sausage', name: 'Linsen mit Spätzle & veganer Bratwurst', meal: 'lunch',
+    items: [{ foodId: 'lentils-cooked', g: 200 }, { foodId: 'spaetzle-cooked', g: 180 }, { foodId: 'vegan-sausage', g: 75 }, { foodId: 'carrot', g: 60 }, { foodId: 'leek', g: 60 }, { foodId: 'tomato-paste', g: 10 }, { foodId: 'rapeseed-oil', g: 5 }],
+    tags: ['highprotein', 'günstig'],
+    time: 25,
+    steps: [
+      'Karotte und Lauch fein würfeln und im Öl 5 Min. anbraten, Tomatenmark kurz mitrösten.',
+      'Linsen und etwa 100 ml Wasser zugeben und 8 Min. köcheln lassen.',
+      'Mit Essig, Salz und Pfeffer süß-säuerlich abschmecken.',
+      'Bratwurst nach Packung braten, Spätzle erwärmen und alles anrichten.'
+    ] },
+  { id: 'veggie-caesar-salad', name: 'Caesar-Salat mit veganen Nuggets', meal: 'lunch',
+    items: [{ foodId: 'vegan-nuggets', g: 150 }, { foodId: 'lettuce', g: 150 }, { foodId: 'cucumber', g: 80 }, { foodId: 'yogurt-dressing', g: 30 }, { foodId: 'hard-cheese-veg', g: 15 }, { foodId: 'baguette', g: 40 }],
+    tags: ['highprotein', 'schnell'],
+    time: 20,
+    steps: [
+      'Nuggets nach Packung im Backofen oder in der Pfanne knusprig garen.',
+      'Baguette würfeln und ohne Fett in der Pfanne zu Croutons rösten.',
+      'Salat waschen und zerpflücken, Gurke in Scheiben schneiden, mit dem Dressing mischen.',
+      'Nuggets und Croutons daraufgeben und den Hartkäse darüberhobeln.'
+    ] },
+  { id: 'tofu-pho', name: 'Reisnudelsuppe mit Tofu & Pilzen (Pho-Art)', meal: 'lunch',
+    items: [{ foodId: 'rice-noodles-raw', g: 65 }, { foodId: 'tofu', g: 200 }, { foodId: 'veg-broth', g: 300 }, { foodId: 'mushrooms', g: 80 }, { foodId: 'carrot', g: 50 }, { foodId: 'spring-onion', g: 20 }, { foodId: 'ginger', g: 5 }, { foodId: 'soy-sauce', g: 5 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 20,
+    steps: [
+      'Ingwer in Scheiben schneiden und mit Brühe und etwa 200 ml Wasser 5 Min. köcheln lassen.',
+      'Champignons und Karotte in dünne Scheiben schneiden, Tofu würfeln und alles 6 Min. in der Brühe garen.',
+      'Reisnudeln nach Packung einweichen und in eine Schüssel geben.',
+      'Mit der heißen Suppe übergießen, mit Sojasoße abschmecken und mit Frühlingszwiebel bestreuen.'
+    ] },
+  { id: 'protein-mac-cheese', name: 'Protein-Mac-and-Cheese mit Brokkoli', meal: 'lunch',
+    items: [{ foodId: 'pasta-raw', g: 80 }, { foodId: 'broccoli', g: 200 }, { foodId: 'cottage-cheese', g: 150 }, { foodId: 'grated-cheese', g: 25 }, { foodId: 'milk-15', g: 50 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 20,
+    steps: [
+      'Nudeln nach Packung in Salzwasser kochen, Brokkoli in Röschen die letzten 5 Min. mitkochen.',
+      'Hüttenkäse mit der Milch glatt pürieren.',
+      'In einem Topf bei kleiner Hitze erwärmen und den Reibekäse darin schmelzen lassen, nicht kochen.',
+      'Mit Paprikapulver und Pfeffer würzen und Nudeln und Brokkoli unterheben.'
+    ] },
+  { id: 'spanish-tortilla-salad', name: 'Spanische Tortilla mit Blattsalat', meal: 'lunch',
+    items: [{ foodId: 'potato-raw', g: 250 }, { foodId: 'egg', g: 165 }, { foodId: 'onion', g: 60 }, { foodId: 'olive-oil', g: 8 }, { foodId: 'lettuce', g: 80 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 35,
+    steps: [
+      'Kartoffeln und Zwiebel in dünne Scheiben schneiden und im Öl mit Deckel 15 Min. weich braten, nicht bräunen.',
+      'Eier verquirlen, salzen und die Kartoffeln untermischen.',
+      'Zurück in die Pfanne geben und bei kleiner Hitze 6–8 Min. stocken lassen.',
+      'Mit einem Teller wenden und 3–4 Min. fertig garen, bis die Mitte fest ist.',
+      'Mit dem Salat servieren, etwas Essig darübergeben.'
+    ] },
+  { id: 'buckwheat-mushroom-egg', name: 'Buchweizen-Pfanne mit Pilzen, Lauch & Ei', meal: 'lunch',
+    items: [{ foodId: 'buckwheat-raw', g: 65 }, { foodId: 'mushrooms', g: 200 }, { foodId: 'leek', g: 80 }, { foodId: 'egg', g: 110 }, { foodId: 'rapeseed-oil', g: 8 }, { foodId: 'soy-sauce', g: 8 }],
+    tags: ['highprotein', 'günstig'],
+    time: 25,
+    steps: [
+      'Buchweizen heiß abspülen und in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Champignons und Lauch in Scheiben schneiden und in der Hälfte des Öls 7 Min. kräftig braten.',
+      'Buchweizen und Sojasoße unterheben.',
+      'Eier im restlichen Öl als Spiegeleier braten, bis das Eiweiß fest ist, und darauflegen.'
+    ] },
+  { id: 'pea-soup-smoked-tofu', name: 'Erbsensuppe mit Räuchertofu', meal: 'lunch',
+    items: [{ foodId: 'peas-frozen', g: 300 }, { foodId: 'potato-raw', g: 150 }, { foodId: 'onion', g: 40 }, { foodId: 'tofu-smoked', g: 100 }, { foodId: 'rapeseed-oil', g: 5 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 25,
+    steps: [
+      'Zwiebel und Kartoffel klein würfeln und in der Hälfte des Öls 3 Min. anbraten.',
+      'Etwa 400 ml Wasser oder Brühe zugeben und 10 Min. kochen, Erbsen zugeben und weitere 5 Min. kochen.',
+      'Suppe pürieren, mit Salz, Pfeffer und Minze abschmecken.',
+      'Räuchertofu würfeln, im restlichen Öl 5 Min. knusprig braten und daraufgeben.'
+    ] },
+  { id: 'beluga-lentils-carrot-mash', name: 'Belugalinsen mit Karotten-Kartoffel-Stampf', meal: 'lunch',
+    items: [{ foodId: 'lentils-beluga-raw', g: 80 }, { foodId: 'potato-raw', g: 200 }, { foodId: 'carrot', g: 150 }, { foodId: 'leek', g: 60 }, { foodId: 'rapeseed-oil', g: 8 }, { foodId: 'mustard', g: 10 }, { foodId: 'soy-drink', g: 50 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 35,
+    steps: [
+      'Belugalinsen abspülen und in der dreifachen Menge Wasser 25 Min. weich kochen, erst danach salzen.',
+      'Kartoffeln und Karotten schälen, würfeln und 15–18 Min. in Salzwasser weich kochen.',
+      'Lauch in Ringe schneiden und im Öl 5 Min. braten, Linsen, Senf und einen Schuss Essig unterrühren.',
+      'Gemüse abgießen, mit dem Sojadrink stampfen, mit Muskat würzen und mit den Linsen servieren.'
+    ] },
+
+  // Abend
+  { id: 'baked-feta-pasta', name: 'Ofen-Feta-Pasta mit Tomaten', meal: 'dinner',
+    items: [{ foodId: 'pasta-raw', g: 85 }, { foodId: 'feta-light', g: 100 }, { foodId: 'tomato', g: 250 }, { foodId: 'garlic', g: 4 }, { foodId: 'olive-oil', g: 8 }],
+    tags: ['highprotein', 'günstig'],
+    time: 35,
+    steps: [
+      'Backofen auf 200 °C (Umluft 180 °C) vorheizen.',
+      'Tomaten mit Öl, gehacktem Knoblauch, Oregano und Pfeffer in eine Form geben, Feta in die Mitte setzen.',
+      '25 Min. backen, bis die Tomaten platzen.',
+      'Nudeln nach Packung kochen, etwas Kochwasser aufheben.',
+      'Feta und Tomaten zerdrücken, mit Nudeln und einem Schluck Kochwasser cremig mischen.'
+    ] },
+  { id: 'stuffed-peppers-soy', name: 'Gefüllte Paprika mit Sojahack & Reis', meal: 'dinner',
+    items: [{ foodId: 'bell-pepper', g: 300 }, { foodId: 'soy-granules', g: 35 }, { foodId: 'rice-raw', g: 45 }, { foodId: 'passata', g: 200 }, { foodId: 'onion', g: 40 }, { foodId: 'grated-cheese', g: 30 }, { foodId: 'rapeseed-oil', g: 5 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 55,
+    steps: [
+      'Backofen auf 200 °C (Umluft 180 °C) vorheizen, Reis in der doppelten Menge Salzwasser 12 Min. garen.',
+      'Sojagranulat 5–10 Min. in heißer Brühe einweichen, ausdrücken und mit gewürfelter Zwiebel im Öl 5 Min. anbraten.',
+      'Reis und ein Drittel der passierten Tomaten untermischen, kräftig würzen.',
+      'Paprika halbieren, entkernen, füllen und auf den restlichen Tomaten in eine Form setzen.',
+      'Reibekäse daraufgeben und 30 Min. backen.'
+    ] },
+  { id: 'lentil-spinach-lasagne', name: 'Linsen-Spinat-Lasagne mit Ricotta', meal: 'dinner',
+    items: [{ foodId: 'lasagne-sheets-raw', g: 60 }, { foodId: 'lentils-red-raw', g: 45 }, { foodId: 'passata', g: 300 }, { foodId: 'spinach', g: 120 }, { foodId: 'ricotta', g: 80 }, { foodId: 'grated-cheese', g: 30 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 65,
+    steps: [
+      'Linsen abspülen und mit passierten Tomaten und etwa 150 ml Wasser 12 Min. köcheln lassen, mit Oregano und Salz würzen.',
+      'Spinat zusammenfallen lassen, ausdrücken und mit Ricotta, Muskat und Pfeffer verrühren.',
+      'Backofen auf 190 °C (Umluft 170 °C) vorheizen.',
+      'Soße, Lasagneplatten und Spinat-Ricotta abwechselnd in eine kleine Form schichten, mit Soße abschließen.',
+      'Reibekäse darüberstreuen, 35 Min. backen und 5 Min. ruhen lassen.'
+    ] },
+  { id: 'tofu-stroganoff', name: 'Tofu-Stroganoff mit Champignons', meal: 'dinner',
+    items: [{ foodId: 'tofu-firm', g: 180 }, { foodId: 'mushrooms', g: 200 }, { foodId: 'onion', g: 50 }, { foodId: 'pasta-raw', g: 70 }, { foodId: 'sour-cream', g: 50 }, { foodId: 'mustard', g: 8 }, { foodId: 'rapeseed-oil', g: 5 }],
+    tags: ['highprotein', 'günstig'],
+    time: 25,
+    steps: [
+      'Nudeln nach Packung in Salzwasser kochen.',
+      'Tofu in Streifen schneiden und im Öl 6 Min. goldbraun braten, herausnehmen.',
+      'Zwiebel und Champignons in Scheiben schneiden und 7 Min. kräftig braten.',
+      'Senf und einen Schluck Nudelwasser einrühren, vom Herd nehmen, Saure Sahne unterrühren.',
+      'Tofu zugeben, mit Paprikapulver und Pfeffer würzen und über die Nudeln geben.'
+    ] },
+  { id: 'eggplant-chickpea-stew', name: 'Auberginen-Kichererbsen-Eintopf mit Couscous', meal: 'dinner',
+    items: [{ foodId: 'eggplant', g: 250 }, { foodId: 'chickpeas-can', g: 180 }, { foodId: 'canned-tomatoes', g: 200 }, { foodId: 'onion', g: 50 }, { foodId: 'olive-oil', g: 10 }, { foodId: 'couscous-raw', g: 45 }],
+    tags: ['günstig', 'mealprep'],
+    time: 35,
+    steps: [
+      'Aubergine und Zwiebel würfeln und im Öl 8 Min. kräftig anbraten.',
+      'Tomaten und etwa 100 ml Wasser zugeben, mit Kreuzkümmel, Zimt und Paprikapulver würzen.',
+      'Mit Deckel 15 Min. köcheln lassen, bis die Aubergine ganz weich ist, Kichererbsen die letzten 5 Min. mitgaren.',
+      'Couscous mit der gleichen Menge kochendem Wasser übergießen, 5 Min. quellen lassen und dazu servieren.'
+    ] },
+  { id: 'pumpkin-lentil-curry', name: 'Kürbis-Linsen-Curry', meal: 'dinner',
+    items: [{ foodId: 'pumpkin', g: 250 }, { foodId: 'lentils-red-raw', g: 80 }, { foodId: 'coconut-milk', g: 60 }, { foodId: 'spinach', g: 60 }, { foodId: 'onion', g: 50 }, { foodId: 'ginger', g: 5 }, { foodId: 'rice-raw', g: 35 }],
+    tags: ['günstig', 'mealprep'],
+    time: 30,
+    steps: [
+      'Zwiebel und Ingwer fein würfeln und mit 1 EL Kokosmilch andünsten, Currypulver kurz mitrösten.',
+      'Kürbis würfeln (Hokkaido mit Schale), Linsen abspülen und beides mit etwa 300 ml Wasser zugeben.',
+      '15 Min. köcheln lassen, bis alles weich ist.',
+      'Restliche Kokosmilch und Spinat unterrühren und salzen.',
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen und dazu servieren.'
+    ] },
+  { id: 'zucchini-fritters-skyr', name: 'Zucchini-Puffer mit Feta & Skyr-Dip', meal: 'dinner',
+    items: [{ foodId: 'zucchini', g: 250 }, { foodId: 'egg', g: 110 }, { foodId: 'oats', g: 45 }, { foodId: 'feta-light', g: 40 }, { foodId: 'skyr', g: 150 }, { foodId: 'garlic', g: 4 }, { foodId: 'rapeseed-oil', g: 10 }],
+    tags: ['highprotein', 'günstig'],
+    time: 30,
+    steps: [
+      'Zucchini grob raspeln, salzen, 10 Min. ziehen lassen und kräftig ausdrücken.',
+      'Mit Eiern, Haferflocken und zerbröseltem Feta mischen, pfeffern und 5 Min. quellen lassen.',
+      'Öl erhitzen und kleine Puffer 4 Min. pro Seite goldbraun durchbraten.',
+      'Knoblauch fein reiben, mit dem Skyr und Kräutern verrühren und dazu servieren.'
+    ] },
+  { id: 'frittata-pepper-peas', name: 'Frittata mit Paprika, Erbsen & Mozzarella', meal: 'dinner',
+    items: [{ foodId: 'egg', g: 165 }, { foodId: 'egg-white', g: 100 }, { foodId: 'bell-pepper', g: 100 }, { foodId: 'peas-frozen', g: 80 }, { foodId: 'mozzarella-light', g: 60 }, { foodId: 'olive-oil', g: 5 }, { foodId: 'baguette', g: 60 }],
+    tags: ['highprotein', 'günstig'],
+    time: 25,
+    steps: [
+      'Backofen auf 180 °C (Umluft 160 °C) vorheizen.',
+      'Paprika würfeln und in einer ofenfesten Pfanne im Öl 4 Min. braten, Erbsen 2 Min. mitbraten.',
+      'Eier mit dem Eiklar verquirlen, würzen und darübergießen, 3 Min. auf dem Herd anstocken lassen.',
+      'Mozzarella daraufzupfen und 10–12 Min. im Ofen backen, bis das Ei fest ist. Mit Baguette servieren.'
+    ] },
+  { id: 'bean-cheese-quesadillas', name: 'Quesadillas mit Bohnen, Mais & Käse', meal: 'dinner',
+    items: [{ foodId: 'wrap', g: 124 }, { foodId: 'kidney-beans-can', g: 125 }, { foodId: 'grated-cheese', g: 40 }, { foodId: 'bell-pepper', g: 75 }, { foodId: 'corn-can', g: 40 }, { foodId: 'skyr', g: 100 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 15,
+    steps: [
+      'Bohnen und Mais abspülen, Bohnen grob zerdrücken und mit Chili und Kreuzkümmel würzen.',
+      'Paprika fein würfeln.',
+      'Je eine Wrap-Hälfte mit Bohnen, Mais, Paprika und Reibekäse belegen und zuklappen.',
+      'In einer beschichteten Pfanne ohne Öl 3 Min. pro Seite knusprig braten.',
+      'Skyr mit Salz und Paprikapulver verrühren und als Dip servieren.'
+    ] },
+  { id: 'halloumi-ajvar-burger', name: 'Halloumi-Burger mit Ajvar', meal: 'dinner',
+    items: [{ foodId: 'halloumi-light', g: 100 }, { foodId: 'burger-bun', g: 75 }, { foodId: 'ajvar', g: 30 }, { foodId: 'tomato', g: 50 }, { foodId: 'rocket', g: 20 }],
+    tags: ['highprotein', 'schnell'],
+    time: 12,
+    steps: [
+      'Halloumi in Scheiben schneiden und in einer Pfanne ohne Öl 2–3 Min. pro Seite goldbraun braten.',
+      'Brötchen aufschneiden und toasten.',
+      'Mit Ajvar bestreichen und mit Tomate, Rucola und Halloumi belegen.'
+    ] },
+  { id: 'stuffed-sweet-potato-beans', name: 'Gefüllte Süßkartoffel mit Chili-Bohnen', meal: 'dinner',
+    items: [{ foodId: 'sweet-potato-raw', g: 300 }, { foodId: 'kidney-beans-can', g: 150 }, { foodId: 'passata', g: 100 }, { foodId: 'skyr', g: 120 }, { foodId: 'grated-cheese', g: 20 }],
+    tags: ['highprotein', 'günstig'],
+    time: 55,
+    steps: [
+      'Backofen auf 200 °C (Umluft 180 °C) vorheizen, Süßkartoffel einstechen und 45 Min. backen, bis sie weich ist.',
+      'Bohnen abspülen und mit den passierten Tomaten, Chili und Kreuzkümmel 8 Min. einkochen lassen.',
+      'Süßkartoffel längs aufschneiden, Bohnen einfüllen und den Reibekäse darauf schmelzen lassen.',
+      'Mit einem Klecks Skyr servieren.'
+    ] },
+  { id: 'wrap-pizza-mushroom', name: 'Schnelle Wrap-Pizza mit Champignons & Mozzarella', meal: 'dinner',
+    items: [{ foodId: 'protein-wrap', g: 120 }, { foodId: 'passata', g: 80 }, { foodId: 'mozzarella-light', g: 125 }, { foodId: 'mushrooms', g: 80 }, { foodId: 'rocket', g: 20 }],
+    tags: ['highprotein', 'schnell'],
+    time: 18,
+    steps: [
+      'Backofen auf 200 °C (Umluft 180 °C) vorheizen.',
+      'Wraps auf ein Blech legen, mit passierten Tomaten bestreichen und mit Oregano, Salz und Pfeffer würzen.',
+      'Champignons in dünne Scheiben schneiden, mit dem Mozzarella darauf verteilen.',
+      '8–10 Min. backen, bis der Rand knusprig ist, und mit Rucola belegen.'
+    ] },
+  { id: 'kale-potato-sausage', name: 'Grünkohl-Kartoffel-Pfanne mit veganer Bratwurst', meal: 'dinner',
+    items: [{ foodId: 'kale', g: 200 }, { foodId: 'potato-boiled', g: 250 }, { foodId: 'vegan-sausage', g: 150 }, { foodId: 'onion', g: 50 }, { foodId: 'mustard', g: 10 }, { foodId: 'rapeseed-oil', g: 5 }],
+    tags: ['highprotein', 'günstig'],
+    time: 30,
+    steps: [
+      'Zwiebel würfeln und im Öl 3 Min. glasig braten.',
+      'Grünkohl waschen, ohne Strunk klein schneiden und mit etwa 100 ml Wasser und Deckel 15 Min. weich garen.',
+      'Bratwurst in Scheiben schneiden und in einer zweiten Pfanne 5 Min. anbraten.',
+      'Gekochte Kartoffeln würfeln und mit Wurst und Senf unter den Kohl heben, heiß werden lassen und würzen.'
+    ] },
+  { id: 'sprouts-tempeh-tray', name: 'Rosenkohl-Ofenblech mit Tempeh & Kartoffeln', meal: 'dinner',
+    items: [{ foodId: 'brussels-sprouts', g: 200 }, { foodId: 'tempeh', g: 130 }, { foodId: 'potato-raw', g: 250 }, { foodId: 'olive-oil', g: 10 }, { foodId: 'soy-sauce', g: 10 }, { foodId: 'mustard', g: 8 }],
+    tags: ['highprotein'],
+    time: 45,
+    steps: [
+      'Backofen auf 200 °C (Umluft 180 °C) vorheizen.',
+      'Kartoffeln in kleine Spalten schneiden, Rosenkohl putzen und halbieren.',
+      'Mit der Hälfte des Öls und Salz mischen und 20 Min. backen.',
+      'Tempeh würfeln, mit restlichem Öl, Sojasoße und Senf mischen, dazugeben und weitere 15 Min. backen.'
+    ] },
+  { id: 'mapo-tofu', name: 'Mapo-Tofu mit Sojahack & Reis', meal: 'dinner',
+    items: [{ foodId: 'silken-tofu', g: 350 }, { foodId: 'soy-granules', g: 25 }, { foodId: 'rice-raw', g: 70 }, { foodId: 'soy-sauce', g: 15 }, { foodId: 'tomato-paste', g: 10 }, { foodId: 'garlic', g: 4 }, { foodId: 'ginger', g: 5 }, { foodId: 'spring-onion', g: 20 }, { foodId: 'rapeseed-oil', g: 8 }],
+    tags: ['highprotein', 'günstig'],
+    time: 25,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Sojagranulat 5–10 Min. in heißem Wasser einweichen und ausdrücken.',
+      'Knoblauch und Ingwer hacken und mit dem Granulat im Öl 4 Min. scharf anbraten, Tomatenmark und Chili kurz mitrösten.',
+      'Etwa 150 ml Wasser und die Sojasoße zugeben und aufkochen.',
+      'Seidentofu in Würfeln vorsichtig 5 Min. mitköcheln lassen und mit Frühlingszwiebel bestreuen.'
+    ] },
+  { id: 'cheese-leek-soup-soy', name: 'Käse-Lauch-Suppe mit Sojahack', meal: 'dinner',
+    items: [{ foodId: 'leek', g: 200 }, { foodId: 'soy-granules', g: 40 }, { foodId: 'potato-raw', g: 150 }, { foodId: 'cream-cheese-light', g: 80 }, { foodId: 'veg-broth', g: 250 }, { foodId: 'rapeseed-oil', g: 5 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 30,
+    steps: [
+      'Sojagranulat 5–10 Min. in heißem Wasser einweichen und gut ausdrücken.',
+      'Im Öl 5 Min. kräftig anbraten, mit Paprikapulver und Pfeffer würzen.',
+      'Lauch in Ringe schneiden, Kartoffeln klein würfeln, zugeben und mit Brühe und etwa 150 ml Wasser 15 Min. kochen.',
+      'Frischkäse einrühren, bis er geschmolzen ist, und mit Muskat abschmecken.'
+    ] },
+  { id: 'cold-plate-cottage-egg', name: 'Abendbrot-Teller mit Hüttenkäse, Ei & Kohlrabi', meal: 'dinner',
+    items: [{ foodId: 'wholegrain-bread', g: 100 }, { foodId: 'cottage-cheese-light', g: 200 }, { foodId: 'egg-boiled', g: 55 }, { foodId: 'kohlrabi', g: 150 }, { foodId: 'radish', g: 50 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 12,
+    steps: [
+      'Ei 9–10 Min. hart kochen, abschrecken und halbieren.',
+      'Kohlrabi schälen und in Stifte schneiden, Radieschen halbieren.',
+      'Hüttenkäse mit Schnittlauch, Salz und Pfeffer würzen.',
+      'Alles mit dem Brot auf einem Teller anrichten.'
+    ] },
+  { id: 'polenta-mushroom-tofu', name: 'Cremige Polenta mit Pilzragout & Räuchertofu', meal: 'dinner',
+    items: [{ foodId: 'polenta-raw', g: 60 }, { foodId: 'milk-15', g: 200 }, { foodId: 'mushrooms', g: 250 }, { foodId: 'onion', g: 50 }, { foodId: 'tofu-smoked', g: 100 }, { foodId: 'olive-oil', g: 5 }],
+    tags: ['highprotein', 'günstig'],
+    time: 25,
+    steps: [
+      'Zwiebel, Champignons und Räuchertofu klein schneiden und im Öl 10 Min. kräftig braten, mit Thymian, Salz und Pfeffer würzen.',
+      'Milch mit etwa 150 ml Wasser und Salz aufkochen, Polenta einrieseln lassen.',
+      'Bei kleiner Hitze unter Rühren 5–10 Min. quellen lassen (Packung beachten).',
+      'Pilze mit einem Schluck Wasser ablöschen und auf der Polenta servieren.'
+    ] },
+  { id: 'veggie-ramen-egg', name: 'Vegetarische Ramen mit Ei & Tofu', meal: 'dinner',
+    items: [{ foodId: 'mie-noodles-raw', g: 65 }, { foodId: 'egg-boiled', g: 55 }, { foodId: 'tofu', g: 120 }, { foodId: 'mushrooms', g: 80 }, { foodId: 'spinach', g: 50 }, { foodId: 'veg-broth', g: 250 }, { foodId: 'soy-sauce', g: 8 }, { foodId: 'ginger', g: 5 }, { foodId: 'spring-onion', g: 20 }],
+    tags: ['highprotein', 'schnell'],
+    time: 20,
+    steps: [
+      'Ei 9–10 Min. hart kochen, abschrecken und halbieren.',
+      'Ingwer hacken und mit Brühe, Sojasoße und etwa 250 ml Wasser aufkochen.',
+      'Champignons in Scheiben und Tofu in Würfeln 6 Min. darin garen, Spinat kurz zusammenfallen lassen.',
+      'Mie-Nudeln nach Packung separat garen und in eine Schüssel geben.',
+      'Suppe darübergießen, Ei und Frühlingszwiebel daraufgeben.'
+    ] },
+  { id: 'fried-mie-tofu-broccoli', name: 'Gebratene Mie-Nudeln mit Tofu & Brokkoli', meal: 'dinner',
+    items: [{ foodId: 'mie-noodles-raw', g: 75 }, { foodId: 'tofu-firm', g: 150 }, { foodId: 'broccoli', g: 150 }, { foodId: 'carrot', g: 60 }, { foodId: 'soy-sauce', g: 15 }, { foodId: 'garlic', g: 4 }, { foodId: 'rapeseed-oil', g: 8 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 20,
+    steps: [
+      'Mie-Nudeln nach Packung garen und abgießen.',
+      'Tofu würfeln und im Öl 5–6 Min. knusprig braten.',
+      'Brokkoli in kleinen Röschen und Karotte in Scheiben zugeben, mit einem Schluck Wasser 5 Min. bissfest garen.',
+      'Knoblauch hacken, mit Nudeln und Sojasoße unterheben und 2 Min. bei hoher Hitze braten.'
+    ] },
+  { id: 'sweet-sour-tempeh', name: 'Süß-saurer Tempeh mit Ananas & Reis', meal: 'dinner',
+    items: [{ foodId: 'tempeh', g: 130 }, { foodId: 'rice-raw', g: 60 }, { foodId: 'pineapple', g: 100 }, { foodId: 'bell-pepper', g: 150 }, { foodId: 'onion', g: 40 }, { foodId: 'ketchup', g: 20 }, { foodId: 'soy-sauce', g: 10 }, { foodId: 'rapeseed-oil', g: 8 }],
+    tags: ['highprotein'],
+    time: 25,
+    steps: [
+      'Reis in der doppelten Menge Salzwasser 12–15 Min. garen.',
+      'Tempeh würfeln und im Öl 6 Min. goldbraun braten, herausnehmen.',
+      'Paprika und Zwiebel in Stücke schneiden und 5 Min. bei hoher Hitze braten.',
+      'Ananas, Ketchup, Sojasoße, einen Schuss Essig und etwas Wasser zugeben und 2 Min. einkochen.',
+      'Tempeh unterheben und mit dem Reis servieren.'
+    ] },
+  { id: 'broccoli-potato-bake', name: 'Brokkoli-Kartoffel-Auflauf mit Käse', meal: 'dinner',
+    items: [{ foodId: 'potato-raw', g: 250 }, { foodId: 'broccoli', g: 250 }, { foodId: 'egg', g: 110 }, { foodId: 'milk-15', g: 100 }, { foodId: 'gouda-light', g: 50 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 50,
+    steps: [
+      'Backofen auf 200 °C (Umluft 180 °C) vorheizen.',
+      'Kartoffeln in Scheiben schneiden und 8 Min. in Salzwasser vorkochen, Brokkoli in Röschen die letzten 3 Min. mitkochen.',
+      'Abgießen und in eine Auflaufform geben.',
+      'Eier mit Milch, Salz, Pfeffer und Muskat verquirlen und darübergießen, Käse darauf verteilen.',
+      '25 Min. backen, bis die Eimasse fest und der Käse goldbraun ist.'
+    ] },
+  { id: 'okonomiyaki', name: 'Okonomiyaki (japanischer Kohl-Pfannkuchen)', meal: 'dinner',
+    items: [{ foodId: 'white-cabbage', g: 200 }, { foodId: 'egg', g: 165 }, { foodId: 'flour', g: 45 }, { foodId: 'spring-onion', g: 20 }, { foodId: 'soy-sauce', g: 8 }, { foodId: 'mayonnaise-light', g: 15 }, { foodId: 'rapeseed-oil', g: 8 }],
+    tags: ['highprotein', 'günstig'],
+    time: 25,
+    steps: [
+      'Weißkohl sehr fein schneiden, Frühlingszwiebel in Ringe schneiden.',
+      'Eier, Mehl, Sojasoße und einen Schluck Wasser glatt rühren, Kohl und Frühlingszwiebel unterheben.',
+      'Öl erhitzen, Teig dick in die Pfanne geben und mit Deckel bei mittlerer Hitze 6–7 Min. braten.',
+      'Wenden und weitere 5–6 Min. braten, bis die Mitte durch ist.',
+      'Mit der Mayonnaise servieren.'
+    ] },
+  { id: 'peanut-stew-sweet-potato-tofu', name: 'Erdnuss-Eintopf mit Süßkartoffel & Tofu', meal: 'dinner',
+    items: [{ foodId: 'sweet-potato-raw', g: 200 }, { foodId: 'tofu', g: 150 }, { foodId: 'canned-tomatoes', g: 200 }, { foodId: 'kale', g: 80 }, { foodId: 'peanut-butter', g: 25 }, { foodId: 'onion', g: 50 }, { foodId: 'ginger', g: 5 }],
+    tags: ['highprotein', 'günstig', 'mealprep'],
+    time: 35,
+    steps: [
+      'Zwiebel und Ingwer hacken und mit einem Schluck Wasser 3 Min. andünsten.',
+      'Süßkartoffel würfeln und mit Tomaten und etwa 250 ml Wasser zugeben, mit Kreuzkümmel und Chili würzen und 10 Min. köcheln lassen.',
+      'Grünkohl klein schneiden, Tofu würfeln und beides 10 Min. mitgaren.',
+      'Erdnussbutter einrühren, 2 Min. ziehen lassen und salzen.'
+    ] },
+
+  // Snacks
+  { id: 'hummus-veggie-sticks', name: 'Hummus mit Gemüsesticks & Knäckebrot', meal: 'snack',
+    items: [{ foodId: 'hummus', g: 60 }, { foodId: 'carrot', g: 100 }, { foodId: 'bell-pepper', g: 75 }, { foodId: 'cucumber', g: 100 }, { foodId: 'knaeckebrot', g: 20 }],
+    tags: ['schnell', 'günstig'],
+    time: 7,
+    steps: [
+      'Karotte schälen, Paprika und Gurke waschen.',
+      'Alles in Stifte schneiden.',
+      'Mit Hummus und Knäckebrot servieren.'
+    ] },
+  { id: 'roasted-chickpeas', name: 'Knusprige Ofen-Kichererbsen', meal: 'snack',
+    items: [{ foodId: 'chickpeas-can', g: 200 }, { foodId: 'olive-oil', g: 5 }],
+    tags: ['günstig'],
+    time: 40,
+    steps: [
+      'Backofen auf 200 °C (Umluft 180 °C) vorheizen.',
+      'Kichererbsen abspülen und sehr gut trocken tupfen.',
+      'Mit Öl, Salz und Paprikapulver mischen und auf einem Blech verteilen.',
+      '30–35 Min. backen, zwischendurch wenden. Frisch sind sie am knusprigsten.'
+    ] },
+  { id: 'rice-cakes-pb-banana', name: 'Reiswaffeln mit Erdnussbutter & Banane', meal: 'snack',
+    items: [{ foodId: 'rice-cakes', g: 24 }, { foodId: 'peanut-butter', g: 25 }, { foodId: 'banana', g: 100 }],
+    tags: ['schnell', 'günstig'],
+    time: 3,
+    steps: [
+      'Reiswaffeln mit Erdnussbutter bestreichen.',
+      'Banane in Scheiben schneiden und darauflegen.',
+      'Gut 1–2 Std. vor dem Training.'
+    ] },
+  { id: 'protein-energy-balls', name: 'Protein-Energyballs mit Datteln & Erdnuss', meal: 'snack',
+    items: [{ foodId: 'oats', g: 30 }, { foodId: 'dates-dried', g: 30 }, { foodId: 'peanut-butter', g: 15 }, { foodId: 'whey-powder', g: 20 }],
+    tags: ['highprotein', 'schnell', 'günstig', 'mealprep'],
+    time: 15,
+    steps: [
+      'Datteln entsteinen, 5 Min. in warmem Wasser einweichen und abgießen.',
+      'Mit Haferflocken, Erdnussbutter und Whey fein mixen, bei Bedarf teelöffelweise Wasser zugeben.',
+      'Zu kleinen Kugeln rollen und 30 Min. kühlen. Halten gekühlt 5 Tage.'
+    ] },
+  { id: 'caprese-light', name: 'Tomate-Mozzarella light mit Basilikum', meal: 'snack',
+    items: [{ foodId: 'mozzarella-light', g: 125 }, { foodId: 'tomato', g: 150 }, { foodId: 'olive-oil', g: 5 }],
+    tags: ['highprotein', 'schnell'],
+    time: 5,
+    steps: [
+      'Tomate und Mozzarella in Scheiben schneiden.',
+      'Abwechselnd auf einen Teller legen.',
+      'Mit Öl beträufeln, salzen, pfeffern und mit Basilikum bestreuen.'
+    ] },
+  { id: 'protein-iced-coffee', name: 'Protein-Eiskaffee', meal: 'snack',
+    items: [{ foodId: 'coffee-black', g: 200 }, { foodId: 'milk-15', g: 200 }, { foodId: 'whey-powder', g: 30 }],
+    tags: ['highprotein', 'schnell'],
+    time: 5,
+    steps: [
+      'Kaffee kochen und ganz abkühlen lassen (in heißem Kaffee klumpt das Whey).',
+      'Milch und Whey im Shaker 30 Sek. schütteln.',
+      'Eiswürfel in ein Glas geben und mit Kaffee und Proteinmilch auffüllen.'
+    ] },
+  { id: 'skyr-dip-pita', name: 'Skyr-Knoblauch-Dip mit Gurke & Pita', meal: 'snack',
+    items: [{ foodId: 'skyr', g: 200 }, { foodId: 'cucumber', g: 150 }, { foodId: 'pita', g: 60 }, { foodId: 'garlic', g: 2 }, { foodId: 'olive-oil', g: 5 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 8,
+    steps: [
+      'Ein Drittel der Gurke raspeln und ausdrücken, den Rest in Stifte schneiden.',
+      'Knoblauch fein reiben und mit Skyr, geraspelter Gurke, Öl, Salz und Pfeffer verrühren.',
+      'Pita toasten, in Streifen schneiden und mit den Gurkenstiften dippen.'
+    ] },
+  { id: 'choc-banana-nicecream', name: 'Schoko-Bananen-Eis mit Skyr', meal: 'snack',
+    items: [{ foodId: 'banana', g: 150 }, { foodId: 'skyr', g: 150 }, { foodId: 'cocoa-powder', g: 8 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 5,
+    steps: [
+      'Banane in Scheiben schneiden und mind. 4 Std. einfrieren.',
+      'Mit Skyr und Kakao im Mixer cremig pürieren, zwischendurch umrühren.',
+      'Sofort essen oder 30 Min. nachfrieren.'
+    ] },
+  { id: 'protein-mug-cake', name: 'Protein-Tassenkuchen mit Kakao', meal: 'snack',
+    items: [{ foodId: 'oats', g: 30 }, { foodId: 'egg', g: 55 }, { foodId: 'whey-powder', g: 20 }, { foodId: 'cocoa-powder', g: 8 }, { foodId: 'milk-15', g: 60 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 5,
+    steps: [
+      'Haferflocken fein mixen.',
+      'In einer großen Tasse mit Ei, Whey, Kakao, Milch und einer Prise Backpulver glatt rühren.',
+      'In der Mikrowelle bei 700 W etwa 90 Sek. garen, bis die Mitte gestockt ist, sonst 15 Sek. weitergaren.',
+      '1 Min. abkühlen lassen.'
+    ] },
+  { id: 'smoked-tofu-mustard-bites', name: 'Räuchertofu-Würfel mit Senf & Radieschen', meal: 'snack',
+    items: [{ foodId: 'tofu-smoked', g: 125 }, { foodId: 'mustard', g: 15 }, { foodId: 'radish', g: 100 }],
+    tags: ['highprotein', 'schnell'],
+    time: 5,
+    steps: [
+      'Räuchertofu in mundgerechte Würfel schneiden.',
+      'Radieschen waschen und halbieren.',
+      'Zusammen mit dem Senf zum Dippen servieren.'
+    ] },
+  { id: 'kefir-strawberry-smoothie', name: 'Kefir-Erdbeer-Smoothie mit Hafer', meal: 'snack',
+    items: [{ foodId: 'kefir', g: 300 }, { foodId: 'strawberries', g: 150 }, { foodId: 'oats', g: 25 }, { foodId: 'whey-powder', g: 20 }],
+    tags: ['highprotein', 'schnell'],
+    time: 5,
+    steps: [
+      'Erdbeeren waschen und putzen.',
+      'Haferflocken 2 Min. im Kefir quellen lassen.',
+      'Erdbeeren und Whey zugeben und 45 Sek. cremig mixen.'
+    ] },
+  { id: 'protein-mango-lassi', name: 'Protein-Mango-Lassi', meal: 'snack',
+    items: [{ foodId: 'yogurt-15', g: 250 }, { foodId: 'mango', g: 120 }, { foodId: 'whey-isolate-powder', g: 20 }],
+    tags: ['highprotein', 'schnell'],
+    time: 5,
+    steps: [
+      'Mango schälen und würfeln.',
+      'Mit Joghurt, Whey-Isolat und einem Schluck kaltem Wasser cremig mixen.',
+      'Nach Geschmack mit Kardamom würzen.'
+    ] },
+  { id: 'frozen-skyr-bark', name: 'Gefrorene Skyr-Platte mit Himbeeren & Schokolade', meal: 'snack',
+    items: [{ foodId: 'skyr', g: 250 }, { foodId: 'honey', g: 10 }, { foodId: 'raspberries', g: 60 }, { foodId: 'dark-chocolate', g: 10 }],
+    tags: ['highprotein', 'schnell', 'mealprep'],
+    time: 8,
+    steps: [
+      'Skyr mit dem Honig verrühren und etwa 1 cm dick auf Backpapier streichen.',
+      'Himbeeren und gehackte Schokolade darauf verteilen.',
+      'Mind. 3 Std. einfrieren und in Stücke brechen. Vor dem Essen 5 Min. antauen lassen.'
+    ] },
+  { id: 'silken-choc-pudding', name: 'Veganer Schokopudding aus Seidentofu', meal: 'snack',
+    items: [{ foodId: 'silken-tofu', g: 250 }, { foodId: 'cocoa-powder', g: 12 }, { foodId: 'maple-syrup', g: 20 }, { foodId: 'soy-protein-powder', g: 15 }],
+    tags: ['highprotein', 'schnell', 'mealprep'],
+    time: 5,
+    steps: [
+      'Seidentofu abtropfen lassen.',
+      'Mit Kakao, Ahornsirup und Sojaprotein glatt pürieren.',
+      'Mind. 1 Std. kühlen, dann wird er schön fest.'
+    ] },
+  { id: 'pear-cottage-walnut', name: 'Birne mit Hüttenkäse & Walnüssen', meal: 'snack',
+    items: [{ foodId: 'pear', g: 170 }, { foodId: 'cottage-cheese', g: 150 }, { foodId: 'walnuts', g: 10 }],
+    tags: ['highprotein', 'schnell'],
+    time: 4,
+    steps: [
+      'Birne waschen und in Spalten schneiden.',
+      'Hüttenkäse dazugeben.',
+      'Walnüsse hacken, darüberstreuen und nach Geschmack mit Zimt würzen.'
+    ] },
+  { id: 'deviled-eggs-quark', name: 'Gefüllte Eier mit Senf-Quark', meal: 'snack',
+    items: [{ foodId: 'egg-boiled', g: 110 }, { foodId: 'magerquark', g: 60 }, { foodId: 'mustard', g: 5 }, { foodId: 'bell-pepper', g: 75 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 18,
+    steps: [
+      'Eier 9–10 Min. hart kochen, abschrecken und halbieren.',
+      'Eigelb herauslösen und mit Quark, Senf, Salz und Paprikapulver glatt rühren.',
+      'Creme in die Eihälften füllen.',
+      'Paprika in Streifen schneiden und dazu essen.'
+    ] },
+  { id: 'apple-peanut-quark-dip', name: 'Apfelspalten mit Erdnuss-Quark-Dip', meal: 'snack',
+    items: [{ foodId: 'apple', g: 150 }, { foodId: 'magerquark', g: 150 }, { foodId: 'peanut-powder', g: 15 }],
+    tags: ['highprotein', 'schnell', 'günstig'],
+    time: 5,
+    steps: [
+      'Erdnusspulver mit Quark und einem Schluck Wasser cremig rühren.',
+      'Apfel waschen und in Spalten schneiden.',
+      'Mit dem Dip servieren, nach Geschmack Zimt darüberstreuen.'
+    ] }
 ];
 
 // Ernährungsweise der Gerichte wird aus den Zutaten berechnet (diet: 'vegan'|'vegetarian'|'fish'|'meat');
@@ -897,7 +2199,7 @@ export const MEAL_IDEAS = RAW_IDEAS.map((idea) => {
   const tags = idea.tags.filter((t) => t !== 'vegetarisch' && t !== 'vegan');
   if (diet === 'vegan') tags.push('vegan');
   else if (diet === 'vegetarian') tags.push('vegetarisch');
-  return { ...idea, diet, tags };
+  return { portions: 1, ...idea, diet, tags };
 });
 
 // ---------- Hilfsfunktionen ----------
@@ -1086,14 +2388,32 @@ function ideaWithTotals(idea) {
     return { foodId, g, name: food ? food.name : foodId, ...n };
   });
   const { known, ...totals } = sumNutrition(items);
-  return { ...idea, items, tags: [...idea.tags], totals };
+  return { ...idea, items, tags: [...idea.tags], steps: [...idea.steps], totals };
 }
+
+/** Eine Idee per id: { id, name, meal, items (mit Nährwerten), tags, diet, time, portions, steps, totals } oder null. */
+export function findIdea(id) {
+  const idea = MEAL_IDEAS.find((i) => i.id === id);
+  return idea ? ideaWithTotals(idea) : null;
+}
+
+// Stabile Zufallszahl 0–1 aus einem Text (FNV-1a mit Nachmischung).
+function hash01(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+const ROTATE_SPREAD = 30; // Ideen bis zu so viele Punkte auseinander dürfen bei rotate die Plätze tauschen
 
 /**
  * Bewertet Ideen danach, wie gut sie die Protein-Lücke füllen, ohne das kcal-Budget zu sprengen.
  * diet: 'omnivore'|'pescetarian'|'vegetarian'|'vegan' (leer = alle).
+ * rotate: z. B. ISO-Datum – mischt ähnlich gut bewertete Ideen, pro Wert immer gleich (leer = streng nach Bewertung).
  */
-export function ideasFor({ proteinLeft = null, kcalLeft = null, meal = null, limit = Infinity, diet = null } = {}) {
+export function ideasFor({ proteinLeft = null, kcalLeft = null, meal = null, limit = Infinity, diet = null, rotate = null } = {}) {
   const pLeft = proteinLeft == null || !Number.isFinite(Number(proteinLeft)) ? null : Number(proteinLeft);
   const kLeft = kcalLeft == null || !Number.isFinite(Number(kcalLeft)) ? null : Number(kcalLeft);
 
@@ -1126,6 +2446,7 @@ export function ideasFor({ proteinLeft = null, kcalLeft = null, meal = null, lim
       return { ...withTotals, fits, score: Math.round(score * 10) / 10 };
     });
 
-  list.sort((a, b) => b.score - a.score || a.totals.kcal - b.totals.kcal);
+  const rank = new Map(list.map((i) => [i.id, i.score + (rotate ? hash01(`${rotate}|${i.id}`) * ROTATE_SPREAD : 0)]));
+  list.sort((a, b) => rank.get(b.id) - rank.get(a.id) || a.totals.kcal - b.totals.kcal);
   return Number.isFinite(limit) ? list.slice(0, Math.max(0, limit)) : list;
 }

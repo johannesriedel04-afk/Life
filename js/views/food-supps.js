@@ -1,5 +1,5 @@
 // Essen-Insights: Supplements – Tageskarte zum Abhaken, Verwaltung (Katalog oder frei),
-// Dosis-Prüfung (EFSA/BfR) und 30-Tage-Einnahme-Kalender.
+// Dosis-Prüfung und 30-Tage-Einnahme-Kalender.
 //
 // Exporte:
 //   mountSuppsCard(el, { date })  → cleanup
@@ -162,8 +162,7 @@ function catalogInfoHTML(cat, diet) {
     ${cat.hint ? `<p class="fx-text">${esc(cat.hint)}</p>` : ''}
     ${vegRelevant ? `<div class="fx-note">${icon('leaf', { size: 16 })}<span><b>Für ${esc(DIET_WORD[diet])}:</b> ${esc(cat.vegNote)}</span></div>` : ''}
     ${rows.length ? `<div class="fx-ref-rows">${rows.map(([k, v, note]) => `
-      <div class="fx-ref-row"><div class="fx-ref-k">${esc(k)}</div><div class="fx-ref-v num">${esc(v)}</div>${note ? `<div class="fx-ref-note">${esc(note)}</div>` : ''}</div>`).join('')}</div>` : ''}
-    ${cat.source ? `<p class="fx-source">Quelle: ${esc(cat.source)}</p>` : ''}`;
+      <div class="fx-ref-row"><div class="fx-ref-k">${esc(k)}</div><div class="fx-ref-v num">${esc(v)}</div>${note ? `<div class="fx-ref-note">${esc(note)}</div>` : ''}</div>`).join('')}</div>` : ''}`;
 }
 
 // ---------- Tageskarte ----------
@@ -457,7 +456,7 @@ export function openSuppsManager() {
           <div class="empty">
             <span class="empty-icon">${icon('pill', { size: 28 })}</span>
             <div class="empty-title">Noch keine Supplements</div>
-            <div class="empty-text">Füg hinzu, was du nimmst. Die App prüft die Tagesmenge gegen offizielle Höchstwerte.</div>
+            <div class="empty-text">Füg hinzu, was du nimmst. Die App prüft die Tagesmenge gegen übliche Höchstwerte.</div>
           </div>`}
         ${paused.length ? `
           <div class="fx-sub-head">Pausiert</div>
@@ -470,7 +469,7 @@ export function openSuppsManager() {
               <span class="li-main"><span class="li-title">${esc(s.name)}</span><span class="li-sub wrap">${esc(s.vegNote || s.hint)}</span></span>
               <button type="button" class="btn sm" data-act="add-cat" data-cat="${esc(s.id)}" aria-label="${esc(`${s.name} hinzufügen`)}">${icon('plus', { size: 16 })}</button>
             </div>`).join('')}</div>` : ''}
-        <p class="fx-source fx-mt">Orientierung nach EFSA, BfR und DGE – keine Therapieempfehlung. Bei Beschwerden oder Medikamenten ärztlich abklären.</p>`;
+        <p class="fx-source fx-mt">Nur zur Orientierung – keine Therapieempfehlung. Bei Beschwerden oder Medikamenten ärztlich abklären.</p>`;
     }
 
     function schedule() {

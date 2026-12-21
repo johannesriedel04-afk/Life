@@ -1,8 +1,9 @@
 // Zentrale Datenhaltung über localStorage (mit In-Memory-Fallback).
 // Einziger Ort, an dem localStorage benutzt werden darf.
 import { computeGoals } from './goals.js';
+import { compress, decompress } from './lz.js';
 
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '3.0.0';
 export const SCHEMA_VERSION = 2;
 export const BACKUP_VERSION = 2;
 
@@ -10,6 +11,20 @@ const PREFIX = 'la.v1.';
 const SETTINGS_KEY = PREFIX + 'settings';
 const CORRUPT_SUFFIX = '.corrupt';
 const COLL_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * Jahres-Archive: Diese Collections wachsen jeden Tag. Alte Einträge liegen komprimiert unter
+ * 'la.v1.<coll>@<JJJJ>', alles Aktuelle wie bisher unter 'la.v1.<coll>'. Im Speicher ist beides eine Liste.
+ */
+// Kleine zuerst: Ist fast alles voll, schaffen sie beim Umzug den Platz für die großen.
+const ARCHIVE_COLLS = new Set(['planSlots', 'events', 'suppLog', 'transactions', 'workouts', 'foodLog']);
+const ARCHIVE_KEY_RE = /^([A-Za-z][A-Za-z0-9_]{0,63})@(\d{4})$/;
+const ARCHIVE_AFTER_DAYS = 120;
+const ARCHIVE_AFTER_DAYS_TIGHT = 45;  // wenn der Platz knapp wird; nichts Jüngeres kommt je ins Archiv
+const ARCHIVE_MIN_CHARS = 40000;      // erst umziehen, wenn sich das Neuschreiben lohnt
+const TIGHT_SHARE = 0.6;
+/** Vorsichtige Annahme: 5 MB bei 2 Byte pro Zeichen (Safari erlaubt mindestens das). */
+const LIMIT_BYTES = 5 * 1024 * 1024;
 
 /** Alle Collections aus dem Architektur-Vertrag (V1 + V2). */
 export const COLLECTIONS = [
@@ -80,14 +95,17 @@ function createMemoryStorage() {
 }
 
 function detectStorage() {
+  let ls = null;
   try {
-    const ls = globalThis.localStorage;
+    ls = globalThis.localStorage;
     if (!ls) return { storage: createMemoryStorage(), persistent: false };
     const probe = PREFIX + '__probe';
     ls.setItem(probe, '1');
     ls.removeItem(probe);
     return { storage: ls, persistent: true };
   } catch (e) {
+    // Randvoll, aber lesbar: Die Daten sind da – sonst stünde der Nutzer vor einer leeren App.
+    try { if (ls && isQuotaError(e) && ls.length > 0) return { storage: ls, persistent: true }; } catch (e2) { /* nicht lesbar */ }
     return { storage: createMemoryStorage(), persistent: false };
   }
 }
@@ -103,9 +121,36 @@ const subscribers = new Map();  // coll|'*' → Set<cb>
 const errorListeners = new Set();
 let lastErrorAt = 0;
 
-const clone = typeof globalThis.structuredClone === 'function'
-  ? (v) => globalThis.structuredClone(v)
-  : (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+/**
+ * Tiefe Kopie. Einfache JSON-Objekte (praktisch alles hier) werden direkt kopiert – bei zehntausenden
+ * Einträgen um ein Vielfaches schneller als structuredClone; alles andere geht weiter dorthin.
+ */
+function clone(v) {
+  if (typeof v !== 'object' || v === null) {
+    if (typeof v === 'function' || typeof v === 'symbol') return cloneOther(v);
+    return v;
+  }
+  if (Array.isArray(v)) {
+    const out = new Array(v.length);
+    for (let i = 0; i < v.length; i++) out[i] = clone(v[i]);
+    return out;
+  }
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return cloneOther(v);
+  const out = {};
+  const keys = Object.keys(v);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (k !== '__proto__') out[k] = clone(v[k]);
+  }
+  return out;
+}
+
+function cloneOther(v) {
+  return typeof globalThis.structuredClone === 'function'
+    ? globalThis.structuredClone(v)
+    : JSON.parse(JSON.stringify(v));
+}
 
 function assertColl(coll) {
   if (typeof coll !== 'string' || !COLL_RE.test(coll) || coll === 'settings') {
@@ -135,7 +180,6 @@ function isQuotaError(e) {
 }
 
 function emitError(type, coll, error) {
-  const now = Date.now();
   const detail = {
     type,
     coll,
@@ -144,24 +188,35 @@ function emitError(type, coll, error) {
       ? 'Speicher voll – die letzte Änderung konnte nicht dauerhaft gespeichert werden.'
       : 'Speichern fehlgeschlagen – die Änderung gilt nur bis zum Neuladen.'
   };
+  const now = Date.now();
+  const quiet = now - lastErrorAt < 1500;
+  if (!quiet) lastErrorAt = now;
+  sendError(detail, quiet);
+}
+
+function sendError(detail, quiet = false) {
   errorListeners.forEach((cb) => { try { cb(detail); } catch (e) { /* Listener-Fehler ignorieren */ } });
-  if (now - lastErrorAt < 1500) return;
-  lastErrorAt = now;
+  if (!quiet) emitWindowEvent('store:error', detail);
+}
+
+/** → null, wenn geschrieben, sonst der Fehler. */
+function tryWrite(key, value) {
   try {
-    if (typeof globalThis.dispatchEvent === 'function' && typeof globalThis.CustomEvent === 'function') {
-      globalThis.dispatchEvent(new CustomEvent('store:error', { detail }));
-    }
-  } catch (e) { /* Umgebung ohne Events */ }
+    storage.setItem(key, value);
+    return null;
+  } catch (e) {
+    return e || new Error('Schreiben fehlgeschlagen');
+  }
+}
+
+function reportWriteError(error, coll) {
+  emitError(isQuotaError(error) ? 'quota' : 'write', coll, error);
 }
 
 function writeRaw(key, value, coll) {
-  try {
-    storage.setItem(key, value);
-    return true;
-  } catch (e) {
-    emitError(isQuotaError(e) ? 'quota' : 'write', coll, e);
-    return false;
-  }
+  const error = tryWrite(key, value);
+  if (error) reportWriteError(error, coll);
+  return !error;
 }
 
 function removeRaw(key) {
@@ -172,33 +227,321 @@ function sanitizeArray(arr) {
   return arr.filter((o) => isPlainObject(o) && typeof o.id === 'string' && o.id);
 }
 
-function load(coll) {
-  if (cache.has(coll)) return cache.get(coll);
+/** Aktueller Teil einer Collection (unkomprimiert), sortiert. */
+function readCurrent(coll) {
   const key = PREFIX + coll;
   const raw = readRaw(key);
-  let list = [];
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        list = sanitizeArray(parsed);
-      } else {
-        throw new Error('Kein Array');
-      }
-    } catch (e) {
-      // Kaputte Daten sichern statt still zu überschreiben.
-      if (readRaw(key + CORRUPT_SUFFIX) === null) writeRaw(key + CORRUPT_SUFFIX, raw, coll);
-      list = [];
-    }
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) throw new Error('Kein Array');
+    return sanitizeArray(parsed).sort(byCreated);
+  } catch (e) {
+    // Kaputte Daten sichern statt still zu überschreiben.
+    if (readRaw(key + CORRUPT_SUFFIX) === null) writeRaw(key + CORRUPT_SUFFIX, raw, coll);
+    return [];
   }
-  list.sort(byCreated);
+}
+
+function load(coll) {
+  if (cache.has(coll)) return cache.get(coll);
+  const list = ARCHIVE_COLLS.has(coll) ? loadWithArchives(coll) : readCurrent(coll);
   cache.set(coll, list);
   return list;
 }
 
+/**
+ * Einträge ab einem Datum. Solange nur Aktuelles gefragt ist (Startseite, heutiger Tag), müssen die
+ * Archive nicht entpackt werden. Maßgeblich ist das jüngste archivierte Datum, nicht die Uhr: Ging sie
+ * beim Umzug falsch, liegen auch neuere Einträge im Archiv.
+ */
+function loadSince(coll, fromIso) {
+  if (cache.has(coll) || !ARCHIVE_COLLS.has(coll)) return load(coll);
+  return isISO(fromIso) && fromIso > archivedUntil(coll) ? diskState(coll).hot : load(coll);
+}
+
+/** → true, wenn dauerhaft gespeichert. */
 function persist(coll) {
-  const list = cache.get(coll) || [];
-  return writeRaw(PREFIX + coll, JSON.stringify(list), coll);
+  if (!ARCHIVE_COLLS.has(coll)) return writeRaw(PREFIX + coll, JSON.stringify(cache.get(coll) || []), coll);
+  const error = saveWithArchives(coll);
+  if (error) reportWriteError(error, coll);
+  return !error;
+}
+
+// ---------- Jahres-Archive ----------
+
+/**
+ * coll → was gerade wirklich im localStorage liegt:
+ *   hot     Einträge im aktuellen Key
+ *   years   Jahr → Einträge im Archiv           (null, solange die Archive nicht gelesen wurden)
+ *   home    id → Jahr, in dem der gültige Eintrag liegt
+ *   frozen  defekte Archivjahre – werden nie wieder angefasst
+ *   maxDate jüngstes archiviertes Datum
+ *   until   dasselbe, ohne die Archive zu entpacken (null = noch nicht ermittelt)
+ * Einträge im Cache werden nie verändert, sondern ersetzt. Deshalb genügt der Vergleich der
+ * Objekt-Referenzen, um zu wissen, welche Teile neu geschrieben werden müssen.
+ */
+const disk = new Map();
+
+const archiveKey = (coll, year) => `${PREFIX}${coll}@${year}`;
+const updatedOf = (o) => Number(o.updatedAt) || 0;
+/** Zeitstempel für eine Änderung: immer neuer als der alte Stand, auch wenn die Uhr zurückgestellt wurde. */
+const laterThan = (o) => Math.max(Date.now(), updatedOf(o) + 1);
+
+function newDiskState(hot = []) {
+  return { hot, years: null, home: new Map(), frozen: new Set(), maxDate: '', until: null };
+}
+
+function diskState(coll) {
+  if (!disk.has(coll)) disk.set(coll, newDiskState(readCurrent(coll)));
+  return disk.get(coll);
+}
+
+function forget(coll) {
+  cache.delete(coll);
+  disk.delete(coll);
+}
+
+/** Archivjahr eines Eintrags oder '' (zu neu, ohne Datum, laufendes Workout). */
+function archiveYear(coll, o, limitIso) {
+  if (!isISO(o.date) || o.date > limitIso) return '';
+  if (coll === 'workouts' && !(Number(o.endedAt) > 0)) return '';
+  return o.date.slice(0, 4);
+}
+
+function sameItems(a, b) {
+  return a.length === b.length && a.every((o, i) => o === b[i]);
+}
+
+function pushTo(map, key, value) {
+  if (map.has(key)) map.get(key).push(value);
+  else map.set(key, [value]);
+}
+
+function archiveYearsOf(coll) {
+  return allPrefixedKeys()
+    .map((k) => ARCHIVE_KEY_RE.exec(k.slice(PREFIX.length)))
+    .filter((m) => m && m[1] === coll)
+    .map((m) => m[2])
+    .sort();
+}
+
+// Aufbau eines Archivs: komprimierter Text + jüngstes Datum darin (JJJJ-MM-TT, unkomprimiert).
+const packedDate = (raw) => (raw && isISO(raw.slice(-10)) ? raw.slice(-10) : '');
+const unpackArchive = (raw) => decompress(packedDate(raw) ? raw.slice(0, -10) : raw);
+
+/** Jüngstes Datum in den Archiven einer Collection ('' = keine Archive). */
+function archivedUntil(coll) {
+  const d = diskState(coll);
+  if (d.until === null) {
+    d.until = archiveYearsOf(coll)
+      .map((year) => packedDate(readRaw(archiveKey(coll, year))) || '9999-99-99') // unbekannt → lieber alles laden
+      .reduce((max, date) => (date > max ? date : max), '');
+  }
+  return d.until;
+}
+
+const ARCHIVE_LABELS = {
+  planSlots: 'Trainingsplan', events: 'Kalender', suppLog: 'Supplemente', transactions: 'Finanzen', workouts: 'Training', foodLog: 'Ernährung'
+};
+const damageReported = new Set();
+const damageQueue = [];
+
+/** Beschädigtes Archivjahr einmalig melden (gesammelt und erst, wenn die Oberfläche zuhört). */
+function reportDamage(coll, year) {
+  const label = `${ARCHIVE_LABELS[coll] || coll} ${year}`;
+  if (damageReported.has(label)) return;
+  damageReported.add(label);
+  damageQueue.push(label);
+  if (damageQueue.length > 1) return;
+  setTimeout(() => {
+    const what = damageQueue.splice(0).join(', ');
+    sendError({
+      type: 'archive',
+      coll,
+      error: null,
+      message: `Ältere Einträge sind beschädigt und fehlen in der Anzeige (${what}). Wenn du ein Backup hast, importiere es mit „Zusammenführen“.`
+    });
+  }, 0);
+}
+
+/** → Einträge | null, wenn das Archiv defekt ist (Rohtext wird zusätzlich unter '.corrupt' gesichert). */
+function readArchive(coll, year) {
+  const key = archiveKey(coll, year);
+  const raw = readRaw(key);
+  try {
+    const parsed = JSON.parse(unpackArchive(raw));
+    if (!Array.isArray(parsed)) throw new Error('Kein Array');
+    return sanitizeArray(parsed);
+  } catch (e) {
+    // Die Kopie ist nur eine zweite Sicherung: Das Original bleibt ohnehin unangetastet.
+    // Sie merkt sich zugleich, dass der Nutzer schon Bescheid weiß.
+    const copy = readRaw(key + CORRUPT_SUFFIX);
+    if (raw === null || copy !== raw) reportDamage(coll, year);
+    if (raw !== null && copy === null) tryWrite(key + CORRUPT_SUFFIX, raw);
+    console.warn('Archiv beschädigt:', key);
+    return null;
+  }
+}
+
+/** Schreibt ein Jahr und prüft es (vorher Rundlauf, danach zurücklesen). → null | Fehler */
+function writeArchive(coll, year, items) {
+  const key = archiveKey(coll, year);
+  let packed;
+  try {
+    const text = JSON.stringify(items);
+    packed = compress(text);
+    if (decompress(packed) !== text) throw new Error('Archiv-Prüfung fehlgeschlagen');
+    packed += items.reduce((max, o) => (o.date > max ? o.date : max), '');
+  } catch (e) {
+    return e;
+  }
+  const before = readRaw(key);
+  const error = tryWrite(key, packed);
+  if (error) return error;
+  if (readRaw(key) === packed) return null;
+  if (before === null) removeRaw(key);
+  else tryWrite(key, before);
+  return new Error('Archiv konnte nicht zurückgelesen werden');
+}
+
+function setYear(d, year, items) {
+  (d.years.get(year) || []).forEach((o) => { if (d.home.get(o.id) === year) d.home.delete(o.id); });
+  if (items.length) d.years.set(year, items);
+  else d.years.delete(year);
+  items.forEach((o) => {
+    d.home.set(o.id, year);
+    if (o.date > d.maxDate) d.maxDate = o.date;
+  });
+}
+
+function loadWithArchives(coll) {
+  const d = diskState(coll);
+  d.years = new Map();
+  const years = archiveYearsOf(coll);
+  if (!years.length) return d.hot.slice();
+
+  // Doppelte (nach einem abgebrochenen Umzug): höheres updatedAt gewinnt, bei Gleichstand der aktuelle Key.
+  const archived = new Map();
+  years.forEach((year) => {
+    const items = readArchive(coll, year);
+    if (!items) { d.frozen.add(year); return; }
+    d.years.set(year, items);
+    items.forEach((o) => {
+      if (o.date > d.maxDate) d.maxDate = o.date;
+      const other = archived.get(o.id);
+      if (other && updatedOf(other) > updatedOf(o)) return;
+      archived.set(o.id, o);
+      d.home.set(o.id, year);
+    });
+  });
+  const current = d.hot.filter((o) => !(archived.has(o.id) && updatedOf(archived.get(o.id)) > updatedOf(o)));
+  current.forEach((o) => { archived.delete(o.id); d.home.delete(o.id); });
+  return Array.from(archived.values()).concat(current).sort(byCreated);
+}
+
+/**
+ * Schreibt den aktuellen Teil und nur die geänderten Archivjahre. Reihenfolge: erst der aktuelle Key
+ * (nimmt Einträge auf, die ein Archiv verlassen), dann die Archive. → null | Fehler
+ */
+function saveWithArchives(coll) {
+  const list = load(coll);
+  const d = diskState(coll);
+  const tight = isoDaysAgo(ARCHIVE_AFTER_DAYS_TIGHT);
+  const limit = d.maxDate > tight ? d.maxDate : tight; // auch bei falsch gestellter Uhr bleibt Archiviertes, wo es ist
+  const hot = [];
+  const next = new Map();
+  list.forEach((o) => {
+    const year = d.home.get(o.id);
+    if (year !== undefined && archiveYear(coll, o, limit) === year) pushTo(next, year, o);
+    else hot.push(o);
+  });
+
+  if (!sameItems(d.hot, hot)) {
+    const error = tryWrite(PREFIX + coll, JSON.stringify(hot));
+    if (error) return error;
+    d.hot = hot;
+  }
+  // Was im aktuellen Key steht, darf ihn nur noch über archiveOld verlassen (erst Archiv, dann kürzen).
+  hot.forEach((o) => d.home.delete(o.id));
+  for (const year of new Set([...d.years.keys(), ...next.keys()])) {
+    const items = next.get(year) || [];
+    if (sameItems(d.years.get(year) || [], items)) continue;
+    const error = items.length ? writeArchive(coll, year, items) : null;
+    if (error) {
+      // Archiv nicht schreibbar → Jahr zurück in den aktuellen Key, damit die Änderung trotzdem sicher ist.
+      const merged = d.hot.concat(items).sort(byCreated);
+      if (tryWrite(PREFIX + coll, JSON.stringify(merged))) return error;
+      d.hot = merged;
+      items.forEach((o) => d.home.delete(o.id));
+    }
+    if (error || !items.length) removeRaw(archiveKey(coll, year));
+    setYear(d, year, error ? [] : items);
+  }
+  return null;
+}
+
+/**
+ * Umzug alter Einträge aus dem aktuellen Key ins Archiv. Der aktuelle Key wird erst gekürzt, wenn das
+ * Archiv geschrieben und geprüft ist; ein Abbruch dazwischen hinterlässt höchstens Doppelte.
+ */
+function archiveOld(coll, limitIso, minChars) {
+  const d = diskState(coll);
+  const old = d.hot.filter((o) => archiveYear(coll, o, limitIso));
+  if (!old.length || (minChars && JSON.stringify(old).length < minChars)) return;
+  load(coll); // Archive müssen bekannt sein
+
+  const groups = new Map();
+  old.forEach((o) => {
+    const year = o.date.slice(0, 4);
+    if (!d.frozen.has(year)) pushTo(groups, year, o);
+  });
+  groups.forEach((group, year) => {
+    // Liegt im Archiv schon ein neuerer Stand (home), ist der im aktuellen Key überholt.
+    const items = group.filter((o) => !d.home.has(o.id));
+    // Überholte Doppelte (home zeigt woandershin) fallen hier weg, sonst gälten sie danach wieder als aktuell.
+    const merged = (d.years.get(year) || []).filter((o) => d.home.get(o.id) === year).concat(items).sort(byCreated);
+    if (items.length) {
+      if (writeArchive(coll, year, merged)) return;
+      setYear(d, year, merged);
+    }
+    const gone = new Set(group);
+    const rest = d.hot.filter((o) => !gone.has(o));
+    if (tryWrite(PREFIX + coll, JSON.stringify(rest))) return;
+    d.hot = rest;
+  });
+}
+
+/** Gebündelter Umzug nach dem Start: eine Collection nach der anderen, damit nichts ruckelt. */
+function scheduleArchiving(delay) {
+  const queue = Array.from(ARCHIVE_COLLS);
+  const step = () => {
+    const coll = queue.shift();
+    if (!coll) return;
+    try {
+      const days = storageBytes() > LIMIT_BYTES * TIGHT_SHARE ? ARCHIVE_AFTER_DAYS_TIGHT : ARCHIVE_AFTER_DAYS;
+      archiveOld(coll, isoDaysAgo(days), ARCHIVE_MIN_CHARS);
+    } catch (e) {
+      console.warn('Archivieren übersprungen:', coll, e);
+    }
+    setTimeout(step, 50);
+  };
+  setTimeout(step, delay);
+}
+
+/** Import: Liste übernehmen, neue alte Einträge gehen direkt ins Archiv (große Backups passen sonst nicht). */
+function saveImported(coll, list) {
+  if (ARCHIVE_COLLS.has(coll)) {
+    const known = new Set(load(coll).map((o) => o.id));
+    const d = diskState(coll);
+    const limit = isoDaysAgo(ARCHIVE_AFTER_DAYS_TIGHT);
+    list.forEach((o) => {
+      const year = known.has(o.id) ? '' : archiveYear(coll, o, limit);
+      if (year && !d.frozen.has(year)) d.home.set(o.id, year);
+    });
+  }
+  cache.set(coll, list);
+  return persist(coll);
 }
 
 function notify(coll) {
@@ -258,6 +601,11 @@ function allPrefixedKeys() {
     }
   } catch (e) { /* ignorieren */ }
   return keys;
+}
+
+/** Belegung in Bytes (UTF-16). */
+function storageBytes() {
+  return allPrefixedKeys().reduce((sum, k) => sum + (k.length + (readRaw(k) || '').length) * 2, 0);
 }
 
 function randomPart(len) {
@@ -337,6 +685,11 @@ function parseBackup(input) {
   };
 }
 
+/** Keys defekter Archive in einem Schnappschuss (Key → Rohtext). */
+function damagedArchives(snapshot) {
+  return Array.from(snapshot.keys()).filter((k) => ARCHIVE_KEY_RE.test(k.slice(PREFIX.length)) && unpackArchive(snapshot.get(k)) === null);
+}
+
 // ---------- Settings-Patch (intern) ----------
 
 function applySettingsPatch(patch) {
@@ -378,6 +731,10 @@ function isISO(v) {
 function localISO(ms) {
   const d = new Date(Number(ms));
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function isoDaysAgo(days) {
+  return localISO(Date.now() - days * 86400000);
 }
 
 function localHHMM(ms) {
@@ -668,7 +1025,7 @@ export const store = {
     const idx = list.findIndex((o) => o.id === id);
     if (idx === -1) return null;
     const { id: _ignoredId, createdAt: _ignoredCreated, ...rest } = isPlainObject(patch) ? patch : {};
-    const next = { ...list[idx], ...clone(rest), id: list[idx].id, createdAt: list[idx].createdAt, updatedAt: Date.now() };
+    const next = { ...list[idx], ...clone(rest), id: list[idx].id, createdAt: list[idx].createdAt, updatedAt: laterThan(list[idx]) };
     list[idx] = next;
     persist(coll);
     notify(coll);
@@ -682,12 +1039,11 @@ export const store = {
     const list = load(coll);
     const index = new Map(list.map((o, i) => [o.id, i]));
     const out = [];
-    const now = Date.now();
     (Array.isArray(patches) ? patches : []).forEach((p) => {
       if (!isPlainObject(p) || !index.has(p.id)) return;
       const i = index.get(p.id);
       const { id: _ignoredId, createdAt: _ignoredCreated, ...rest } = p;
-      list[i] = { ...list[i], ...clone(rest), id: list[i].id, createdAt: list[i].createdAt, updatedAt: now };
+      list[i] = { ...list[i], ...clone(rest), id: list[i].id, createdAt: list[i].createdAt, updatedAt: laterThan(list[i]) };
       out.push(list[i]);
     });
     if (!out.length) return [];
@@ -772,12 +1128,12 @@ export const store = {
 
   byDate(coll, iso) {
     assertColl(coll);
-    return load(coll).filter((o) => o.date === iso).map(clone);
+    return loadSince(coll, iso).filter((o) => o.date === iso).map(clone);
   },
 
   between(coll, fromIso, toIso) {
     assertColl(coll);
-    return load(coll)
+    return loadSince(coll, fromIso)
       .filter((o) => typeof o.date === 'string' && o.date >= fromIso && o.date <= toIso)
       .map(clone);
   },
@@ -862,8 +1218,10 @@ export const store = {
 
     const previous = new Map();
     allPrefixedKeys().forEach((k) => previous.set(k, readRaw(k)));
+    const prevCache = new Map(cache);
     const prevSettings = settingsCache;
 
+    if (mode === 'merge') ARCHIVE_COLLS.forEach((coll) => archiveOld(coll, isoDaysAgo(ARCHIVE_AFTER_DAYS_TIGHT), 0)); // Platz schaffen
     const nextColls = {};
     let added = 0;
     let updated = 0;
@@ -897,12 +1255,19 @@ export const store = {
     // Schreiben; bei Fehler alles zurückrollen.
     let ok = true;
     if (mode === 'replace') {
+      cache.clear();
+      disk.clear();
       allPrefixedKeys().forEach((k) => {
         if (!k.endsWith(CORRUPT_SUFFIX)) removeRaw(k);
       });
+      // Defekte Archive bleiben als '.corrupt' erhalten – auch wenn vorher kein Platz für die Kopie war.
+      damagedArchives(previous).forEach((k) => {
+        if (!previous.has(k + CORRUPT_SUFFIX) && tryWrite(k + CORRUPT_SUFFIX, previous.get(k))) ok = false;
+      });
     }
     for (const coll of Object.keys(nextColls)) {
-      if (!writeRaw(PREFIX + coll, JSON.stringify(nextColls[coll]), coll)) { ok = false; break; }
+      if (!ok) break;
+      ok = saveImported(coll, nextColls[coll]);
     }
     let nextSettings = loadSettings();
     if (ok && mode === 'replace') {
@@ -915,18 +1280,29 @@ export const store = {
     }
 
     if (!ok) {
+      // Aktuelle Keys vor den Archiven zurückschreiben und Platz nur freigeben, wenn es sonst nicht passt:
+      // Wird die App mittendrin beendet, darf nichts fehlen.
+      const isArchive = (k) => Number(ARCHIVE_KEY_RE.test(k.slice(PREFIX.length)));
+      const order = Array.from(previous.keys()).filter((k) => previous.get(k) !== null).sort((a, b) => isArchive(a) - isArchive(b));
+      const writeBack = () => order.every((k) => readRaw(k) === previous.get(k) || !tryWrite(k, previous.get(k)));
+      let restored = writeBack();
       allPrefixedKeys().forEach((k) => { if (!previous.has(k)) removeRaw(k); });
-      previous.forEach((v, k) => { if (v !== null) { try { storage.setItem(k, v); } catch (e) { /* ignorieren */ } } });
+      if (!restored) restored = writeBack();
+      if (!restored) {
+        allPrefixedKeys().forEach((k) => { if (readRaw(k) !== previous.get(k)) removeRaw(k); });
+        writeBack();
+      }
+      cache.clear();
+      disk.clear();
+      prevCache.forEach((list, coll) => { load(coll); cache.set(coll, list); });
       settingsCache = prevSettings;
       throw new Error('Nicht genug Speicherplatz für dieses Backup.');
     }
 
-    const touched = new Set([...cache.keys(), ...Object.keys(nextColls)]);
-    cache.clear();
+    const touched = new Set([...prevCache.keys(), ...cache.keys()]);
     if (mode === 'replace') {
       COLLECTIONS.forEach((c) => touched.add(c));
     }
-    Object.keys(nextColls).forEach((coll) => cache.set(coll, nextColls[coll]));
     settingsCache = nextSettings;
 
     touched.forEach((coll) => notify(coll));
@@ -947,6 +1323,7 @@ export const store = {
     const names = storedCollections();
     allPrefixedKeys().forEach((k) => removeRaw(k));
     cache.clear();
+    disk.clear();
     settingsCache = null;
     names.forEach((coll) => notify(coll));
     notify('settings');
@@ -984,22 +1361,18 @@ export const store = {
     return created;
   },
 
-  /** Ungefähre Speicherbelegung in Bytes (UTF-16) und Anzahl Einträge. */
+  /** Ungefähre Speicherbelegung: Bytes (UTF-16), Anzahl Einträge, angenommenes Limit und Prozent davon. */
   usage() {
-    let bytes = 0;
-    allPrefixedKeys().forEach((k) => {
-      const v = readRaw(k) || '';
-      bytes += (k.length + v.length) * 2;
-    });
-    let items = 0;
-    storedCollections().forEach((coll) => { items += load(coll).length; });
-    return { bytes, items };
+    const bytes = storageBytes();
+    const items = storedCollections().reduce((sum, coll) => sum + load(coll).length, 0);
+    return { bytes, items, limitBytes: LIMIT_BYTES, percent: Math.min(100, Math.round((bytes / LIMIT_BYTES) * 100)) };
   },
 
   /** Cache verwerfen (z. B. nach Änderung in einem anderen Tab) und alle benachrichtigen. */
   reload() {
     const names = new Set([...cache.keys(), ...storedCollections()]);
     cache.clear();
+    disk.clear();
     settingsCache = null;
     names.forEach((coll) => notify(coll));
     notify('settings');
@@ -1017,9 +1390,13 @@ try {
       if (name === 'settings') {
         settingsCache = null;
         notify('settings');
-      } else if (COLL_RE.test(name)) {
-        cache.delete(name);
-        notify(name);
+        return;
+      }
+      const archive = ARCHIVE_KEY_RE.exec(name);
+      const coll = archive ? archive[1] : name;
+      if (COLL_RE.test(coll)) {
+        forget(coll);
+        notify(coll);
       }
     });
   }
@@ -1032,5 +1409,14 @@ try {
 } catch (e) {
   console.error('Migration fehlgeschlagen:', e);
 }
+
+// Erst nach dem Nährwert-Nachtrag und wenn die erste Ansicht längst steht.
+if (backend.persistent) scheduleArchiving(5000);
+
+// Safari bitten, die Daten nicht automatisch aufzuräumen (ohne Rückfrage, best effort).
+try {
+  const sm = globalThis.navigator && globalThis.navigator.storage;
+  if (backend.persistent && sm && typeof sm.persist === 'function') sm.persist().catch(() => {});
+} catch (e) { /* nicht unterstützt */ }
 
 export default store;

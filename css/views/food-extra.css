@@ -247,26 +247,15 @@ html[data-theme="light"] .fx-cook-detail {
 }
 
 .fx-range > button {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
   padding-left: 4px;
   padding-right: 4px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
-.fx-period {
-  margin-top: 10px;
-}
-
-.fx-period > button:not(.icon-btn)[tabindex="-1"] {
-  cursor: default;
-}
-
-.fx-period > .icon-btn:disabled {
-  opacity: 0.3;
-}
-
-.fx-nutrients {
+.chips.fx-nutrients {
   margin-top: 12px;
   padding-bottom: 2px;
 }

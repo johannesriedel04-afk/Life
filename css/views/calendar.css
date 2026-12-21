@@ -130,7 +130,10 @@
 }
 
 .v-calendar .cal-ms {
+  /* feste Höhe, auch solange der Monat noch leer ist: Abstand + Titel (50px) + Wochen */
+  height: calc(50px + var(--rows) * var(--wk-h));
   padding-top: 18px;
+  overflow: hidden;
 }
 
 .v-calendar .cal-ms-title {
@@ -139,7 +142,7 @@
   font-family: var(--font-display);
   font-size: 22px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 26px;
   letter-spacing: -0.015em;
   color: var(--text);
 }
@@ -409,10 +412,6 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 
-.v-calendar .cal-dh:active {
-  background: var(--fill);
-}
-
 .v-calendar .cal-dh-wd {
   max-width: 100%;
   font-size: 11px;
@@ -450,10 +449,6 @@
 .v-calendar .cal-dh.today .cal-dh-n {
   background: var(--danger);
   color: #ffffff;
-}
-
-.v-calendar .cal-dh.sel .cal-dh-n {
-  background: var(--fill-2);
 }
 
 .v-calendar .is-day .cal-dh {
@@ -516,14 +511,6 @@
   white-space: nowrap;
 }
 
-.v-calendar .cal-ad.compact {
-  min-height: 18px;
-  padding: 1px 3px;
-  border-left-width: 2px;
-  border-radius: 4px;
-  font-size: 10px;
-}
-
 .v-calendar .cal-ad.cont-l {
   margin-left: 0;
   border-left-width: 0;
@@ -545,15 +532,6 @@
 
 .v-calendar .cal-ad[data-cat="exam"] .cal-ev-ic {
   color: inherit;
-}
-
-.v-calendar .cal-ad.more {
-  justify-content: center;
-  min-height: 18px;
-  border-left: 0;
-  background: var(--fill);
-  color: var(--text-2);
-  font-size: 10px;
 }
 
 .v-calendar .cal-ad.workout {
@@ -704,18 +682,6 @@
 }
 
 /* Woche: nebeneinander geteilte Blöcke sind auf dem iPhone nur ~20px breit → kompakter */
-.v-calendar .is-week .cal-ev.split {
-  padding: 2px 1px 2px 2px;
-  border-left-width: 2px;
-  border-radius: 4px;
-  font-size: 10px;
-}
-
-.v-calendar .is-week .cal-ev.split .cal-ev-time,
-.v-calendar .is-week .cal-ev.split .cal-ev-ic {
-  display: none;
-}
-
 .v-calendar .cal-ev.past {
   opacity: 0.55;
 }
@@ -826,86 +792,6 @@
 }
 
 /* ---------- Wochenübersicht ---------- */
-.v-calendar .cal-sum-line {
-  margin: 0 0 14px;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--text);
-}
-
-.v-calendar .cal-sum-line:last-child {
-  margin-bottom: 0;
-}
-
-.v-calendar .cal-sum-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.v-calendar .cal-sum-row {
-  display: grid;
-  grid-template-columns: 104px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-}
-
-.v-calendar .cal-sum-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v-calendar .cal-sum-label .cat-dot {
-  flex-shrink: 0;
-}
-
-.v-calendar .cal-sum-bar {
-  display: block;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--track);
-  overflow: hidden;
-}
-
-.v-calendar .cal-sum-bar > span {
-  display: block;
-  height: 100%;
-  min-width: 4px;
-  border-radius: 4px;
-  background: var(--cat-c);
-  transition: width var(--dur-slow) var(--ease);
-}
-
-.v-calendar .cal-sum-val {
-  min-width: 52px;
-  font-size: 14px;
-  font-weight: 600;
-  text-align: right;
-  color: var(--text);
-}
-
-.v-calendar .cal-sum-foot {
-  margin: 14px 0 0;
-}
-
-.v-calendar .cal-empty .empty {
-  padding: 16px 4px 8px;
-}
-
-.v-calendar .cal-empty-actions {
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
 /* ---------- Countdown (Klausuren) ---------- */
 .v-calendar .cal-cd {
   display: inline-flex;

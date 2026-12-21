@@ -3,14 +3,16 @@
 // Wird von food.js als Unteransicht gemountet (food.js rendert den Seitenkopf).
 //
 // Exporte:
-//   mount(el, { date })                    → cleanup
+//   mount(el)                              → cleanup   (Zeiträume enden immer heute)
 //   periodStats(fromIso, toIso)            → reine Auswertung (für Home/Tests), siehe unten
+//   bucketUnit(from, to)                   → 'day'|'week'|'month'|'quarter' (Verdichtung für „Insgesamt“)
+//   condense(days, from, to, opts)         → [{ label, value, n }]  Ø pro getracktem Tag je Abschnitt
 import { store } from '../core/store.js';
 import { esc, on, fmt, navigate, haptic } from '../core/ui.js';
 import { icon } from '../core/icons.js';
 import { bars, donut } from '../core/charts.js';
 import {
-  todayISO, addDays, rangeDays, fmtDate, weekdayShort, isValidISO, startOfWeek, endOfWeek, parseISO
+  todayISO, addDays, addMonths, daysBetween, fmtDate, weekdayShort, isValidISO, startOfWeek, endOfWeek
 } from '../core/date.js';
 import { referenceRanges, classify, rangeLabel, REFERENCE_KEYS } from '../data/nutrition-ref.js';
 import { sumNutrition, findFood, normalizeText } from '../data/foods.js';
@@ -19,9 +21,12 @@ import { findDrink, standardDrinks, KCAL_PER_G_ALCOHOL } from '../data/drinks.js
 const RANGES = [
   { id: '7d', label: '7 Tage', days: 7 },
   { id: '30d', label: '30 Tage', days: 30 },
-  { id: '3m', label: '3 Monate', days: 91 },
-  { id: '1y', label: '1 Jahr', days: 364, weekly: true }
+  { id: '3m', label: '3 Mon.', days: 91 },
+  { id: '1y', label: '1 Jahr', days: 364, unit: 'week' },
+  { id: 'all', label: 'Insgesamt' }
 ];
+const UNIT_LEGEND = { week: 'Balken = Wochen-Ø pro Tag', month: 'Balken = Monats-Ø pro Tag', quarter: 'Balken = Quartals-Ø pro Tag' };
+const OLDEST = '2000-01-01'; // Tippfehler-Daten wie „0202-…“ sollen „Insgesamt“ nicht sprengen
 
 const NUTRIENTS = [
   { key: 'kcal', label: 'Kalorien', unit: 'kcal', color: 'var(--c-kcal)', digits: 0 },
@@ -37,6 +42,7 @@ const NUTRIENT_MAP = Object.fromEntries(NUTRIENTS.map((n) => [n.key, n]));
 const OPTIONAL = ['sugar', 'fiber', 'salt'];
 const OPTIONAL_LABEL = { sugar: 'Zucker', fiber: 'Ballaststoff', salt: 'Salz' };
 const DAYS_PAGE = 14;
+const DAYS_MORE = 60;
 const TOP_LIMIT = 8;
 
 // Zustand bleibt erhalten, solange die App läuft (Zurück aus einem Tag → gleiche Auswahl).
@@ -98,11 +104,17 @@ function rating(value, range, key) {
  *     entries, missing:{sugar,fiber,salt}, foodEntries }
  */
 function aggregate(fromIso, toIso) {
-  const entries = store.between('foodLog', fromIso, toIso);
+  const entries = [];
   const byDay = new Map();
-  entries.forEach((e) => {
-    if (!byDay.has(e.date)) byDay.set(e.date, []);
-    byDay.get(e.date).push(e);
+  // Liest die gespeicherten Einträge ohne Kopien (nur lesen!) – schnell auch bei zehntausenden Einträgen.
+  store.where('foodLog', (e) => {
+    if (typeof e.date !== 'string' || e.date < fromIso || e.date > toIso) return false;
+    entries.push(e);
+    const list = byDay.get(e.date);
+    if (list) list.push(e);
+    else if (isValidISO(e.date)) byDay.set(e.date, [e]);
+    else entries.pop();
+    return false;
   });
   const missing = { sugar: 0, fiber: 0, salt: 0 };
   let foodEntries = 0;
@@ -158,7 +170,7 @@ export function periodStats(fromIso, toIso) {
 
 function statsFromAgg(agg, fromIso, to) {
   const { days, entries, missing, foodEntries } = agg;
-  const totalDays = to >= fromIso ? rangeDays(fromIso, to).length : 0;
+  const totalDays = Math.max(0, daysBetween(fromIso, to) + 1);
   const avg = {};
   NUTRIENTS.forEach((n) => { avg[n.key] = averageOf(days, n.key); });
   let totalG = 0;
@@ -192,27 +204,83 @@ function statsFromAgg(agg, fromIso, to) {
   };
 }
 
-function periodOf(rangeId, offset, anchor, weekStart) {
-  const r = RANGES.find((x) => x.id === rangeId) || RANGES[0];
-  let end;
-  if (r.weekly) end = addDays(endOfWeek(anchor, weekStart), -offset * r.days);
-  else end = addDays(anchor, -offset * r.days);
-  const start = addDays(end, -(r.days - 1));
-  return { range: r, start, end };
+/** Zeitraum eines Reiters; endet immer heute. „Insgesamt“ beginnt mit dem ersten Eintrag. */
+function periodOf(rangeId, today, weekStart) {
+  const range = RANGES.find((x) => x.id === rangeId) || RANGES[0];
+  if (range.id === 'all') {
+    const start = firstLogDate(today) || today;
+    return { range, start, end: today, unit: bucketUnit(start, today) };
+  }
+  const unit = range.unit || 'day';
+  const last = unit === 'week' ? endOfWeek(today, weekStart) : today;
+  return { range, start: addDays(last, -(range.days - 1)), end: today, unit };
 }
 
-function periodLabel(start, end) {
-  const yNow = parseISO(todayISO()).getFullYear();
-  const ys = parseISO(start).getFullYear();
-  const ye = parseISO(end).getFullYear();
-  const withYear = ys !== ye || ye !== yNow;
-  const f = (iso) => (withYear ? `${fmtDate(iso, 'medium')} ${parseISO(iso).getFullYear()}` : fmtDate(iso, 'medium'));
-  return `${f(start)} – ${f(end)}`;
+function firstLogDate(today) {
+  let min = null;
+  store.where('foodLog', (e) => {
+    if (typeof e.date === 'string' && e.date >= OLDEST && e.date <= today && (min === null || e.date < min) && isValidISO(e.date)) min = e.date;
+    return false;
+  });
+  return min;
+}
+
+/** Passende Verdichtung: höchstens rund 60 Balken, damit man auf dem iPhone noch etwas erkennt. */
+export function bucketUnit(from, to) {
+  const n = daysBetween(from, to) + 1;
+  if (n <= 31) return 'day';
+  if (n <= 371) return 'week';
+  if (n <= 5 * 366) return 'month';
+  return 'quarter';
+}
+
+function bucketStart(iso, unit, weekStart) {
+  if (unit === 'week') return startOfWeek(iso, weekStart);
+  if (unit === 'month') return `${iso.slice(0, 7)}-01`;
+  if (unit === 'quarter') return `${iso.slice(0, 5)}${String(Math.floor((Number(iso.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
+  return iso;
+}
+
+function nextBucket(iso, unit) {
+  if (unit === 'week') return addDays(iso, 7);
+  if (unit === 'month') return addMonths(iso, 1);
+  if (unit === 'quarter') return addMonths(iso, 3);
+  return addDays(iso, 1);
+}
+
+function bucketLabel(iso, unit, count) {
+  if (unit === 'month') return `${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
+  if (unit === 'quarter') return `Q${(Number(iso.slice(5, 7)) + 2) / 3} ${iso.slice(2, 4)}`;
+  if (unit === 'week' || count > 31) return fmtDate(iso, 'short');
+  return count <= 7 ? weekdayShort(iso) : String(Number(iso.slice(8)));
+}
+
+/**
+ * Tageswerte zu Balken verdichten. days: Map(iso → Tag aus aggregate). Durchschnitt nur über Tage mit Wert;
+ * Abschnitte ohne Wert bekommen 0 (n = 0).
+ */
+export function condense(days, from, to, { key, unit = 'day', weekStart = 1, digits = 0 }) {
+  const groups = new Map();
+  days.forEach((d, iso) => {
+    const v = optNum(d[key]);
+    if (v === null || iso < from || iso > to) return;
+    const b = bucketStart(iso, unit, weekStart);
+    const g = groups.get(b);
+    if (g) { g.sum += v; g.n++; } else groups.set(b, { sum: v, n: 1 });
+  });
+  const count = daysBetween(from, to) + 1;
+  const out = [];
+  for (let b = bucketStart(from, unit, weekStart); b <= to; b = nextBucket(b, unit)) {
+    const g = groups.get(b);
+    out.push({ label: bucketLabel(b, unit, count), value: g ? round(g.sum / g.n, digits) : 0, n: g ? g.n : 0 });
+  }
+  return out;
 }
 
 /** Top-Lebensmittel nach Beitrag zum Nährstoff. */
 function topFoods(entries, key) {
   const groups = new Map();
+  const nameKeys = new Map(); // normalizeText ist teuer – pro Name nur einmal
   entries.forEach((e) => {
     const v = key === 'alcohol' ? alcoholOf(e) : optNum(e[key]);
     if (v === null || v <= 0) return;
@@ -226,7 +294,12 @@ function topFoods(entries, key) {
       name = findFood(e.ref).name;
     } else {
       name = String(e.name || 'Ohne Namen').replace(/^\d+(?:[.,]\d+)?\s*×\s*/, '');
-      gk = `n:${normalizeText(name)}|${normalizeText(e.brand || '')}`;
+      const raw = `${name}|${e.brand || ''}`;
+      gk = nameKeys.get(raw);
+      if (!gk) {
+        gk = `n:${normalizeText(name)}|${normalizeText(e.brand || '')}`;
+        nameKeys.set(raw, gk);
+      }
     }
     const g = groups.get(gk) || { name, brand: e.brand || '', value: 0, count: 0 };
     g.value += v;
@@ -242,72 +315,23 @@ function topFoods(entries, key) {
 
 // ---------- Ansicht ----------
 
-export function mount(el, { date } = {}) {
-  const today = todayISO();
-  const anchor = isValidISO(date) && date <= today ? date : today;
+export function mount(el) {
   const st = {
     range: RANGES.some((r) => r.id === memory.range) ? memory.range : '7d',
     nutrient: NUTRIENT_MAP[memory.nutrient] ? memory.nutrient : 'kcal',
-    offset: 0,
-    showAllDays: false
+    daysShown: DAYS_PAGE
   };
   let raf = 0;
+  let cached = null; // { key, agg } – beim Wechsel des Nährstoffs nicht alles neu summieren
 
-  function firstLogDate() {
-    let min = null;
-    store.all('foodLog').forEach((e) => {
-      if (isValidISO(e.date) && (min === null || e.date < min)) min = e.date;
-    });
-    return min;
-  }
-
-  function controlsHTML(p, canPrev, canNext) {
+  function controlsHTML() {
     return `
       <div class="segmented fx-range" role="tablist" aria-label="Zeitraum">
         ${RANGES.map((r) => `<button type="button" role="tab" aria-selected="${r.id === st.range}" class="${r.id === st.range ? 'active' : ''}" data-act="range" data-range="${r.id}">${esc(r.label)}</button>`).join('')}
       </div>
-      <div class="date-nav fx-period">
-        <button type="button" class="icon-btn" data-act="prev" aria-label="Früherer Zeitraum"${canPrev ? '' : ' disabled'}>${icon('chevron-left', { size: 20 })}</button>
-        <button type="button" data-act="reset"${st.offset ? '' : ' tabindex="-1"'}>
-          <span class="dn-title">${esc(periodLabel(p.start, p.end))}</span>
-          <span class="dn-sub">${st.offset ? 'Tippen für aktuellen Zeitraum' : (p.range.weekly ? 'pro Woche' : 'pro Tag')}</span>
-        </button>
-        <button type="button" class="icon-btn" data-act="next" aria-label="Späterer Zeitraum"${canNext ? '' : ' disabled'}>${icon('chevron-right', { size: 20 })}</button>
-      </div>
       <div class="chips scroll fx-nutrients" role="tablist" aria-label="Nährstoff">
         ${NUTRIENTS.map((n) => `<button type="button" role="tab" aria-selected="${n.key === st.nutrient}" class="chip${n.key === st.nutrient ? ' active' : ''}" data-act="nutrient" data-key="${n.key}"><span class="dot" style="background:${n.color}"></span>${esc(n.label)}</button>`).join('')}
       </div>`;
-  }
-
-  function chartData(p, agg) {
-    const nutrient = NUTRIENT_MAP[st.nutrient];
-    const lastDay = p.end > today ? today : p.end;
-    if (p.range.weekly) {
-      const out = [];
-      for (let ws = startOfWeek(p.start, weekStartSetting()); ws <= p.end; ws = addDays(ws, 7)) {
-        let sum = 0;
-        let n = 0;
-        for (let i = 0; i < 7; i++) {
-          const d = agg.days.get(addDays(ws, i));
-          const v = d ? optNum(d[nutrient.key]) : null;
-          if (v === null) continue;
-          sum += v;
-          n++;
-        }
-        const label = fmtDate(ws, 'short');
-        out.push({ label, value: n ? round(sum / n, nutrient.digits) : 0 });
-      }
-      return out;
-    }
-    return rangeDays(p.start, lastDay).map((iso) => {
-      const d = agg.days.get(iso);
-      const v = d ? optNum(d[nutrient.key]) : null;
-      let label;
-      if (p.range.days <= 7) label = weekdayShort(iso);
-      else if (p.range.days <= 31) label = String(parseISO(iso).getDate());
-      else label = fmtDate(iso, 'short');
-      return { label, value: v === null ? 0 : v, highlight: false };
-    });
   }
 
   function weekStartSetting() {
@@ -319,7 +343,7 @@ export function mount(el, { date } = {}) {
     const range = ranges[nutrient.key];
     const avg = stats.avg[nutrient.key];
     const rate = rating(avg, range, nutrient.key);
-    const data = chartData(p, agg);
+    const data = condense(agg.days, p.start, p.end, { key: nutrient.key, unit: p.unit, weekStart: weekStartSetting(), digits: nutrient.digits });
     const hasRange = range && (typeof range.min === 'number' || typeof range.max === 'number');
     const chart = bars({
       data,
@@ -342,14 +366,14 @@ export function mount(el, { date } = {}) {
           <span class="fx-rate ${rate.tone}">${esc(rate.text)}</span>
         </div>
         <div class="fx-big-sub">
-          ${esc(`pro getracktem Tag · ${tracked} von ${stats.totalDays} ${stats.totalDays === 1 ? 'Tag' : 'Tagen'} getrackt`)}
+          ${esc(`pro getracktem Tag · ${fmt.num(tracked)} von ${fmt.num(stats.totalDays)} ${stats.totalDays === 1 ? 'Tag' : 'Tagen'} getrackt${p.range.id === 'all' && tracked ? ` · seit ${fmtDate(p.start, 'numeric')}` : ''}`)}
         </div>
-        ${tracked ? chart : `<div class="empty fx-empty-sm"><div class="empty-title">Keine Einträge</div><div class="empty-text">In diesem Zeitraum hast du nichts eingetragen.</div></div>`}
+        ${tracked ? chart : `<div class="empty fx-empty-sm"><div class="empty-title">Keine Einträge</div><div class="empty-text">${p.range.id === 'all' ? 'Sobald du Essen einträgst, siehst du hier deine Auswertung.' : 'In diesem Zeitraum hast du nichts eingetragen.'}</div></div>`}
         ${tracked && hasRange ? `
           <div class="chart-legend">
             <span class="cg-item"><span class="cg-swatch"></span>Empfehlung ${esc(rangeLabel(range))}</span>
             <span class="cg-item"><span class="cg-line"></span>Durchschnitt</span>
-            ${p.range.weekly ? '<span class="cg-item">Balken = Wochen-Ø pro Tag</span>' : ''}
+            ${UNIT_LEGEND[p.unit] ? `<span class="cg-item">${UNIT_LEGEND[p.unit]}</span>` : ''}
           </div>` : ''}
         ${optionalMissing ? `
           <div class="fx-note">${icon('info', { size: 16 })}<span>Für ${optionalMissing} von ${stats.foodEntries} ${stats.foodEntries === 1 ? 'Eintrag' : 'Einträgen'} fehlen ${esc(OPTIONAL_LABEL[nutrient.key])}-Daten – der Durchschnitt ist eher zu niedrig.</span></div>` : ''}
@@ -357,7 +381,6 @@ export function mount(el, { date } = {}) {
           <div class="fx-explain">
             <div class="fx-explain-head">Empfehlung: ${esc(rangeLabel(range))}${esc(targetLine)}</div>
             <p class="fx-text">${esc(range.info)}</p>
-            <p class="fx-source">Quelle: ${esc(range.source)}</p>
           </div>` : ''}
         ${nutrient.key === 'alcohol' ? alcoholHTML(stats, range) : ''}
       </section>`;
@@ -453,7 +476,7 @@ export function mount(el, { date } = {}) {
     if (!list.length) return '';
     return `
       <section class="section">
-        <div class="section-head"><h2 class="section-title">Top-Quellen · ${esc(nutrient.label)}</h2></div>
+        <div class="section-head"><h2 class="section-title">Top-Lebensmittel · ${esc(nutrient.label)}</h2></div>
         <div class="list fx-top">
           ${list.map((g, i) => {
             const share = total > 0 ? Math.round((g.value / total) * 100) : 0;
@@ -474,12 +497,14 @@ export function mount(el, { date } = {}) {
       </section>`;
   }
 
-  function daysHTML(p, agg, ranges) {
+  function daysHTML(agg, ranges) {
     const nutrient = NUTRIENT_MAP[st.nutrient];
     const range = ranges[nutrient.key];
     const list = [...agg.days.keys()].sort().reverse();
     if (!list.length) return '';
-    const shown = st.showAllDays ? list : list.slice(0, DAYS_PAGE);
+    const shown = list.slice(0, st.daysShown);
+    const more = Math.min(DAYS_MORE, list.length - shown.length);
+    const thisYear = todayISO().slice(0, 4);
     return `
       <section class="section">
         <div class="section-head"><h2 class="section-title">Tage</h2><span class="fx-head-note">${list.length} getrackt</span></div>
@@ -492,7 +517,7 @@ export function mount(el, { date } = {}) {
             return `
               <button type="button" class="list-item tappable" data-act="day" data-date="${esc(iso)}">
                 <span class="li-main">
-                  <span class="li-title">${esc(fmtDate(iso, 'relative') === fmtDate(iso, 'long') ? `${weekdayShort(iso)}, ${fmtDate(iso, 'medium')}` : fmtDate(iso, 'relative'))}</span>
+                  <span class="li-title">${esc(fmtDate(iso, 'relative') === fmtDate(iso, 'long') ? `${weekdayShort(iso)}, ${fmtDate(iso, 'medium')}${iso.slice(0, 4) === thisYear ? '' : ` ${iso.slice(0, 4)}`}` : fmtDate(iso, 'relative'))}</span>
                   <span class="li-sub">${esc(sub)}</span>
                 </span>
                 <span class="li-end">
@@ -503,7 +528,7 @@ export function mount(el, { date } = {}) {
               </button>`;
           }).join('')}
         </div>
-        ${list.length > shown.length ? `<button type="button" class="btn block fx-mt" data-act="more">Alle ${list.length} Tage anzeigen</button>` : ''}
+        ${more > 0 ? `<button type="button" class="btn block fx-mt" data-act="more">${more} weitere Tage anzeigen</button>` : ''}
       </section>`;
   }
 
@@ -511,22 +536,20 @@ export function mount(el, { date } = {}) {
     raf = 0;
     const settings = store.settings();
     const ranges = referenceRanges(settings);
-    const p = periodOf(st.range, st.offset, anchor, weekStartSetting());
-    const first = firstLogDate();
-    const canPrev = first !== null && p.start > first;
-    const canNext = st.offset > 0;
-    const lastDay = p.end > today ? today : p.end;
-    const agg = aggregate(p.start, lastDay);
-    const stats = statsFromAgg(agg, p.start, lastDay);
+    const p = periodOf(st.range, todayISO(), weekStartSetting());
+    const key = `${p.start}|${p.end}`;
+    if (!cached || cached.key !== key) cached = { key, agg: aggregate(p.start, p.end) };
+    const { agg } = cached;
+    const stats = statsFromAgg(agg, p.start, p.end);
 
     el.innerHTML = `
       <div class="fx-stats">
-        ${controlsHTML(p, canPrev, canNext)}
+        ${controlsHTML()}
         ${nutrientCardHTML(p, stats, agg, ranges)}
         ${stats.trackedDays ? overviewHTML(stats, ranges) : ''}
         ${macroHTML(stats)}
         ${topHTML(agg)}
-        ${daysHTML(p, agg, ranges)}
+        ${daysHTML(agg, ranges)}
       </div>`;
   }
 
@@ -542,21 +565,8 @@ export function mount(el, { date } = {}) {
       if (st.range === btn.dataset.range) return;
       st.range = btn.dataset.range;
       memory.range = st.range;
-      st.offset = 0;
-      st.showAllDays = false;
+      st.daysShown = DAYS_PAGE;
       haptic();
-      render();
-    } else if (act === 'prev') {
-      st.offset++;
-      st.showAllDays = false;
-      render();
-    } else if (act === 'next') {
-      st.offset = Math.max(0, st.offset - 1);
-      st.showAllDays = false;
-      render();
-    } else if (act === 'reset') {
-      if (!st.offset) return;
-      st.offset = 0;
       render();
     } else if (act === 'nutrient') {
       const key = btn.dataset.key;
@@ -573,7 +583,7 @@ export function mount(el, { date } = {}) {
         }
       }
     } else if (act === 'more') {
-      st.showAllDays = true;
+      st.daysShown += DAYS_MORE;
       render();
     } else if (act === 'day') {
       const iso = btn.dataset.date;
@@ -581,7 +591,10 @@ export function mount(el, { date } = {}) {
     }
   });
 
-  const unsubs = ['foodLog', 'settings'].map((c) => store.subscribe(c, schedule));
+  const unsubs = [
+    store.subscribe('foodLog', () => { cached = null; schedule(); }),
+    store.subscribe('settings', schedule)
+  ];
   render();
   // aktiven Nährstoff-Chip sichtbar machen (horizontale Leiste)
   const activeChip = el.querySelector('.fx-nutrients .chip.active');
