@@ -3,7 +3,7 @@
 import { computeGoals } from './goals.js';
 import { compress, decompress } from './lz.js';
 
-export const APP_VERSION = '3.1.0';
+export const APP_VERSION = '3.2.0';
 export const SCHEMA_VERSION = 2;
 export const BACKUP_VERSION = 2;
 
@@ -17,7 +17,7 @@ const COLL_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
  * 'la.v1.<coll>@<JJJJ>', alles Aktuelle wie bisher unter 'la.v1.<coll>'. Im Speicher ist beides eine Liste.
  */
 // Kleine zuerst: Ist fast alles voll, schaffen sie beim Umzug den Platz für die großen.
-const ARCHIVE_COLLS = new Set(['planSlots', 'journal', 'events', 'suppLog', 'transactions', 'workouts', 'foodLog']);
+const ARCHIVE_COLLS = new Set(['planSlots', 'journal', 'sleep', 'steps', 'events', 'suppLog', 'transactions', 'workouts', 'foodLog']);
 const ARCHIVE_KEY_RE = /^([A-Za-z][A-Za-z0-9_]{0,63})@(\d{4})$/;
 const ARCHIVE_AFTER_DAYS = 120;
 const ARCHIVE_AFTER_DAYS_TIGHT = 45;  // wenn der Platz knapp wird; nichts Jüngeres kommt je ins Archiv
@@ -41,6 +41,8 @@ export const COLLECTIONS = [
   'studyPlan',
   // V3.1 – Journal
   'journal',
+  // V3.2 – Schlaf und Schritte (je ein Eintrag pro Tag)
+  'sleep', 'steps',
   // V2 – Finanzen
   'finAccounts', 'transactions', 'finRules', 'finSnapshots', 'finBudgets'
 ];
@@ -72,7 +74,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sugarMax: null,
   saltMax: null,
   backupPhotos: false,            // Backup-Export mit Fotos
-  journalSince: ''                // Tag, ab dem an vergessene Journal-Tage erinnert wird
+  journalSince: '',               // Tag, ab dem an vergessene Journal-Tage erinnert wird
+  sleepStart: 0,                  // „Ich gehe jetzt schlafen“: Zeitstempel (ms), 0 = nicht aktiv
+  stepsImportAt: 0                // zuletzt Schritte aus Health geholt (ms)
 });
 
 /** Standard-Notizlisten (feste IDs, damit andere Views sie referenzieren können). */
@@ -345,6 +349,7 @@ function archivedUntil(coll) {
 }
 
 const ARCHIVE_LABELS = {
+  journal: 'Journal', sleep: 'Schlaf', steps: 'Schritte',
   planSlots: 'Trainingsplan', events: 'Kalender', suppLog: 'Supplemente', transactions: 'Finanzen', workouts: 'Training', foodLog: 'Ernährung'
 };
 const damageReported = new Set();

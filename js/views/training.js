@@ -1,7 +1,7 @@
 // Training: Übersicht mit Wochenplan (wann) und Trainingsplan (was), aktives Workout, Workout-Detail,
 // Übungs-Fortschritt, eigene Trainingspläne und Körpergewicht.
 // Unteransichten laufen über Hash-Parameter
-// (#training?workout=…, ?exercise=…, ?plan=…[&day=…], ?view=exercises|bodyweight|history|plans,
+// (#training?workout=…, ?exercise=…, ?plan=…[&day=…], ?view=exercises|bodyweight|history|plans|steps,
 //  ?view=calendar[&mode=year][&m=YYYY-MM] = trainierte Tage in Monat/Jahr).
 // #training?start=1 öffnet direkt „Was trainierst du heute?“, #training?view=plans&create=1 „Neuer Plan“.
 
@@ -22,6 +22,7 @@ import {
 } from '../data/exercises.js';
 import { bodyMap, bodyMapLegend, regionsText } from '../components/bodymap.js';
 import { exerciseAnimation } from '../components/exanim.js';
+import { stepsCardHtml, openStepsImport, mountSteps } from './steps.js';
 
 const NBSP = ' ';
 const SAVE_DELAY = 400;
@@ -4043,6 +4044,13 @@ function mountOverview(root) {
         </section>
         <section class="section">
           <div class="section-head">
+            <h2 class="section-title">Schritte</h2>
+            <a href="${esc(href({ view: 'steps' }))}">Verlauf${icon('chevron-right', { size: 16 })}</a>
+          </div>
+          ${stepsCardHtml()}
+        </section>
+        <section class="section">
+          <div class="section-head">
             <h2 class="section-title">Verlauf</h2>
             ${finished.length > HISTORY_PREVIEW ? `<a href="${esc(href({ view: 'history' }))}">Alle${icon('chevron-right', { size: 16 })}</a>` : ''}
           </div>
@@ -4093,6 +4101,9 @@ function mountOverview(root) {
         case 'bw-add':
           addBodyweight();
           break;
+        case 'steps-import':
+          openStepsImport();
+          break;
         default:
           break;
       }
@@ -4119,6 +4130,7 @@ function mountOverview(root) {
     store.subscribe('settings', resync),
     store.subscribe('planSlots', schedule),
     store.subscribe('bodyweight', schedule),
+    store.subscribe('steps', schedule),
     store.subscribe('customExercises', schedule)
   ];
   const timer = setInterval(updateLive, 20000);
@@ -4826,6 +4838,7 @@ export default {
     if (view === 'plans') return mountPlans(root, { create: get('create') === '1' });
     if (view === 'exercises') return mountLibrary(root);
     if (view === 'bodyweight') return mountBodyweight(root);
+    if (view === 'steps') return mountSteps(root);
     if (view === 'history') return mountHistory(root);
     if (get('start') === '1') {
       try { history.replaceState(history.state, '', '#training'); } catch (e) { /* ignorieren */ }

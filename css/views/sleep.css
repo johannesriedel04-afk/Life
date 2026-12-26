@@ -1,0 +1,112 @@
+/* Schlaf: Kreis zum Eintragen, Karte und Verlauf (views/sleep.js). */
+
+/* ---------- Fenster ---------- */
+.sl-sheet .sheet-body { padding-top: 0; padding-bottom: 16px; }
+.sl-sheet .sheet-footer { flex-wrap: wrap; }
+
+.sheet-footer > .btn.sl-now {
+  flex-basis: 100%;
+  background: transparent;
+  color: var(--text-2);
+}
+
+.sl-night { font-size: 14px; color: var(--text-2); }
+
+.sl-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 12px;
+}
+
+.sl-time { min-width: 0; text-align: center; cursor: pointer; }
+
+.sl-time > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* Natives Zeitfeld, sieht aus wie Text */
+.sl-time > input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-align: center;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.sl-time > input:focus { background: var(--fill); outline: none; }
+.sl-time > input::-webkit-date-and-time-value { margin: 0; text-align: center; }
+.sl-time > input::-webkit-calendar-picker-indicator { display: none; }
+
+/* ---------- Kreis ---------- */
+.sl-dial {
+  display: block;
+  width: 100%;
+  max-width: 300px;
+  height: auto;
+  margin: 0 auto;
+  overflow: visible;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sl-dial [data-grab] { cursor: grab; touch-action: none; }
+.sl-track { fill: none; stroke: var(--track); }
+.sl-arc, .sl-glow { fill: none; stroke-linecap: round; }
+.sl-arc { pointer-events: stroke; }
+.sl-glow { opacity: 0.5; pointer-events: none; }
+.sl-from { stop-color: var(--c-sleep-from); }
+.sl-to { stop-color: var(--c-sleep-to); }
+
+.sl-face { pointer-events: none; }
+.sl-face line { stroke: var(--text-3); stroke-width: 1.5; stroke-linecap: round; }
+.sl-face line.major { stroke: var(--text-2); }
+.sl-dial text { fill: var(--text-2); font-family: var(--font-display); text-anchor: middle; }
+.sl-face text { font-size: 14px; font-weight: 600; }
+.sl-dial .sl-sum { fill: var(--text); font-size: 42px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.sl-dial .sl-unit { font-size: 14px; }
+
+/* Griffe in allen Themes weiß, Icon im Blau des Bogens */
+.sl-grip { color: var(--c-sleep-from); outline: none; }
+.sl-hit { fill: transparent; }
+.sl-knob { fill: #ffffff; }
+.sl-grip:focus-visible .sl-knob { stroke: var(--c-sleep-from); stroke-width: 4; }
+
+/* ---------- Ansicht im Journal ---------- */
+.sl-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.sl-last {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sl-means {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}

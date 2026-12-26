@@ -77,6 +77,9 @@
   color: var(--text);
 }
 
+/* Zeile „Schlaf“ (öffnet views/sleep.js) */
+.jr-sleep { margin-bottom: 18px; }
+
 /* ---------- Legende und Liste ---------- */
 .jr-legend {
   display: flex;

@@ -585,7 +585,17 @@
 }
 
 .v-food .fd-fav.active {
-  color: var(--warning);
+  color: var(--c-star);
+}
+
+/* Stern im Fensterkopf: so groß wie Schließen, der Titel darf umbrechen statt darunterzulaufen */
+.v-food .sheet-header .fd-fav svg {
+  width: 20px;
+  height: 20px;
+}
+
+.v-food.fd-dish-sheet .sheet-title {
+  white-space: normal;
 }
 
 .v-food .fd-per100 {
@@ -827,7 +837,7 @@
   color: var(--text-3);
 }
 
-/* ---------- Ein-Tipp-Favoriten ---------- */
+/* ---------- Favoriten-Knöpfe ---------- */
 .v-food .fd-quick-wrap {
   margin-top: 12px;
 }
@@ -837,6 +847,7 @@
 }
 
 .v-food .fd-quick-chip {
+  max-width: 240px;
   gap: 8px;
   min-height: 46px;
   padding: 0 8px 0 16px;
@@ -847,6 +858,7 @@
 }
 
 .v-food .fd-quick-plus {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -904,22 +916,16 @@
   color: var(--text-3);
 }
 
-.v-food .fd-quick-badge {
+.v-food .fd-fav-badge {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
-  vertical-align: -3px;
+  margin-right: 5px;
+  color: var(--c-star);
+  vertical-align: -2px;
 }
 
-.v-food .fd-quick-badge svg {
-  width: 12px;
-  height: 12px;
+.v-food .fd-fav-badge svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* ---------- Tag und Mahlzeiten (einklappbar) ---------- */

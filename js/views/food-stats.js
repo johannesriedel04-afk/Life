@@ -11,12 +11,13 @@ import { store } from '../core/store.js';
 import { esc, on, fmt, navigate, haptic } from '../core/ui.js';
 import { icon } from '../core/icons.js';
 import { bars, donut } from '../core/charts.js';
-import {
-  todayISO, addDays, addMonths, daysBetween, fmtDate, weekdayShort, isValidISO, startOfWeek, endOfWeek
-} from '../core/date.js';
+import { bucketUnit, condense } from '../components/trend.js';
+import { todayISO, addDays, daysBetween, fmtDate, weekdayShort, isValidISO, endOfWeek } from '../core/date.js';
 import { referenceRanges, classify, rangeLabel, REFERENCE_KEYS } from '../data/nutrition-ref.js';
 import { sumNutrition, findFood, normalizeText } from '../data/foods.js';
 import { findDrink, standardDrinks, KCAL_PER_G_ALCOHOL } from '../data/drinks.js';
+
+export { bucketUnit, condense };
 
 const RANGES = [
   { id: '7d', label: '7 Tage', days: 7 },
@@ -223,58 +224,6 @@ function firstLogDate(today) {
     return false;
   });
   return min;
-}
-
-/** Passende Verdichtung: höchstens rund 60 Balken, damit man auf dem iPhone noch etwas erkennt. */
-export function bucketUnit(from, to) {
-  const n = daysBetween(from, to) + 1;
-  if (n <= 31) return 'day';
-  if (n <= 371) return 'week';
-  if (n <= 5 * 366) return 'month';
-  return 'quarter';
-}
-
-function bucketStart(iso, unit, weekStart) {
-  if (unit === 'week') return startOfWeek(iso, weekStart);
-  if (unit === 'month') return `${iso.slice(0, 7)}-01`;
-  if (unit === 'quarter') return `${iso.slice(0, 5)}${String(Math.floor((Number(iso.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
-  return iso;
-}
-
-function nextBucket(iso, unit) {
-  if (unit === 'week') return addDays(iso, 7);
-  if (unit === 'month') return addMonths(iso, 1);
-  if (unit === 'quarter') return addMonths(iso, 3);
-  return addDays(iso, 1);
-}
-
-function bucketLabel(iso, unit, count) {
-  if (unit === 'month') return `${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
-  if (unit === 'quarter') return `Q${(Number(iso.slice(5, 7)) + 2) / 3} ${iso.slice(2, 4)}`;
-  if (unit === 'week' || count > 31) return fmtDate(iso, 'short');
-  return count <= 7 ? weekdayShort(iso) : String(Number(iso.slice(8)));
-}
-
-/**
- * Tageswerte zu Balken verdichten. days: Map(iso → Tag aus aggregate). Durchschnitt nur über Tage mit Wert;
- * Abschnitte ohne Wert bekommen 0 (n = 0).
- */
-export function condense(days, from, to, { key, unit = 'day', weekStart = 1, digits = 0 }) {
-  const groups = new Map();
-  days.forEach((d, iso) => {
-    const v = optNum(d[key]);
-    if (v === null || iso < from || iso > to) return;
-    const b = bucketStart(iso, unit, weekStart);
-    const g = groups.get(b);
-    if (g) { g.sum += v; g.n++; } else groups.set(b, { sum: v, n: 1 });
-  });
-  const count = daysBetween(from, to) + 1;
-  const out = [];
-  for (let b = bucketStart(from, unit, weekStart); b <= to; b = nextBucket(b, unit)) {
-    const g = groups.get(b);
-    out.push({ label: bucketLabel(b, unit, count), value: g ? round(g.sum / g.n, digits) : 0, n: g ? g.n : 0 });
-  }
-  return out;
 }
 
 /** Top-Lebensmittel nach Beitrag zum Nährstoff. */

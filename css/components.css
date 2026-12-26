@@ -2392,3 +2392,24 @@ html:not([data-accent="mono"]) .switch.on {
 button.cg-day {
   cursor: pointer;
 }
+
+/* ---------- Verlauf-Karte (components/trend.js: Schlaf, Schritte) ---------- */
+.trend-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 14px;
+}
+
+.trend-head > .small { text-align: right; }
+.trend-empty { padding: 32px 0; text-align: center; }
+
+/* Wert über dem letzten Balken: bleibt lesbar, wenn die Durchschnittslinie dort verläuft */
+.trend-card .cb-val {
+  z-index: 2;
+  padding: 2px 3px;
+  margin-bottom: 2px;
+  border-radius: 4px;
+  background: var(--card);
+}

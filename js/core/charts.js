@@ -2,7 +2,8 @@
 // Rückgabe immer ein String zum Einfügen per innerHTML (nicht in ein <svg> verschachteln).
 //   ring({ value, max, size=120, stroke=10, label='', sublabel='', color='var(--accent)' })  → <svg class="chart-ring">
 //   bars({ data:[{label,value,highlight,color?}], height=140, goal=null, unit='', color,
-//          rangeMin=null, rangeMax=null, avg=null, avgLabel='Ø' })                            → <div class="chart chart-bars">
+//          rangeMin=null, rangeMax=null, avg=null, avgLabel='Ø', format=null })               → <div class="chart chart-bars">
+//        format(wert) → Text statt Zahl + unit (z. B. „7:30 h“)
 //        rangeMin/rangeMax: schattierte Zielzone (nur min → bis oben, nur max → ab 0); avg: Durchschnittslinie
 //   line({ data:[{label,value}], height=140, unit='', color, showDots=true, smooth=true,
 //          rangeMin=null, rangeMax=null, avg=null, avgLabel='Ø' })                            → <div class="chart chart-line">
@@ -145,8 +146,10 @@ export function bars({
   rangeMin = null,
   rangeMax = null,
   avg = null,
-  avgLabel = 'Ø'
+  avgLabel = 'Ø',
+  format = null
 } = {}) {
+  const text = (v) => (typeof format === 'function' ? String(format(v)) : withUnit(v, unit));
   const items = Array.isArray(data) ? data.filter((d) => d && typeof d === 'object') : [];
   const h = posNum(height, 140);
   const col = safeColor(color);
@@ -174,7 +177,7 @@ export function bars({
       const pct = r2(clamp((v / scale) * 100, 0, 100));
       const zero = v <= 0;
       const dim = anyHl && !d.highlight;
-      const val = d.highlight && !zero ? `<span class="cb-val">${esc(fmtNum(v))}</span>` : '';
+      const val = d.highlight && !zero ? `<span class="cb-val">${esc(typeof format === 'function' ? format(v) : fmtNum(v))}</span>` : '';
       return (
         `<div class="cb-col${d.highlight ? ' hl' : ''}${dim ? ' dim' : ''}">` +
         `<div class="cb-bar${zero ? ' zero' : ''}" style="height:${zero ? 0 : pct}%;background:${esc(d.color ? safeColor(d.color, col) : col)}">${val}</div>` +
@@ -201,7 +204,7 @@ export function bars({
   if (avgVal) {
     layer +=
       `<div class="cb-avg" style="bottom:${pctOf(avgVal)}%">` +
-      `<span class="cb-avg-label">${esc(avgLabel)} ${esc(withUnit(avgVal, unit))}</span></div>`;
+      `<span class="cb-avg-label">${esc(avgLabel)} ${esc(text(avgVal))}</span></div>`;
   }
   if (goalVal) {
     layer +=
@@ -212,9 +215,9 @@ export function bars({
 
   let aria = items
     .slice(0, 40)
-    .map((d, i) => `${d.label ?? ''} ${withUnit(values[i], unit)}`.trim())
+    .map((d, i) => `${d.label ?? ''} ${values[i] > 0 || typeof format !== 'function' ? text(values[i]) : 'kein Eintrag'}`.trim())
     .join(', ');
-  if (avgVal) aria += `. Durchschnitt ${withUnit(avgVal, unit)}`;
+  if (avgVal) aria += `. Durchschnitt ${text(avgVal)}`;
   if (range.has) aria += `. ${rangeText(range, unit)}`;
 
   return (

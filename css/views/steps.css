@@ -1,0 +1,48 @@
+/* Schritte: Karte in der Trainings-Übersicht und eigene Seite (views/steps.js).
+   Karte, Teaser und Aufklapper nutzen die tr-Klassen aus training.css. */
+.btn.st-get { min-height: 44px; }
+.st-import { margin-top: 12px; }
+.st-last { margin: 8px 0 0; text-align: center; }
+.st-more { margin-top: 8px; }
+
+/* ---------- Fenster „Schritte aus Health“ ---------- */
+.st-sheet .card { margin-top: 12px; }
+
+.st-step-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.st-n {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--fill-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-step > .btn + .tr-hint { margin-top: 10px; }
+.st-manual .btn { margin-top: 10px; }
+.st-manual { margin-top: 14px; }
+.st-error { margin: 12px 0 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+.st-guide {
+  margin: 0;
+  padding-left: 22px;
+  list-style: decimal;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.st-guide li + li { margin-top: 10px; }
+.st-guide b,
+.st-sheet .tr-details-body > p b { color: var(--text); font-weight: 600; }
+.st-sheet .tr-details-body > p { margin-top: 14px; }

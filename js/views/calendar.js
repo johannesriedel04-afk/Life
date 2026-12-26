@@ -11,6 +11,7 @@ import {
 } from '../core/date.js';
 import { holidayOn } from '../core/holidays.js';
 import { journalViewHtml, openJournalSheet } from './journal.js';
+import { openSleepSheet, NIGHTS_STEP } from './sleep.js';
 
 // ---------- Konstanten ----------
 
@@ -34,6 +35,7 @@ const MODES = ['day', 'month', 'journal', 'study'];
 const MODE_LABELS = { day: 'Tag', month: 'Monat', journal: 'Journal', study: 'Lernplan' };
 const PAGE_MODES = ['journal', 'study'];   // eigene Seiten ohne Datums-Navigation im Kopf
 const DEFAULT_MODE = 'month';
+const JOURNAL_VIEWS = ['month', 'year', 'sleep'];
 
 const DAY_START_H = 7;          // Standard-Sichtbereich 7–23 Uhr
 const DAY_END_H = 23;
@@ -2340,7 +2342,12 @@ export default {
       autoScroll: true,
       anim: '',
       showPast: false,
-      journal: { year: p.get('mode') === 'year', month: `${(isValidISO(p.get('date')) ? p.get('date') : today0).slice(0, 7)}-01` }
+      journal: {
+        view: JOURNAL_VIEWS.includes(p.get('mode')) ? p.get('mode') : 'month',
+        month: `${(isValidISO(p.get('date')) ? p.get('date') : today0).slice(0, 7)}-01`,
+        range: '7d',            // Schlaf: Reiter der Verlauf-Karte
+        limit: NIGHTS_STEP      // Schlaf: Nächte in der Liste
+      }
     };
     let alive = true;
     let lastToday = today0;
@@ -2364,7 +2371,7 @@ export default {
       const hash = buildHash('calendar', {
         date: showDate ? state.cursor : '',
         view: state.mode !== DEFAULT_MODE ? state.mode : '',
-        mode: state.mode === 'journal' && state.journal.year ? 'year' : ''
+        mode: state.mode === 'journal' && state.journal.view !== 'month' ? state.journal.view : ''
       });
       if (location.hash !== hash) {
         try { history.replaceState(history.state, '', hash); } catch (e) { /* ignorieren */ }
@@ -2709,12 +2716,12 @@ export default {
           break;
         case 'jr-view':
           haptic(6);
-          state.journal.year = el.dataset.view === 'year';
+          state.journal.view = JOURNAL_VIEWS.includes(el.dataset.view) ? el.dataset.view : 'month';
           render();
           break;
         case 'jr-step': {
           const thisMonth = `${monthKey(todayISO())}-01`;
-          const next = addMonths(state.journal.month, Number(el.dataset.step) * (state.journal.year ? 12 : 1));
+          const next = addMonths(state.journal.month, Number(el.dataset.step) * (state.journal.view === 'year' ? 12 : 1));
           state.journal.month = next > thisMonth ? thisMonth : next;
           haptic(6);
           render();
@@ -2723,8 +2730,22 @@ export default {
         case 'jr-month':
           haptic(6);
           state.journal.month = el.dataset.month;
-          state.journal.year = false;
+          state.journal.view = 'month';
           window.scrollTo(0, 0);
+          render();
+          break;
+        case 'sl-open':
+          haptic(6);
+          openSleepSheet(el.dataset.day);
+          break;
+        case 'sl-more':
+          state.journal.limit += NIGHTS_STEP;
+          render();
+          break;
+        case 'trend-range':
+          haptic(6);
+          state.journal.range = el.dataset.range;
+          state.journal.limit = NIGHTS_STEP;
           render();
           break;
         case 'new':
@@ -2817,6 +2838,7 @@ export default {
     offs.push(store.subscribe('events', scheduleRender));
     offs.push(store.subscribe('studyPlan', scheduleRender));
     offs.push(store.subscribe('journal', scheduleRender));
+    offs.push(store.subscribe('sleep', scheduleRender));
     offs.push(store.subscribe('settings', scheduleRender));
 
     // Jetzt-Linie & Tageswechsel aktuell halten (ohne laufendes Scrollen zu stören).
