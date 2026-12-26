@@ -11,10 +11,11 @@ import { setupReorder } from '../core/reorder.js';
 import { icon } from '../core/icons.js';
 import { line } from '../core/charts.js';
 import {
-  todayISO, addDays, addMonths, startOfWeek, endOfWeek, startOfMonth, endOfMonth, rangeDays,
-  weekdayShort, weekdayLong, monthName, fmtDate, daysBetween, fmtDuration, isValidISO, isoWeek,
+  todayISO, addDays, addMonths, startOfWeek, startOfMonth, endOfMonth, rangeDays,
+  weekdayShort, weekdayLong, fmtDate, daysBetween, fmtDuration, isValidISO, isoWeek,
   parseISO, weekdayIndexMon, isoFromTs, WEEKDAYS_SHORT_MON
 } from '../core/date.js';
+import { monthGridHtml, yearGridHtml } from '../components/yeargrid.js';
 import {
   MUSCLES, EQUIPMENT, TYPE_LABELS, UNIT_LABELS, LEVEL_LABELS, SPLIT_TEMPLATES,
   findExercise, searchExercises, suggestProgression, parseRepRange, estimateStartWeight, buildExerciseHistory
@@ -4133,13 +4134,6 @@ function mountOverview(root) {
 // Wochenplan → Monat & Jahr: trainierte Tage rot
 // ---------------------------------------------------------------------------
 
-/** Ganze Wochen eines Monats als ISO-Tage; Tage der Nachbarmonate sind null. */
-function monthCells(monthIso, weekStart = 1) {
-  const first = startOfMonth(monthIso);
-  const last = endOfMonth(monthIso);
-  return rangeDays(startOfWeek(first, weekStart), endOfWeek(last, weekStart)).map((d) => (d >= first && d <= last ? d : null));
-}
-
 /** Kurz fürs Monatsraster: Plan-Tag, sonst Workout-Name ohne „-Training“. */
 function shortWorkoutLabel(w) {
   const name = cleanName(w.name, 40);
@@ -4159,41 +4153,20 @@ function mountCalendar(root, { mode = 'month', month = '' } = {}) {
     <div class="view-body" data-ref="cal"></div>`;
   const body = root.querySelector('[data-ref="cal"]');
 
-  const monthHTML = (byDay, weekStart) => {
-    const heads = weekStart === 0 ? [6, 0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6];
-    return `
-      <div class="tr-cal">
-        ${heads.map((i) => `<span class="tr-cal-wd" aria-hidden="true">${WEEKDAYS_SHORT_MON[i]}</span>`).join('')}
-        ${monthCells(cur, weekStart).map((d) => {
-    if (!d) return '<span></span>';
+  const monthHTML = (byDay, weekStart) => monthGridHtml(cur, weekStart, (d) => {
     const list = byDay.get(d);
-    const day = `<span class="tr-cal-n num">${parseISO(d).getDate()}</span>`;
-    const cls = `tr-cal-day${d === today ? ' today' : ''}`;
+    const day = `<span class="cg-n num">${parseISO(d).getDate()}</span>`;
+    const cls = `cg-day${d === today ? ' today' : ''}`;
     if (!list) return `<span class="${cls}">${day}</span>`;
     const label = list.map(shortWorkoutLabel).join(', ');
-    return `<button type="button" class="${cls} on" data-trained="${esc(d)}" aria-label="${esc(`${fmtDate(d, 'long')}: ${label}`)}">${day}<span class="tr-cal-tag">${esc(shortWorkoutLabel(list[0]))}</span>${list.length > 1 ? `<span class="tr-cal-tag">+${list.length - 1}</span>` : ''}</button>`;
-  }).join('')}
-      </div>`;
-  };
+    return `<button type="button" class="${cls} on" data-trained="${esc(d)}" aria-label="${esc(`${fmtDate(d, 'long')}: ${label}`)}">${day}<span class="cg-tag">${esc(shortWorkoutLabel(list[0]))}</span>${list.length > 1 ? `<span class="cg-tag">+${list.length - 1}</span>` : ''}</button>`;
+  });
 
-  const yearHTML = (byDay, weekStart) => `
-    <div class="tr-year">
-      ${Array.from({ length: 12 }, (_, i) => {
-    const m = addMonths(`${cur.slice(0, 4)}-01-01`, i);
-    let count = 0;
-    const cells = monthCells(m, weekStart).map((d) => {
-      if (!d) return '<i></i>';
-      const n = (byDay.get(d) || []).length;
-      count += n;
-      return `<i class="${n ? 'on' : ''}${d === today ? ' today' : ''}">${parseISO(d).getDate()}</i>`;
-    }).join('');
-    return `
-      <button type="button" class="tr-mini" data-month="${esc(m)}" aria-label="${esc(`${fmtDate(m, 'month')}, ${plural(count, 'Training', 'Trainings')}`)}">
-        <span class="tr-mini-head"><span>${esc(monthName(m))}</span>${count ? `<b class="num">${count}</b>` : ''}</span>
-        <span class="tr-mini-grid num" aria-hidden="true">${cells}</span>
-      </button>`;
-  }).join('')}
-    </div>`;
+  const yearHTML = (byDay, weekStart) => yearGridHtml(cur.slice(0, 4), weekStart, {
+    count: (days) => days.reduce((n, d) => n + (byDay.get(d) || []).length, 0),
+    countLabel: (n) => plural(n, 'Training', 'Trainings'),
+    dayAttrs: (d) => `class="${byDay.has(d) ? 'on' : ''}${d === today ? ' today' : ''}"`
+  });
 
   const render = () => {
     const y = cur.slice(0, 4);
@@ -4206,7 +4179,7 @@ function mountCalendar(root, { mode = 'month', month = '' } = {}) {
       <div class="segmented" role="tablist" aria-label="Ansicht">
         ${[['month', 'Monat'], ['year', 'Jahr']].map(([k, l]) => `<button type="button" role="tab" class="${(k === 'year') === year ? 'active' : ''}" aria-selected="${(k === 'year') === year}" data-mode="${k}">${l}</button>`).join('')}
       </div>
-      <div class="date-nav tr-cal-nav">
+      <div class="date-nav cg-nav">
         <button type="button" class="icon-btn" data-step="-1" aria-label="${year ? 'Voriges Jahr' : 'Voriger Monat'}">${icon('chevron-left')}</button>
         <div aria-live="polite"><span class="dn-title">${esc(year ? y : fmtDate(cur, 'month'))}</span><span class="dn-sub">${esc(plural(list.length, 'Training', 'Trainings'))}</span></div>
         <button type="button" class="icon-btn" data-step="1" aria-label="${year ? 'Nächstes Jahr' : 'Nächster Monat'}"${isLast ? ' disabled' : ''}>${icon('chevron-right')}</button>

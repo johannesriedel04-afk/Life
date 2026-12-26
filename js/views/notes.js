@@ -512,6 +512,16 @@ function emptyHTML({ iconName, title, text = '', action = '' }) {
   </div>`;
 }
 
+/** Tag des Abhakens: 'Heute' / 'Gestern' / '21.12.' / '21.12.2025'; ohne gespeicherten Zeitpunkt ''. */
+function doneDateText(ts) {
+  if (!numOr0(ts)) return '';
+  const iso = isoFromTs(ts);
+  const today = todayISO();
+  const diff = daysBetween(iso, today);
+  if (diff === 0 || diff === 1) return fmtDate(iso, 'relative');
+  return fmtDate(iso, iso.slice(0, 4) === today.slice(0, 4) ? 'short' : 'numeric');
+}
+
 /** Checklisten-Eintrag. opts: { terms, pending (Ziel-Zustand während der Animation), arrive } */
 function itemHTML(n, opts = {}) {
   const terms = opts.terms || null;
@@ -523,6 +533,7 @@ function itemHTML(n, opts = {}) {
   if (n.done) cls.push('done');
   if (isPending) cls.push(opts.pending ? 'nt-checking' : 'nt-unchecking');
   if (opts.arrive) cls.push('nt-arrive');
+  const doneAt = n.done ? doneDateText(n.doneAt) : '';
   const due = dueOf(n);
   let dueHTML = '';
   let dueLabel = '';
@@ -546,6 +557,7 @@ function itemHTML(n, opts = {}) {
         ${dueHTML}
       </button>
       <span class="li-end">
+        ${doneAt ? `<span class="nt-done-at num" aria-label="Erledigt: ${esc(doneAt)}">${esc(doneAt)}</span>` : ''}
         ${n.pinned ? `<span class="nt-pin" role="img" aria-label="Angeheftet">${icon('pin', { size: 16 })}</span>` : ''}
         ${url ? `<a class="icon-btn plain sm nt-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-label="Link öffnen">${icon('external-link')}</a>` : ''}
         <button type="button" class="icon-btn plain sm nt-del-fallback" data-act="delete-item" aria-label="Löschen">${icon('trash')}</button>

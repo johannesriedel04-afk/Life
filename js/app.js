@@ -1,6 +1,7 @@
 // App-Einstieg: Router, Tabbar, Theme, Service Worker, Erst-Start.
 import { store } from './core/store.js';
 import { icon } from './core/icons.js';
+import { todayISO } from './core/date.js';
 import { esc, toast, fmt, navigate as uiNavigate, closeAllSheets } from './core/ui.js';
 
 export const ROUTES = ['home', 'training', 'food', 'calendar', 'notes', 'finance', 'settings'];
@@ -410,6 +411,7 @@ function bindViewportFix() {
 function firstStart() {
   try {
     store.seedDefaults();
+    if (!store.settings().journalSince) store.setSetting('journalSince', todayISO());
   } catch (e) {
     console.error('Standard-Listen konnten nicht angelegt werden', e);
   }

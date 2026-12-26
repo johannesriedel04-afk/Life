@@ -1,0 +1,117 @@
+/* Journal: Bewertungsfarben, Erinnerung (Home + Kalender), Eintrag-Sheet, Monatsliste. */
+[data-rating] { --cg-c: var(--fill-2); --cg-t: var(--text); }
+[data-rating="1"] { --cg-c: #ff453a; --cg-t: #ffffff; }
+[data-rating="2"] { --cg-c: #ffd60a; --cg-t: #1c1c1e; }
+[data-rating="3"] { --cg-c: #5edc78; --cg-t: #0b2912; }
+[data-rating="4"] { --cg-c: #0c7a35; --cg-t: #ffffff; }
+
+/* ---------- Erinnerung ---------- */
+.jr-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.jr-prompt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--card-2);
+  color: var(--text);
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.jr-prompt:active { background: var(--fill-2); }
+.jr-prompt > svg { flex-shrink: 0; color: var(--text-3); }
+.jr-prompt-ico { display: inline-flex; flex-shrink: 0; }
+.jr-prompt-main { flex: 1 1 auto; min-width: 0; }
+.jr-prompt-title { display: block; font-size: 16px; font-weight: 600; }
+.jr-prompt-sub { display: block; font-size: 13px; color: var(--text-2); }
+
+/* ---------- Eintrag ---------- */
+.jr-q {
+  margin-bottom: 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.jr-rate {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.jr-rate-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 2px 10px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.jr-rate-btn i {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--cg-c);
+}
+
+.jr-rate-btn.active {
+  border-color: var(--text);
+  background: var(--fill-2);
+  color: var(--text);
+}
+
+/* ---------- Legende und Liste ---------- */
+.jr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.jr-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.jr-legend b { color: var(--text); }
+
+.jr-legend i,
+.jr-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--cg-c);
+}
+
+.jr-list { margin-top: 18px; }
+.jr-row { width: 100%; align-items: flex-start; text-align: left; }
+.jr-row .jr-dot { width: 12px; height: 12px; margin-top: 6px; }
+.jr-row .li-title small { margin-left: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+
+.jr-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+.jr-hint { margin-top: 18px; text-align: center; }

@@ -287,6 +287,40 @@
   color: #ffffff;
 }
 
+/* Feiertag: ruhiger als ein Termin, Zahl und Name in derselben Farbe */
+.v-calendar .cal-mb.bar[data-cat="holiday"] {
+  background: color-mix(in srgb, var(--cat-c) 16%, transparent);
+  color: var(--cat-c);
+}
+
+.v-calendar .cal-md.holiday:not(.today):not(.exam) .cal-mdn {
+  color: var(--cat-holiday);
+  font-weight: 700;
+}
+
+.v-calendar .cal-holiday {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--cat-c) 14%, transparent);
+  color: var(--cat-c);
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.v-calendar .cal-holiday svg {
+  flex-shrink: 0;
+}
+
+.v-calendar .cal-holiday small {
+  display: block;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
 /* Termin mit Uhrzeit: Punkt + Titel */
 .v-calendar .cal-mb.ev {
   padding-left: 0;

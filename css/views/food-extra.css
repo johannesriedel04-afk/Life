@@ -775,6 +775,25 @@ html[data-theme="light"] .fx-cook-detail {
 }
 
 /* Kassenbon */
+.fx-pdf-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.fx-pdf-btn.busy {
+  opacity: 0.6;
+}
+
+/* Unsichtbar über dem Knopf: öffnet auf dem iPhone direkt die Dateiauswahl */
+.fx-pdf-btn > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .fx-receipt-text {
   min-height: 200px;
   font-family: var(--font-mono);

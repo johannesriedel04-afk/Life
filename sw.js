@@ -4,7 +4,7 @@
    app.js zeigt dann „Neue Version geladen“ mit „Neu laden“. Daten (localStorage/IndexedDB) bleiben unberührt.
    Open Food Facts & unpkg: network-first mit Laufzeit-Cache als Offline-Fallback. */
 
-const VERSION = 'life-v4';
+const VERSION = 'life-v5';
 const CACHE = VERSION;
 const RUNTIME = `${VERSION}-runtime`;
 const RUNTIME_MAX_ENTRIES = 150;
@@ -24,6 +24,7 @@ const APP_FILES = [
   'css/views/food.css',
   'css/views/food-extra.css',
   'css/views/calendar.css',
+  'css/views/journal.css',
   'css/views/notes.css',
   'css/views/finance.css',
   'css/views/settings.css',
@@ -32,6 +33,7 @@ const APP_FILES = [
   'js/core/store.js',
   'js/core/ui.js',
   'js/core/date.js',
+  'js/core/holidays.js',
   'js/core/icons.js',
   'js/core/charts.js',
   'js/core/media.js',
@@ -41,6 +43,7 @@ const APP_FILES = [
   // Komponenten
   'js/components/bodymap.js',
   'js/components/exanim.js',
+  'js/components/yeargrid.js',
   // Daten
   'js/data/exercises.js',
   'js/data/foods.js',
@@ -51,6 +54,7 @@ const APP_FILES = [
   'js/services/foodapi.js',
   'js/services/scanner.js',
   'js/services/csvimport.js',
+  'js/services/pdftext.js',
   // Ansichten
   'js/views/home.js',
   'js/views/training.js',
@@ -60,6 +64,7 @@ const APP_FILES = [
   'js/views/food-supps.js',
   'js/views/food-pantry.js',
   'js/views/calendar.js',
+  'js/views/journal.js',
   'js/views/notes.js',
   'js/views/finance.js',
   'js/views/settings.js',

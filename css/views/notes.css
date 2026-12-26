@@ -318,6 +318,13 @@
   gap: 2px;
 }
 
+.v-notes .nt-done-at {
+  padding-right: 8px;
+  font-size: 13px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
 .v-notes .nt-link {
   color: var(--accent);
 }

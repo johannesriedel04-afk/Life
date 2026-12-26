@@ -12,6 +12,7 @@
 [data-cat="other"] { --cat-c: var(--cat-other); }
 [data-cat="birthday"] { --cat-c: var(--cat-birthday); }
 [data-cat="exam"] { --cat-c: var(--cat-exam); }
+[data-cat="holiday"] { --cat-c: var(--cat-holiday); }
 
 /* ---------- Gemeinsames Druck-Feedback ---------- */
 .tappable {
@@ -2254,4 +2255,140 @@ html:not([data-accent="mono"]) .switch.on {
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--bg);
   pointer-events: none;
+}
+
+/* ---------- Monats- und Jahresraster (yeargrid.js) ---------- */
+.cg-nav {
+  margin: 12px 0 16px;
+}
+
+.cg-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.cg-wd {
+  padding-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-3);
+}
+
+.cg-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 6px 1px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2);
+}
+
+.cg-day.today {
+  box-shadow: inset 0 0 0 1.5px var(--text-2);
+}
+
+.cg-day.on {
+  background: var(--cg-c, var(--danger));
+  color: var(--cg-t, #ffffff);
+  cursor: pointer;
+}
+
+.cg-day.on.today {
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+
+.cg-day.on:active,
+.cg-mini:active {
+  opacity: 0.6;
+}
+
+.cg-n {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.cg-tag {
+  width: 100%;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cg-year {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 14px;
+}
+
+.cg-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cg-mini-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cg-mini-head b {
+  color: var(--text-2);
+}
+
+.cg-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+}
+
+.cg-mini-grid i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  border-radius: 4px;
+  font-size: 8px;
+  font-style: normal;
+  color: var(--text-3);
+}
+
+.cg-mini-grid i.today {
+  box-shadow: inset 0 0 0 1px var(--text-2);
+}
+
+.cg-mini-grid i.on {
+  background: var(--cg-c, var(--danger));
+  color: var(--cg-t, #ffffff);
+  font-weight: 700;
+}
+
+.cg-day.future,
+.cg-mini-grid i:not(.on) {
+  color: var(--text-3);
+}
+
+button.cg-day {
+  cursor: pointer;
 }

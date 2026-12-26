@@ -1,9 +1,10 @@
-// Home-Dashboard: Deadlines, Termine heute, Ernährung, Training, Lernplan, To-dos, Finanzen, Rückblick.
+// Home-Dashboard: Journal-Erinnerung, Deadlines, Termine heute, Ernährung, Training, Lernplan, To-dos, Finanzen, Rückblick.
 import { store } from '../core/store.js';
 import { esc, on, fmt, debounce, haptic, toast, buildHash } from '../core/ui.js';
 import { icon } from '../core/icons.js';
 import { ring, progress } from '../core/charts.js';
 import { resolveGoals } from '../core/goals.js';
+import { journalReminders, journalPromptHtml, openJournalSheet } from './journal.js';
 import { isTransferCategory, isIncomeCategory, isExpenseCategory } from '../services/csvimport.js';
 import {
   todayISO, isValidISO, addDays, addMonths, startOfWeek, startOfMonth, endOfMonth, rangeDays,
@@ -502,7 +503,6 @@ function buildModel(cal, notesApi) {
   const lists = store.all('noteLists');
   const todoList = findList(lists, 'l-todos', { name: 'to-dos', iconName: 'check', kind: 'checklist' });
   const shopList = findList(lists, 'l-shopping', { name: 'einkaufen', iconName: 'cart', kind: 'checklist' });
-  const notesList = findList(lists, 'l-notes', { name: 'notizen', iconName: 'note', kind: 'notes' });
   const openTodos = todoList
     ? store.where('notes', (x) => x.list === todoList.id && !x.done)
       .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)
@@ -574,7 +574,7 @@ function buildModel(cal, notesApi) {
     running, lastWorkout: finished[0] || null,
     weekDays, trainedDays, plannedDays, weekCount: weekWorkouts.length, trainingGoal, next, hasPlans: plans.length > 0,
     todayEvents, tomorrowEvents, deadlines, study, finance,
-    todoList, openTodos, shopList, shopOpen, notesList,
+    todoList, openTodos, shopList, shopOpen,
     avgKcal, avgProtein, loggedDays, workouts7, weight
   };
 }
@@ -862,24 +862,6 @@ function todayHtml(m) {
         ${more > 0 ? `<a class="hm-today-more" href="${href('calendar', { date: m.today })}">${esc(`+${more} weitere`)}</a>` : ''}` : ''}
       ${tomorrowLineHtml(m)}
     </section>`;
-}
-
-function quickActionsHtml(m) {
-  const notesTarget = m.notesList ? { list: m.notesList.id, new: 1 } : null;
-  const actions = [
-    { label: 'Essen', ico: 'food', to: href('food', { date: m.today, add: 1 }) },
-    { label: 'Training', ico: 'dumbbell', to: m.running ? href('training', { workout: m.running.id }) : href('training') },
-    { label: 'Termin', ico: 'calendar', to: href('calendar', { date: m.today, new: 1 }) },
-    { label: 'Notiz', ico: 'note', to: href('notes', notesTarget) }
-  ];
-  return `
-    <nav class="hm-quick" aria-label="Schnellaktionen">
-      ${actions.map((a) => `
-        <a class="hm-qa" href="${a.to}">
-          <span class="hm-qa-icon">${ic(a.ico, 22)}<span class="hm-qa-plus">${ic('plus', 12)}</span></span>
-          <span class="hm-qa-label">${esc(a.label)}</span>
-        </a>`).join('')}
-    </nav>`;
 }
 
 // ---------- Templates: Ernährung ----------
@@ -1286,15 +1268,20 @@ function reviewHtml(m) {
     </section>`;
 }
 
+function journalHtml() {
+  const days = journalReminders();
+  return days.length ? `<div class="jr-prompts">${days.map(journalPromptHtml).join('')}</div>` : '';
+}
+
 function pageHtml(m) {
   return `
     ${headerHtml(m)}
     <div class="view-body">
+      ${journalHtml()}
       ${todayHtml(m)}
       ${deadlinesHtml(m)}
       ${runningHtml(m)}
       ${onboardingHtml(m)}
-      ${quickActionsHtml(m)}
       ${nutritionHtml(m)}
       ${trainingHtml(m)}
       ${studyHtml(m)}
@@ -1368,6 +1355,9 @@ export default {
         haptic();
         store.setSetting('onboarded', true);
         toast('Ausgeblendet – Ziele findest du jederzeit in den Einstellungen.');
+      } else if (act === 'jr-open') {
+        haptic();
+        openJournalSheet(el.dataset.day);
       } else if (act === 'todo-done') {
         e.preventDefault();
         e.stopPropagation();

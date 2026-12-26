@@ -1,5 +1,5 @@
 // Essen-Insights: Vorrat – Liste mit Schnell-Hinzufügen, Suche und Ablaufdatum,
-// Kassenbon-Text (Live Text) einlesen und „Was kann ich kochen?“ aus Meine Gerichte + Ideen.
+// Kassenbon als PDF oder Text (Live Text) einlesen und „Was kann ich kochen?“ aus Meine Gerichte + Ideen.
 // Wird von food.js als Unteransicht gemountet (food.js rendert den Seitenkopf). Alles offline.
 //
 // Exporte:
@@ -14,6 +14,7 @@ import { store } from '../core/store.js';
 import { esc, on, openSheet, toast, fmt, haptic, formSheet, actionSheet, debounce } from '../core/ui.js';
 import { icon } from '../core/icons.js';
 import { todayISO, daysBetween, fmtDate, isValidISO } from '../core/date.js';
+import { extractPdfText } from '../services/pdftext.js';
 import { searchFoods, findFood, normalizeText, MEAL_IDEAS, fitsDiet } from '../data/foods.js';
 
 const SOON_DAYS = 3;
@@ -84,13 +85,24 @@ const MATCH_STOP = new Set([
   'k classic', 'bodenhaltung', 'freiland', 'freilandhaltung', 'eur', 'stuck', 'beutel', 'netz', 'schale', 'regional'
 ]);
 
-const PRICE_TAIL = /\s+(-?\s?\d{1,4}[,.]\d{2})\s*(?:€|eur)?\s*(?:[a-z]{1,2}\d?|\d)?\s*\*?\s*$/i;
-const PRICE_ONLY = /^-?\s?\d{1,4}[,.]\d{2}\s*(?:€|eur)?\s*(?:[a-z]{1,2}\d?|\d)?\s*\*?$/i;
+const PRICE_TAIL = /\s+(-?\s?\d{1,4}[,.]\d{2})\s*(?:€|eur)?\s*\*?\s*(?:[a-z]{1,2}\d?|\d)?\s*\*?\s*$/i;
+const PRICE_ONLY = /^-?\s?\d{1,4}[,.]\d{2}\s*(?:€|eur)?\s*\*?\s*(?:[a-z]{1,2}\d?|\d)?\s*\*?$/i;
 const COUNT_LINE = /^(\d{1,3})\s*(?:stk|st|stück|x|×)\.?\s*(?:[x×]\s*)?(?:\d{1,4}[,.]\d{2})?\s*(?:€|eur)?(?:\s*\/\s*(?:stk|st))?\s*(?:[a-z]{1,2})?\s*$/i;
 const WEIGHT_LINE = /^(\d{1,3}[,.]\d{1,3})\s*kg\s*(?:[x×*]\s*\d{1,4}[,.]\d{2}\s*(?:€|eur)?\s*\/\s*kg)?.*$/i;
 const SIZE_RE = /(?:^|\s)(\d+(?:[,.]\d+)?)\s?(kg|g|gr|l|ltr|ml)\.?(?=\s|$)/i;
 const DATE_RE = /\b\d{1,2}\.\d{1,2}\.\d{2,4}\b/;
 const TIME_RE = /\b\d{1,2}:\d{2}(?::\d{2})?\b/;
+
+/** Einzel- oder Kilopreis einer Mengenzeile: „2 x 1,19“, „2 Stk x 0,89“, „0,512 kg x 1,99 EUR/kg“ → 1.19 | null */
+function unitPrice(line) {
+  const m = /[x×*]\s*(\d{1,4}[,.]\d{2})(?!\d)/i.exec(line);
+  return m ? Number(m[1].replace(',', '.')) : null;
+}
+
+function linePrice(line) {
+  const m = PRICE_TAIL.exec(` ${cleanSpaces(line)}`);
+  return m ? Number(m[1].replace(/\s/g, '').replace(',', '.')) : null;
+}
 
 function hasWord(norm, words) {
   const padded = ` ${norm} `;
@@ -115,7 +127,7 @@ function prettyToken(tok, upperLine) {
 
 /** Rohen Artikelnamen eines Bons lesbar machen (Großschreibung, Abkürzungen, Umlaute). */
 export function prettifyName(raw) {
-  const s = cleanSpaces(raw).replace(/^[*#+\s]+/, '').replace(/[*#]+$/, '').trim();
+  const s = cleanSpaces(raw).replace(/^[*#+\s]+/, '').replace(/[*#]+$/, '').replace(/\bG&G\b/gi, 'Gut & Günstig').trim();
   if (!s) return '';
   const letters = s.replace(/[^A-Za-zÄÖÜäöüß]/g, '');
   const upperLine = letters.length > 0 && letters === letters.toUpperCase();
@@ -134,8 +146,11 @@ function normUnit(u) {
   return l;
 }
 
-/** Text vom Kassenbon (z. B. per Live Text kopiert) → Artikel. */
-export function parseReceipt(text) {
+/**
+ * Text vom Kassenbon → Artikel. pdf: true, wenn der Text aus einem PDF stammt: Dort stehen Name und Preis
+ * sicher in einer Zeile, Zeilen ohne Preis und Menge sind also Kopf- oder Fußzeilen.
+ */
+export function parseReceipt(text, { pdf = false } = {}) {
   const lines = String(text ?? '').replace(/\r/g, '').split('\n');
   const items = [];
   let pending = null;  // Mengenzeile vor dem Artikel (manche Bons)
@@ -153,22 +168,33 @@ export function parseReceipt(text) {
     const wm = cm ? null : WEIGHT_LINE.exec(line);
     if (cm || wm) {
       const q = cm ? { count: Number(cm[1]) } : { weight: Number(wm[1].replace(',', '.')) };
-      if (lastIdx >= 0 && lineNo - lastLine <= 2 && !items[lastIdx].qtySet) {
+      // Manche Bons drucken die Menge vor dem Artikel, manche danach. Der Preis verrät, wozu sie gehört.
+      const unit = unitPrice(line);
+      const total = unit === null ? null : (q.count || q.weight) * unit;
+      const fits = (price) => total !== null && price !== null && Math.abs(price - total) < 0.011;
+      const nextLine = lines.slice(lineNo + 1).find((l) => l.trim());
+      const belongsToNext = lastIdx >= 0 && !fits(items[lastIdx].price) && nextLine !== undefined && fits(linePrice(nextLine));
+      if (lastIdx >= 0 && !belongsToNext && lineNo - lastLine <= 2 && !items[lastIdx].qtySet) {
         applyQty(items[lastIdx], q);
       } else {
         pending = q;
       }
       return;
     }
-    if (PRICE_ONLY.test(line)) return;               // Preis in eigener Zeile (Live Text trennt Spalten)
+    if (PRICE_ONLY.test(line)) {                     // Preis in eigener Zeile (Live Text trennt Spalten)
+      if (lastIdx >= 0 && lineNo - lastLine <= 2 && items[lastIdx].price === null) items[lastIdx].price = linePrice(line);
+      return;
+    }
     if (DATE_RE.test(line) || TIME_RE.test(line)) return;
 
     let name = line;
     let hasPrice = false;
+    let price = null;
     const pm = PRICE_TAIL.exec(name);
     if (pm) {
       hasPrice = true;
       if (/^-/.test(pm[1].trim())) return;           // Rabatt / Storno
+      price = Number(pm[1].replace(/\s/g, '').replace(',', '.'));
       name = name.slice(0, pm.index);
     }
     const norm0 = normalizeText(name);
@@ -222,7 +248,7 @@ export function parseReceipt(text) {
     const normName = normalizeText(pretty);
     if (!normName || hasWord(normName, HARD_IGNORE)) return;
 
-    const item = { name: pretty, raw: line, qty: '', unit: '', count: 1, size, qtySet: false, nonFood: NON_FOOD.some((w) => normName.includes(w)) };
+    const item = { name: pretty, raw: line, qty: '', unit: '', count: 1, size, price, qtySet: false, nonFood: NON_FOOD.some((w) => normName.includes(w)) };
     if (count) applyQty(item, { count });
     if (pending) { applyQty(item, pending); pending = null; }
     if (!item.qtySet) applyQty(item, {});
@@ -231,10 +257,13 @@ export function parseReceipt(text) {
     lastLine = lineNo;
   });
 
+  const priced = items.filter((it) => it.price !== null || it.qtySet);
+  const found = pdf && priced.length * 2 >= items.length ? priced : items;
+
   // gleiche Artikel zusammenfassen
   const merged = [];
   const byKey = new Map();
-  items.forEach((it) => {
+  found.forEach((it) => {
     const key = `${normalizeText(it.name)}|${it.size ? `${it.size.value}${it.size.unit}` : ''}|${it.unit === 'kg' ? 'w' : ''}`;
     const prev = byKey.get(key);
     if (prev && it.unit !== 'kg' && prev.unit !== 'kg') {
@@ -309,9 +338,13 @@ export function matchFood(name) {
   const tokens = normalizeText(name).split(' ')
     .filter((t) => t.length >= 2 && !/^\d/.test(t) && !MATCH_STOP.has(t));
   if (!tokens.length) return null;
+  // Einzahl/Mehrzahl gleich behandeln: „Bananen“ → Banane, „Tomaten“ → Tomate statt Tomatenmark
+  const forms = (t) => (t === 'eier' ? [t, 'ei'] : t.length > 4 ? [t, t.replace(/(?:n|s)$/, ''), t.replace(/en$/, '')] : [t]);
+  const wanted = new Set(tokens.flatMap(forms));
+  const headIn = (f, ok) => forms(normalizeText(f.name).split(' ')[0]).some(ok);   // nur das erste Wort zählt
   const tryQ = (q) => {
-    const res = searchFoods(q, { limit: 1 });
-    return res.length ? res[0] : null;
+    const res = searchFoods(q, { limit: 8 });
+    return res.find((f) => headIn(f, (x) => wanted.has(x))) || res[0] || null;
   };
   let hit = tryQ(tokens.join(' '));
   if (hit) return hit;
@@ -323,8 +356,9 @@ export function matchFood(name) {
   }
   const singles = tokens.filter((t) => t.length >= 4).sort((a, b) => b.length - a.length);
   for (const t of singles) {
-    hit = tryQ(t);
-    if (hit) return hit;
+    const hits = Array.from(new Set(forms(t))).map(tryQ).filter(Boolean);
+    const exact = hits.find((f) => headIn(f, (x) => forms(t).includes(x)));
+    if (exact || hits.length) return exact || hits[0];
   }
   return null;
 }
@@ -493,7 +527,7 @@ export function mount(el, { onOpenDish = null } = {}) {
           ${icon('search', { size: 18 })}
           <input type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="Vorrat durchsuchen" aria-label="Vorrat durchsuchen" data-input="search">
         </label>
-        <button type="button" class="btn fx-pa-receipt" data-act="receipt" aria-label="Kassenbon einfügen">${icon('receipt', { size: 18 })}<span>Kassenbon</span></button>
+        <button type="button" class="btn fx-pa-receipt" data-act="receipt" aria-label="Kassenbon hinzufügen">${icon('receipt', { size: 18 })}<span>Kassenbon</span></button>
       </div>
       <div data-slot="list"></div>
       <div data-slot="cook"></div>
@@ -513,7 +547,7 @@ export function mount(el, { onOpenDish = null } = {}) {
         <div class="empty">
           <span class="empty-icon">${icon('package', { size: 28 })}</span>
           <div class="empty-title">Dein Vorrat ist leer</div>
-          <div class="empty-text">Trag oben ein, was du zu Hause hast – oder füg den Text eines Kassenbons ein.</div>
+          <div class="empty-text">Trag oben ein, was du zu Hause hast – oder füg einen Kassenbon als PDF hinzu.</div>
         </div>`;
       return;
     }
@@ -722,13 +756,14 @@ function openCookDetail(kind, id, onOpenDish = null) {
 export function openReceiptImport() {
   return new Promise((resolve) => {
     let added = 0;
-    const st = { step: 'input', text: '', items: [] };
+    let closed = false;
+    const st = { step: 'input', text: '', items: [], busy: false, pdfText: null };
     const sheet = openSheet({
-      title: 'Kassenbon einfügen',
+      title: 'Kassenbon hinzufügen',
       full: true,
       body: '<div class="fx-receipt"></div>',
-      footer: '<button type="button" class="btn primary block" data-act="parse">Artikel erkennen</button>',
-      onClose: () => resolve(added)
+      footer: '<button type="button" class="btn block" data-act="parse">Artikel aus Text erkennen</button>',
+      onClose: () => { closed = true; resolve(added); }
     });
     const root = sheet.body.querySelector('.fx-receipt');
     const foot = sheet.footer;
@@ -736,13 +771,18 @@ export function openReceiptImport() {
 
     function inputHTML() {
       return `
-        <div class="fx-note">${icon('camera', { size: 16 })}<span><b>So geht’s:</b> Kassenbon mit der Kamera-App fotografieren, auf das Live-Text-Symbol tippen, „Alle auswählen“ → „Kopieren“ und hier einfügen.</span></div>
+        <label class="btn primary block fx-pdf-btn${st.busy ? ' busy' : ''}">
+          ${icon('upload', { size: 18 })}<span>${st.busy ? 'PDF wird gelesen …' : 'PDF auswählen'}</span>
+          <input type="file" accept="application/pdf,.pdf" data-input="pdf" aria-label="Kassenbon als PDF auswählen"${st.busy ? ' disabled' : ''}>
+        </label>
+        <p class="fx-source">Bon aus der EDEKA-App: PDF öffnen, auf „Teilen“ tippen, „In Dateien sichern“ wählen. Danach hier auswählen.</p>
+        <div class="fx-note fx-mt">${icon('camera', { size: 16 })}<span><b>Papierbon:</b> Mit der Kamera-App fotografieren, auf das Live-Text-Symbol tippen, „Alle auswählen“ → „Kopieren“ und hier einfügen.</span></div>
         <div class="field fx-mt">
           <label for="fx-receipt-text">Text vom Kassenbon</label>
           <textarea id="fx-receipt-text" class="textarea fx-receipt-text" rows="10" placeholder="BIO H-MILCH 1,5%      1,19 B&#10;HAFERFLOCKEN ZART     0,89 A&#10;BANANE                1,78 B&#10;  2 Stk x 0,89" data-input="text">${esc(st.text)}</textarea>
         </div>
         ${canPaste ? `<button type="button" class="btn sm fx-mt" data-act="paste">${icon('copy', { size: 16 })}<span>Aus Zwischenablage einfügen</span></button>` : ''}
-        <p class="fx-source fx-mt">Der Text wird nur auf deinem Gerät ausgewertet. Summen, Pfand, Rabatte und MwSt. werden übersprungen.</p>`;
+        <p class="fx-source fx-mt">PDF und Text werden nur auf deinem Gerät ausgewertet. Summen, Pfand, Rabatte und MwSt. werden übersprungen.</p>`;
     }
 
     function previewHTML() {
@@ -780,7 +820,7 @@ export function openReceiptImport() {
     function render() {
       if (st.step === 'input') {
         root.innerHTML = inputHTML();
-        foot.innerHTML = '<button type="button" class="btn primary block" data-act="parse">Artikel erkennen</button>';
+        foot.innerHTML = '<button type="button" class="btn block" data-act="parse">Artikel aus Text erkennen</button>';
       } else {
         root.innerHTML = previewHTML();
         const n = st.items.filter((i) => i.on).length;
@@ -796,7 +836,7 @@ export function openReceiptImport() {
       if (!st.text.trim()) { toast('Füg zuerst den Text vom Kassenbon ein.'); return; }
       const index = new Set(store.all('pantry').map((p) => normalizeText(p.name)));
       const foodIds = new Set(store.all('pantry').map((p) => p.foodId).filter(Boolean));
-      st.items = parseReceipt(st.text).map((it) => {
+      st.items = parseReceipt(st.text, { pdf: st.text === st.pdfText }).map((it) => {
         const food = it.nonFood ? null : matchFood(it.name);
         const dup = index.has(normalizeText(it.name)) || Boolean(food && foodIds.has(food.id));
         return { ...it, food, dup, on: !dup && !it.nonFood };
@@ -805,6 +845,35 @@ export function openReceiptImport() {
       haptic();
       render();
       sheet.body.scrollTop = 0;
+    }
+
+    async function readPdf(file) {
+      if (!file || st.busy) return;
+      st.busy = true;
+      render();
+      let text = '';
+      let problem = '';
+      try {
+        text = await extractPdfText(await file.arrayBuffer());
+      } catch (e) {
+        console.warn('Kassenbon-PDF', e && e.code, e);
+        problem = {
+          nopdf: 'Das ist keine PDF-Datei.',
+          encrypted: 'Das PDF ist geschützt. Kopier den Text aus dem PDF und füg ihn unten ein.',
+          notext: 'Das PDF enthält nur ein Bild. Öffne es in Dateien, markier den Text und füg ihn unten ein.'
+        }[e && e.code] || 'Das PDF konnte nicht gelesen werden. Kopier den Text aus dem PDF und füg ihn unten ein.';
+      }
+      if (closed) return;
+      st.busy = false;
+      if (problem) {
+        render();
+        toast(problem, { type: 'error', duration: 7000 });
+        return;
+      }
+      st.text = text;
+      render();
+      st.pdfText = root.querySelector('[data-input="text"]').value; // so, wie das Textfeld ihn zurückgibt
+      parse();
     }
 
     async function rename(i) {
@@ -850,6 +919,10 @@ export function openReceiptImport() {
 
     root.addEventListener('input', (ev) => {
       if (ev.target instanceof HTMLTextAreaElement) st.text = ev.target.value;
+    });
+    root.addEventListener('change', (ev) => {
+      const input = ev.target instanceof HTMLInputElement && ev.target.dataset.input === 'pdf' ? ev.target : null;
+      if (input) readPdf(input.files && input.files[0]);
     });
     root.addEventListener('click', async (ev) => {
       const btn = ev.target instanceof Element ? ev.target.closest('[data-act]') : null;

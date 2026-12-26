@@ -1,4 +1,4 @@
-// Kalender V2: Monat (endlos scrollbar), Woche, Tag, Lernplan.
+// Kalender: Tag, Monat (endlos scrollbar), Journal (journal.js), Lernplan. Dazu die Feiertage in Bayern.
 // Mehrtägige Termine, wöchentliche + jährliche Wiederholung, Geburtstage, Klausuren (Deadlines),
 // Trainings als echte Termine (source 'workout').
 import { store } from '../core/store.js';
@@ -9,6 +9,8 @@ import {
   daysBetween, rangeDays, weekdayShort, weekdayLong, weekdayIndexMon, fmtDate, timeToMin, minToTime, isoWeek,
   MONTHS, MONTHS_SHORT, WEEKDAYS_SHORT_MON
 } from '../core/date.js';
+import { holidayOn } from '../core/holidays.js';
+import { journalViewHtml, openJournalSheet } from './journal.js';
 
 // ---------- Konstanten ----------
 
@@ -28,8 +30,9 @@ const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const SPECIAL_CATS = ['birthday', 'exam'];
 
 const REPEATS = ['none', 'weekly', 'yearly'];
-const MODES = ['day', 'month', 'study'];
-const MODE_LABELS = { day: 'Tag', month: 'Monat', study: 'Lernplan' };
+const MODES = ['day', 'month', 'journal', 'study'];
+const MODE_LABELS = { day: 'Tag', month: 'Monat', journal: 'Journal', study: 'Lernplan' };
+const PAGE_MODES = ['journal', 'study'];   // eigene Seiten ohne Datums-Navigation im Kopf
 const DEFAULT_MODE = 'month';
 
 const DAY_START_H = 7;          // Standard-Sichtbereich 7–23 Uhr
@@ -739,7 +742,8 @@ function layoutLanes(days, items, maxLanes) {
     }
   });
   const list = Array.from(groups.values()).map((g) => ({ ...g, len: g.c1 - g.c0 + 1, multi: g.it._multi ? 1 : 0 }));
-  list.sort((a, b) => (b.multi - a.multi)
+  list.sort((a, b) => ((b.it._holiday ? 1 : 0) - (a.it._holiday ? 1 : 0))   // Feiertage nie hinter „+n“ verstecken
+    || (b.multi - a.multi)
     || (a.c0 - b.c0)
     || (b.len - a.len)
     || (a.it.allDay === b.it.allDay ? 0 : a.it.allDay ? -1 : 1)
@@ -1810,7 +1814,7 @@ function dayAgendaHtml(day) {
       <div class="cal-ag-h">${ic('book-open', 14)}Lernplan</div>
       <div class="list">${study.map((s) => studyRowHtml(s)).join('')}</div>
     </div>` : '';
-  return `${examBanner}${evHtml}${stHtml}`;
+  return `${holidayBannerHtml(day)}${examBanner}${evHtml}${stHtml}`;
 }
 
 function openDayAgenda(day, { onOpenDay } = {}) {
@@ -1863,7 +1867,7 @@ function nextFullHour() {
 function headerHtml(state, info) {
   const seg = MODES.map((m) => `
     <button type="button" data-mode="${m}" class="${state.mode === m ? 'active' : ''}" aria-pressed="${state.mode === m}">${MODE_LABELS[m]}</button>`).join('');
-  const nav = state.mode === 'study' ? '' : `
+  const nav = PAGE_MODES.includes(state.mode) ? '' : `
       <div class="date-nav${state.mode === 'month' ? ' cal-mnav' : ''}">
         <button type="button" class="icon-btn" data-act="prev" aria-label="${esc(info.prevLabel)}">${ic('chevron-left', 22)}</button>
         <div class="cal-dn">
@@ -2072,6 +2076,21 @@ function countdownBadge(n) {
   return `<span class="cal-cd${n <= 7 ? ' soon' : ''}"><span class="cal-cd-n num">${n}</span><span class="cal-cd-l">Tage</span></span>`;
 }
 
+// ---------- Feiertage ----------
+
+/** Feiertag als Anzeige-Balken fürs Monatsraster – kein Termin, taucht in eventsBetween() nicht auf. */
+function holidayOccs(day) {
+  const h = holidayOn(day);
+  return h ? [{ id: `holiday-${day}`, date: day, title: h.short, cat: 'holiday', allDay: true, start: '', end: '', _holiday: true, _multi: false }] : [];
+}
+
+function holidayBannerHtml(day) {
+  const h = holidayOn(day);
+  if (!h) return '';
+  return `
+    <div class="cal-holiday" data-cat="holiday">${ic('sun', 18)}<span><b>${esc(h.name)}</b>${h.note ? `<small>${esc(h.note)}</small>` : ''}</span></div>`;
+}
+
 // ---------- Rendering: Monat (endlos) ----------
 
 /** Leerer Monat mit fester Höhe (--rows). Tage und Termine kommen erst beim Annähern (fillMonth). */
@@ -2139,7 +2158,7 @@ function fillMonth(section, { ws, today, sel }) {
       const d = addDays(rowStart, c);
       days.push(d.slice(0, 7) === key ? d : null);
     }
-    const rowOccs = days.filter(Boolean).flatMap((d) => byDay.get(d) || []);
+    const rowOccs = days.filter(Boolean).flatMap((d) => holidayOccs(d).concat(byDay.get(d) || []));
     const lay = layoutLanes(days, rowOccs, LANES_MONTH);
     let html = lay.placed.map((p) => {
       const it = p.it;
@@ -2165,7 +2184,9 @@ function fillMonth(section, { ws, today, sel }) {
       const sCount = (studyByDay.get(d) || []).length;
       btn.classList.toggle('exam', items.some((it) => it.cat === 'exam'));
       btn.classList.toggle('has-ev', items.length > 0);
-      const parts = [fmtDate(d, 'long'), countLabel(distinctCount(items))];
+      const holiday = holidayOn(d);
+      btn.classList.toggle('holiday', Boolean(holiday));
+      const parts = [fmtDate(d, 'long'), holiday ? `Feiertag: ${holiday.name}` : '', countLabel(distinctCount(items))].filter(Boolean);
       if (sCount) parts.push(sCount === 1 ? '1 Fach im Lernplan' : `${sCount} Fächer im Lernplan`);
       btn.setAttribute('aria-label', parts.join(', '));
     });
@@ -2318,7 +2339,8 @@ export default {
       weekStart: weekStartSetting(),
       autoScroll: true,
       anim: '',
-      showPast: false
+      showPast: false,
+      journal: { year: p.get('mode') === 'year', month: `${(isValidISO(p.get('date')) ? p.get('date') : today0).slice(0, 7)}-01` }
     };
     let alive = true;
     let lastToday = today0;
@@ -2338,10 +2360,11 @@ export default {
     const fabEl = root.querySelector('.fab');
 
     const syncHash = () => {
-      const showDate = state.mode !== 'study' && state.cursor !== todayISO();
+      const showDate = !PAGE_MODES.includes(state.mode) && state.cursor !== todayISO();
       const hash = buildHash('calendar', {
         date: showDate ? state.cursor : '',
-        view: state.mode !== DEFAULT_MODE ? state.mode : ''
+        view: state.mode !== DEFAULT_MODE ? state.mode : '',
+        mode: state.mode === 'journal' && state.journal.year ? 'year' : ''
       });
       if (location.hash !== hash) {
         try { history.replaceState(history.state, '', hash); } catch (e) { /* ignorieren */ }
@@ -2483,6 +2506,7 @@ export default {
       state.weekStart = weekStartSetting();
       root.dataset.calMode = state.mode;
       fabEl.setAttribute('aria-label', state.mode === 'study' ? 'Fach eintragen' : 'Neuer Termin');
+      fabEl.classList.toggle('hidden', state.mode === 'journal');   // dort trägt man über die Karte oben oder den Tag ein
 
       if (state.mode === 'month') {
         gridMeta = null;
@@ -2500,6 +2524,14 @@ export default {
         return;
       }
 
+      if (state.mode === 'journal') {
+        gridMeta = null;
+        headerEl.innerHTML = headerHtml(state, { showsToday: true });
+        mainEl.innerHTML = `<div class="cal-content">${journalViewHtml({ today, weekStart: state.weekStart, ...state.journal })}</div>`;
+        syncHash();
+        return;
+      }
+
       // Tag
       const oldScroll = mainEl.querySelector('.cal-scroll');
       const keepHour = oldScroll && gridMeta && !state.autoScroll
@@ -2513,7 +2545,7 @@ export default {
 
       const grid = gridHtml(day, new Map([[day, events]]), today);
       gridMeta = grid;
-      let html = grid.html;
+      let html = holidayBannerHtml(day) + grid.html;
       if (study.length) {
         html += `
             <section class="section">
@@ -2671,6 +2703,30 @@ export default {
           if (state.mode === 'study') openStudySheet({ date: todayISO() });
           else openEventSheet({ date: state.cursor, start: nextFullHour() });
           break;
+        case 'jr-open':
+          haptic(6);
+          openJournalSheet(el.dataset.day);
+          break;
+        case 'jr-view':
+          haptic(6);
+          state.journal.year = el.dataset.view === 'year';
+          render();
+          break;
+        case 'jr-step': {
+          const thisMonth = `${monthKey(todayISO())}-01`;
+          const next = addMonths(state.journal.month, Number(el.dataset.step) * (state.journal.year ? 12 : 1));
+          state.journal.month = next > thisMonth ? thisMonth : next;
+          haptic(6);
+          render();
+          break;
+        }
+        case 'jr-month':
+          haptic(6);
+          state.journal.month = el.dataset.month;
+          state.journal.year = false;
+          window.scrollTo(0, 0);
+          render();
+          break;
         case 'new':
           openEventSheet({ date: isValidISO(el.dataset.day) ? el.dataset.day : state.cursor, start: nextFullHour() });
           break;
@@ -2760,6 +2816,7 @@ export default {
 
     offs.push(store.subscribe('events', scheduleRender));
     offs.push(store.subscribe('studyPlan', scheduleRender));
+    offs.push(store.subscribe('journal', scheduleRender));
     offs.push(store.subscribe('settings', scheduleRender));
 
     // Jetzt-Linie & Tageswechsel aktuell halten (ohne laufendes Scrollen zu stören).
@@ -2787,6 +2844,7 @@ export default {
       openEdit(evParam, isValidISO(p.get('date')) ? p.get('date') : (normEvent(store.get('events', evParam)) || {}).date || state.cursor);
     } else if (p.get('new')) {
       if (state.mode === 'study') openStudySheet({ date: todayISO() });
+      else if (state.mode === 'journal') openJournalSheet(state.cursor);
       else openEventSheet({ date: state.cursor, start: nextFullHour() });
     }
 
