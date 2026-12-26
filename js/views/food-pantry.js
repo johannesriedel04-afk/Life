@@ -402,6 +402,11 @@ function haveIngredient(ing, index) {
 export function cookSuggestions(pantry = store.all('pantry'), { diet = store.settings().diet, limit = COOK_LIMIT, minHave = 1 } = {}) {
   const index = pantryIndex(pantry);
   const out = [];
+  const asIngredient = (it) => ({
+    name: it.name || (it.ref && findFood(it.ref) ? findFood(it.ref).name : 'Zutat'),
+    g: Number(it.grams) || 0,
+    foodId: it.source === 'db' && it.ref ? it.ref : (it.foodId || '')
+  });
   store.all('recipes').forEach((r) => {
     const items = Array.isArray(r.items) ? r.items : [];
     if (!items.length) return;
@@ -410,11 +415,7 @@ export function cookSuggestions(pantry = store.all('pantry'), { diet = store.set
       id: r.id,
       name: r.name || 'Gericht',
       meal: '',
-      ingredients: items.map((it) => ({
-        name: it.name || (it.ref && findFood(it.ref) ? findFood(it.ref).name : 'Zutat'),
-        g: Number(it.grams) || 0,
-        foodId: it.source === 'db' && it.ref ? it.ref : (it.foodId || '')
-      }))
+      ingredients: items.map((it) => ({ ...asIngredient(it), alts: (Array.isArray(it.alts) ? it.alts : []).map(asIngredient) }))
     });
   });
   // Ideen, die als eigene Variante gespeichert sind, stehen schon oben.
@@ -432,7 +433,10 @@ export function cookSuggestions(pantry = store.all('pantry'), { diet = store.set
     });
   });
   const scored = out.map((c) => {
-    const ingredients = c.ingredients.map((ing) => ({ ...ing, have: haveIngredient(ing, index) }));
+    const ingredients = c.ingredients.map(({ alts = [], ...ing }) => {
+      const hit = [ing, ...alts].find((x) => haveIngredient(x, index));   // eine Alternative im Vorrat reicht auch
+      return { ...(hit || ing), have: Boolean(hit) };
+    });
     const have = ingredients.filter((i) => i.have).length;
     return { ...c, ingredients, have, total: ingredients.length, missing: ingredients.filter((i) => !i.have).map((i) => i.name) };
   }).filter((c) => c.have >= minHave);

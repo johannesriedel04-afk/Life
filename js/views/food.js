@@ -4,6 +4,7 @@
 // Ein Gericht (Idee, eigenes Gericht, Favorit) öffnet immer dieselbe Ansicht: openDish → openDishEditor('cook').
 // Statistik/Vorrat/Karten liegen in food-*.js (dynamisch geladen; fehlt eins, wird der Bereich ausgeblendet).
 import { store } from '../core/store.js';
+import { setupReorder } from '../core/reorder.js';
 import {
   esc, on, openSheet, confirmDialog, toast, formSheet, actionSheet, fmt, debounce, haptic, buildHash
 } from '../core/ui.js';
@@ -388,13 +389,15 @@ function normItem(it) {
   };
   let per100 = src.per100 && typeof src.per100 === 'object' ? per100Of(src.per100) : null;
   if (!per100 && grams > 0) per100 = per100From(base, grams);
+  const alts = (Array.isArray(src.alts) ? src.alts : []).map((a) => normItem({ ...a, alts: null }));
   return {
     name: String(src.name || 'Zutat'),
     grams,
     per100,
     ...base,
     source: src.source || 'custom',
-    ref: src.ref ?? null
+    ref: src.ref ?? null,
+    ...(alts.length ? { alts } : {})   // Alternativen („Tofu oder Hack“): zählen nicht mit, bis man sie wählt
   };
 }
 
@@ -431,6 +434,7 @@ function cleanItem(it) {
     source: it.source || 'custom',
     ref: it.ref ?? null
   };
+  if (it.alts && it.alts.length) out.alts = it.alts.map((a) => cleanItem({ ...a, alts: null }));
   return out;
 }
 
@@ -501,12 +505,34 @@ function ideaItems(idea) {
   }).filter(Boolean);
 }
 
-/** Fingerabdruck von Zutaten und Mengen – zum Vergleich „geändert?“ (Reihenfolge egal). */
-export function itemsSignature(items) {
-  return (Array.isArray(items) ? items : [])
-    .map((it) => `${it.ref ? `${it.source}:${it.ref}` : normalizeText(it.name)}=${r1(it.grams) || Math.round(num(it.kcal))}`)
-    .sort()
-    .join('|');
+const itemKey = (it) => (it.ref ? `${it.source}:${it.ref}` : normalizeText(it.name));
+
+/** Fingerabdruck von Zutaten, Alternativen und Mengen – zum Vergleich „geändert?“. ordered: Reihenfolge zählt mit. */
+export function itemsSignature(items, ordered = false) {
+  const one = (it) => `${itemKey(it)}=${r1(it.grams) || Math.round(num(it.kcal))}${it.alts && it.alts.length ? `~${it.alts.map(one).join('~')}` : ''}`;
+  const list = (Array.isArray(items) ? items : []).map(one);
+  return (ordered ? list : list.sort()).join('|');
+}
+
+/** Aufbau eines Gerichts: welche Zutaten (samt Alternativen) in welcher Reihenfolge, ohne Mengen und ohne die gewählte Alternative. */
+export function itemsStructure(items) {
+  return items.map((it) => [it, ...(it.alts || [])].map(itemKey).sort().join('~')).join('|');
+}
+
+/** Mit welchem Faktor (0,5× … 2×) wurde ein Gericht eingetragen? 0 = nicht einfach skaliert. Rundung auf 0,1 g ist erlaubt. */
+export function scaleOf(items, base) {
+  const byKey = (list) => list.slice().sort((x, y) => itemKey(x).localeCompare(itemKey(y)));
+  const same = (x, y, k) => {
+    if (!y || itemKey(x) !== itemKey(y)) return false;
+    const [v, w, tol] = num(y.grams) > 0 ? [num(x.grams), num(y.grams), 0.06] : [num(x.kcal), num(y.kcal), 0.51];
+    const xs = x.alts || [];
+    const ys = y.alts || [];
+    return Math.abs(v - w * k) <= tol * (1 + k) && xs.length === ys.length && xs.every((a, i) => same(a, ys[i], k));
+  };
+  const sorted = byKey(items);
+  const ref = byKey(base);
+  if (!ref.length || sorted.length !== ref.length) return 0;
+  return [1, 0.5, 1.5, 2].find((k) => sorted.every((x, i) => same(x, ref[i], k))) || 0;
 }
 
 function hasItems(r) {
@@ -781,6 +807,8 @@ function candFromItemLike(e) {
 function candFromLog(e) {
   if (isDish(e)) {
     const recipe = e.recipeId ? store.get('recipes', e.recipeId) : null;
+    // Hat das Gericht inzwischen andere Zutaten, gilt das Gericht, sonst der letzte Eintrag (mit seinen Mengen).
+    const newer = hasItems(recipe) && itemsStructure(recipeItems(recipe)) !== itemsStructure(e.items.map(normItem));
     return {
       key: recipe ? `recipe:${recipe.id}` : `dish:${normalizeText(e.name)}`,
       kind: 'dish',
@@ -791,7 +819,7 @@ function candFromLog(e) {
       barcode: '',
       per100: null,
       portions: [],
-      entry: e,
+      entry: newer ? { ...e, ...dishFields(recipeItems(recipe)) } : e,
       recipe,
       favKind: null,
       favRef: null
@@ -2499,13 +2527,17 @@ function mountFood(root, params) {
     const date = opts.date || (entry ? entry.date : st.date);
     const srcItems = opts.items || (entry ? entry.items : recipe ? recipe.items : ideaItems(idea));
     const ratingSrc = recipe || linked;
+    // Eintrag mit 2× der Menge: Editor startet auf 2×, damit Änderungen als 1×-Menge ins Gericht gehen.
+    const again = mode === 'cook' && Boolean(opts.items);   // „Nochmal essen?“: Mengen stammen vom alten Eintrag
+    const dish = linked || (again ? recipe : null);
+    const scale = dish ? scaleOf((srcItems || []).map(normItem), recipeItems(dish)) : 0;
     const s = {
       name: opts.name ?? (entry ? entry.name : recipe ? recipe.name : idea ? idea.name : '') ?? '',
-      items: (srcItems || []).map(normItem).map((it) => toEditorItem(it, 1)),
-      factor: 1,
+      items: (srcItems || []).map(normItem).map((it) => toEditorItem(it, scale || 1)),
+      factor: scale || 1,
       meal: MEAL_IDS.includes(opts.meal) ? opts.meal : entry ? mealOf(entry) : mealForNow(),
       remember: mode === 'new' && opts.remember !== false,
-      updateRecipe: false,
+      keep: null,   // Änderungen ins gespeicherte Gericht übernehmen? null = automatisch, siehe keepOn()
       rating: ratingSrc ? Math.max(0, Math.min(5, Math.round(num(ratingSrc.rating)))) : 0,
       photoId: recipe ? recipe.photoId || '' : '',
       note: recipe ? recipe.note || '' : '',
@@ -2516,8 +2548,11 @@ function mountFood(root, params) {
     const pending = new Set();   // in dieser Sitzung hochgeladene Fotos (noch nicht gespeichert)
     let saved = false;
     let closed = false;
-    const originalSig = itemsSignature(idea ? ideaItems(idea) : srcItems);
-    const refSig = () => (recipe ? itemsSignature(recipeItems(recipe)) : originalSig);
+    let leaving = false;  // Fenster wird absichtlich geschlossen (Speichern, Löschen, Wechsel): nicht nachfragen
+    const originalSig = itemsSignature(idea ? ideaItems(idea) : srcItems, true);
+    const refSig = () => (recipe ? itemsSignature(recipeItems(recipe), true) : originalSig);
+    const startMeal = s.meal;
+    let startStruct = itemsStructure(s.items);   // Aufbau beim Öffnen: nur was man hier ändert, zählt als Änderung
     let savedSig = refSig();   // cook: gemerkter Stand, gegen den „geändert?“ geprüft wird
     const hasMeal = mode !== 'recipe';
     const showRecipeOpts = mode === 'new' || mode === 'recipe' || (mode === 'edit' && !linked);
@@ -2537,7 +2572,7 @@ function mountFood(root, params) {
         <div class="fd-dish-sec-head">
           <span class="fd-sub-title">Zutaten</span>
           <div class="chips fd-factors" role="radiogroup" aria-label="Menge skalieren">
-            ${FACTORS.map((f) => `<button type="button" class="chip${f === 1 ? ' active' : ''}" role="radio" aria-checked="${f === 1}" data-act="factor" data-f="${f}">${esc(factorLabel(f))}</button>`).join('')}
+            ${FACTORS.map((f) => `<button type="button" class="chip${f === s.factor ? ' active' : ''}" role="radio" aria-checked="${f === s.factor}" data-act="factor" data-f="${f}">${esc(factorLabel(f))}</button>`).join('')}
           </div>
         </div>
         <div data-part="items"></div>
@@ -2570,7 +2605,7 @@ function mountFood(root, params) {
       className: 'v-food fd-sheet fd-dish-sheet',
       onClose: () => {
         closed = true;
-        if (!saved) pending.forEach((id) => deleteImage(id).catch(() => {}));
+        closeUnsaved();
       }
     });
     const el = sheet.el;
@@ -2597,7 +2632,7 @@ function mountFood(root, params) {
         fiber: optNum(it.fiber) === null ? null : num(it.fiber) / f,
         salt: optNum(it.salt) === null ? null : num(it.salt) / f
       };
-      return { ...it, base, fixedBase };
+      return { ...it, base, fixedBase, ...(it.alts ? { alts: it.alts.map((a) => toEditorItem(a, f)) } : {}) };
     }
 
     function compute(it) {
@@ -2632,8 +2667,10 @@ function mountFood(root, params) {
         itemsEl.innerHTML = `<div class="fd-dish-empty small muted">${icon('cooking-pot', { size: 20 })}<span>Noch keine Zutaten. Füge hinzu, was drin ist – z. B. Nudeln, Linsen, Tomatensoße.</span></div>`;
       } else {
         itemsEl.innerHTML = `<div class="list fd-ings">${s.items.map((it, i) => `
+          <div class="fd-ing-row ro-row" data-id="${i}">
           <div class="list-item fd-ing" data-idx="${i}">
-            <button type="button" class="li-main fd-ing-main" data-act="item-menu" data-idx="${i}" aria-label="${esc(it.name)}: ersetzen oder Portion wählen">
+            ${s.items.length > 1 ? `<span class="ro-grip fd-ing-grip" aria-hidden="true">${icon('grip', { size: 18 })}</span>` : ''}
+            <button type="button" class="li-main fd-ing-main" data-act="item-menu" data-idx="${i}" aria-label="${esc(it.name)}: ersetzen, Alternative oder Portion wählen">
               <span class="li-title">${esc(it.name)}</span>
               <span class="li-sub num" data-sub="${i}">${esc(itemSub(it))}</span>
             </button>
@@ -2642,14 +2679,24 @@ function mountFood(root, params) {
               <span class="fd-ing-unit">g</span>
             </span>` : `<span class="fd-ing-fixed small muted num">${it.grams > 0 ? esc(fmt.g(it.grams)) : 'Portion'}</span>`}
             <button type="button" class="icon-btn plain fd-ing-del" data-act="del-item" data-idx="${i}" aria-label="${esc(it.name)} entfernen">${icon('x', { size: 18 })}</button>
+          </div>
+          ${(it.alts || []).map((a, k) => `
+          <div class="fd-ing-alt">
+            <button type="button" class="fd-ing-alt-main" data-act="alt-use" data-idx="${i}" data-alt="${k}" aria-label="Stattdessen ${esc(a.name)} nehmen">
+              <span class="fd-ing-alt-name">oder ${esc(a.name)}</span>
+              <span class="num">${a.grams > 0 ? `${esc(fmt.g(a.grams))} · ` : ''}${esc(fmt.kcal(a.kcal))}</span>
+            </button>
+            <button type="button" class="icon-btn plain fd-ing-del" data-act="alt-del" data-idx="${i}" data-alt="${k}" aria-label="Alternative ${esc(a.name)} entfernen">${icon('x', { size: 16 })}</button>
+          </div>`).join('')}
           </div>`).join('')}</div>
-          <p class="small muted fd-ing-hint">Tipp auf eine Zutat, um sie zu ersetzen.</p>`;
+          <p class="small muted fd-ing-hint">Tipp auf eine Zutat, um sie zu ersetzen oder eine Alternative hinzuzufügen.${s.items.length > 1 ? ' Am Griff links verschiebst du sie.' : ''}${s.items.some((it) => it.alts && it.alts.length) ? ' Tipp auf eine Alternative, um sie zu nehmen.' : ''}</p>`;
       }
       factorsEl.classList.toggle('hidden', !s.items.length);
     }
 
     function renderSum() {
       renderVariant();
+      paintKeep();
       const tot = itemsTotals(s.items);
       if (saveLabel) saveLabel.textContent = s.items.length ? `Eintragen · ${fmt.kcal(tot.kcal)}` : 'Eintragen';
       if (!s.items.length) {
@@ -2681,7 +2728,8 @@ function mountFood(root, params) {
       if (s.factor === 1) return s.items.map(cleanItem);
       const keep = s.factor;
       s.factor = 1;
-      const out = s.items.map((it) => cleanItem(compute({ ...it, grams: it.per100 ? r1(it.base) : it.grams })));
+      const at1 = (it) => compute({ ...it, grams: it.per100 ? r1(it.base) : it.grams, ...(it.alts ? { alts: it.alts.map(at1) } : {}) });
+      const out = s.items.map((it) => cleanItem(at1(it)));
       s.factor = keep;
       return out;
     }
@@ -2702,7 +2750,7 @@ function mountFood(root, params) {
         portions ? plural(portions, 'Portion', 'Portionen') : '',
         recipe && num(recipe.timesCooked) ? `${fmt.int(recipe.timesCooked)}× gekocht` : ''
       ].filter(Boolean).join(' · ');
-      const own = recipe && idea && itemsSignature(recipeItems(recipe)) !== originalSig;
+      const own = recipe && idea && itemsSignature(recipeItems(recipe), true) !== originalSig;
       headEl.innerHTML = `
         <div class="fd-prev-head">
           ${recipeThumbHTML(recipe, 'lg')}
@@ -2716,16 +2764,43 @@ function mountFood(root, params) {
       hydratePhotos(headEl);
     }
 
-    /** „So merken“ / „Auf Original zurücksetzen“ – je nachdem, was gerade vom gemerkten Stand abweicht. */
+    /**
+     * Sollen Änderungen ins gespeicherte Gericht? Neue, entfernte, ersetzte oder verschobene Zutaten und Alternativen: ja.
+     * Nur andere Mengen oder eine gewählte Alternative: gilt für dieses Eintragen. Der Schalter geht immer vor.
+     */
+    function keepOn() {
+      if (!savedDish()) return false;
+      if (s.keep !== null) return s.keep;
+      if ((mode === 'edit' || again) && !scale) return false;   // Mengen passen nicht zum Gericht: nur auf Wunsch übernehmen
+      return s.items.length > 0 && itemsStructure(s.items) !== startStruct;
+    }
+
+    function keepText(on_) {
+      return on_ ? `Gilt ab jetzt für „${savedDish().name || 'Gericht'}“.` : 'Gilt nur für dieses Eintragen.';
+    }
+
+    /** Schalter beim Bearbeiten eines Eintrags nachziehen, wenn sich die Zutaten ändern. */
+    function paintKeep() {
+      const btn = optsEl.querySelector('[data-act="toggle-keep"]');
+      if (btn) btn.setAttribute('aria-checked', String(keepOn()));
+    }
+
+    /** Eigenes Gericht: Schalter „Im Gericht speichern“. Idee: „So merken“ / „Auf Original zurücksetzen“. */
     function renderVariant() {
       if (mode !== 'cook') return;
-      const sig = itemsSignature(baseItems());
+      const sig = itemsSignature(baseItems(), true);
       const changed = sig !== savedSig;
       const canReset = Boolean(idea) && sig !== originalSig;
-      const canSave = s.items.length > 0 && (changed || !recipe);
-      variantEl.hidden = !canSave && !canReset;
+      const own = Boolean(savedDish());
+      const canSave = !own && s.items.length > 0;
+      const keep = own && changed && s.items.length > 0;
+      variantEl.hidden = !canSave && !canReset && !keep;
       variantEl.innerHTML = `
-        ${changed ? '<p class="small muted">Angepasst – gilt nur für dieses Eintragen. „So merken“ behält es für die nächsten Male.</p>' : ''}
+        ${keep ? `<div class="card fd-opts"><div class="fd-opt-row">
+          <div class="fd-opt-text"><div class="fd-opt-title">Im Gericht speichern</div><div class="small muted">${esc(keepText(keepOn()))}</div></div>
+          <button type="button" class="switch" role="switch" aria-checked="${keepOn()}" data-act="toggle-keep" aria-label="Im Gericht speichern"></button>
+        </div></div>` : ''}
+        ${!own && changed ? '<p class="small muted">Angepasst – gilt nur für dieses Eintragen. „So merken“ behält es für die nächsten Male.</p>' : ''}
         <div class="fd-variant-btns">
           ${canSave ? `<button type="button" class="btn" data-act="variant-save">${icon('bookmark', { size: 18 })}${changed ? 'So merken' : 'In Meine Gerichte merken'}</button>` : ''}
           ${canReset ? `<button type="button" class="btn ghost" data-act="variant-reset">${icon('undo', { size: 18 })}Auf Original zurücksetzen</button>` : ''}
@@ -2753,6 +2828,7 @@ function mountFood(root, params) {
       if (closed) return;
       recipe = store.get('recipes', id);
       savedSig = refSig();
+      if (recipe) startStruct = itemsStructure(recipeItems(recipe));
       renderHead();
       renderVariant();
       renderSteps();
@@ -2811,7 +2887,7 @@ function mountFood(root, params) {
         if (store.get('foodLog', entry.id)) store.update('foodLog', entry.id, { recipeId });
         if (closed) return;
         linked = store.get('recipes', r.id);
-        s.updateRecipe = Boolean(linked);   // Änderungen in diesem Fenster gelten auch für das neue Gericht
+        s.keep = linked ? true : null;   // Änderungen in diesem Fenster gelten auch für das neue Gericht
         renderOpts();
         renderFav();
       };
@@ -2824,6 +2900,43 @@ function mountFood(root, params) {
           sync(before);
         }
       });
+    }
+
+    /** Zutaten (1×-Menge) ins gespeicherte Gericht schreiben → undo() */
+    function writeDish() {
+      const cur = savedDish();
+      store.update('recipes', cur.id, { items: baseItems() });
+      return () => { if (store.get('recipes', cur.id)) store.update('recipes', cur.id, { items: cur.items }); };
+    }
+
+    /** Fenster ohne „Speichern“/„Eintragen“ geschlossen: Änderungen nicht still verlieren. */
+    async function closeUnsaved() {
+      const dropPhotos = () => { if (!saved) pending.forEach((id) => deleteImage(id).catch(() => {})); };
+      const cur = savedDish();
+      if (leaving || saved || !s.items.length || (mode !== 'edit' && !cur)) { dropPhotos(); return; }
+      const name = nameInput ? nameInput.value.trim() : '';
+      const itemsDirty = itemsSignature(baseItems(), true) !== (mode === 'edit' ? startSig1 : savedSig);
+      if (mode === 'cook') {
+        if (!itemsDirty || s.keep === false) return;
+        if (!keepOn() && !(await askSave(cur.name))) return;
+        const undo = writeDish();
+        toast(`„${cur.name}“ gespeichert`, { actionText: 'Rückgängig', onAction: undo });
+        return;
+      }
+      const dirty = itemsDirty || (mode === 'edit'
+        ? name !== String(entry.name || '').trim() || s.meal !== startMeal || s.factor !== (scale || 1)
+        : name !== String(cur.name || '').trim() || s.note.trim() !== String(cur.note || '').trim() || s.quick !== Boolean(cur.quick)
+          || s.rating !== Math.round(num(cur.rating)) || s.photoId !== (cur.photoId || ''));
+      if (dirty && (await askSave(name || (cur || entry).name))) {
+        if (!name) nameInput.value = (cur || entry).name || '';
+        itemsChanged();   // leeres Mengenfeld → letzte gültige Menge, sonst bricht save() ab
+        save();
+      }
+      dropPhotos();
+    }
+
+    function askSave(name) {
+      return confirmDialog({ title: 'Änderungen speichern?', message: `Du hast „${name || 'Gericht'}“ geändert.`, confirmText: 'Speichern', cancelText: 'Verwerfen' });
     }
 
     /** Leeres oder ungültiges Mengenfeld? Sonst würde still die vorherige Menge gespeichert. */
@@ -2871,7 +2984,7 @@ function mountFood(root, params) {
       const factor = s.factor;
       s.items = orig.map((it) => toEditorItem(it, 1));
       applyFactor(1);
-      const stored = cur && itemsSignature(recipeItems(cur)) !== originalSig;
+      const stored = cur && itemsSignature(recipeItems(cur), true) !== originalSig;
       if (stored) {
         store.update('recipes', cur.id, { items: orig.map(cleanItem) });
         syncRecipe(cur.id);
@@ -2953,7 +3066,7 @@ function mountFood(root, params) {
         html = `
           <div class="fd-opt-row">
             <div class="fd-opt-text"><div class="fd-opt-title">Auch in Meine Gerichte ändern</div><div class="small muted">„${esc(linked.name)}“ bekommt die neuen Zutaten${s.factor !== 1 ? ' (als 1×-Menge)' : ''}.</div></div>
-            <button type="button" class="switch" role="switch" aria-checked="${s.updateRecipe}" data-act="toggle-update" aria-label="Auch in Meine Gerichte ändern"></button>
+            <button type="button" class="switch" role="switch" aria-checked="${keepOn()}" data-act="toggle-keep" aria-label="Auch in Meine Gerichte ändern"></button>
           </div>`;
       } else if (showRecipeOpts) {
         html = `
@@ -2969,7 +3082,7 @@ function mountFood(root, params) {
 
     function applyFactor(f) {
       s.factor = f;
-      s.items.forEach((it) => {
+      s.items.flatMap((it) => [it, ...(it.alts || [])]).forEach((it) => {
         if (it.per100) it.grams = r1(it.base * f);
         compute(it);
       });
@@ -2982,36 +3095,78 @@ function mountFood(root, params) {
       if (mode === 'edit' && linked) renderOpts();
     }
 
-    /** Zutat hinzufügen bzw. (mit index) an ihrer Stelle ersetzen. */
-    function putItem(cand, grams, index = -1) {
+    function newItem(cand, grams) {
       const it = itemFromCand(cand, grams);
-      const next = { ...it, base: it.grams / s.factor, fixedBase: null };
-      if (index >= 0 && index < s.items.length) s.items[index] = next;
+      return { ...it, base: it.grams / s.factor, fixedBase: null };
+    }
+
+    /** Zutat hinzufügen bzw. (mit index) an ihrer Stelle ersetzen; ihre Alternativen bleiben. */
+    function putItem(cand, grams, index = -1) {
+      const next = newItem(cand, grams);
+      if (index >= 0 && index < s.items.length) s.items[index] = { ...next, ...(s.items[index].alts ? { alts: s.items[index].alts } : {}) };
       else s.items.push(next);
       itemsChanged();
     }
 
-    function removeItem(i) {
-      const [gone] = s.items.splice(i, 1);
-      if (!gone) return;
+    /** Nach dem Entfernen: neu zeichnen und „Rückgängig“ anbieten. restore() nimmt nur diesen einen Schritt zurück. */
+    function removedToast(name, restore) {
       haptic();
       itemsChanged();
-      const f = s.factor;
-      toast(`${gone.name} entfernt`, {
+      toast(`${name} entfernt`, {
         actionText: 'Rückgängig',
         onAction: () => {
           if (closed) return;
-          s.items.splice(Math.min(i, s.items.length), 0, gone);
-          if (s.factor !== f) applyFactor(s.factor);
-          else itemsChanged();
+          restore();
+          applyFactor(s.factor);
         }
       });
+    }
+
+    /** Zutat entfernen; gibt es eine Alternative, rückt die erste nach. */
+    function removeItem(i) {
+      const gone = s.items[i];
+      if (!gone) return;
+      const [first, ...rest] = gone.alts || [];
+      const next = first ? { ...first, alts: rest } : null;
+      s.items.splice(i, 1, ...(next ? [next] : []));
+      removedToast(gone.name, () => {
+        const at = next ? s.items.indexOf(next) : -1;
+        if (at >= 0) s.items[at] = gone;
+        else s.items.splice(Math.min(i, s.items.length), 0, next ? { ...gone, alts: [] } : gone);
+      });
+    }
+
+    function removeAlt(i, k) {
+      const it = s.items[i];
+      const gone = it && it.alts && it.alts[k];
+      if (!gone) return;
+      s.items[i] = { ...it, alts: it.alts.filter((_, m) => m !== k) };
+      removedToast(gone.name, () => {
+        const at = s.items.findIndex((x) => [x, ...(x.alts || [])].some((y) => itemKey(y) === itemKey(it)));
+        if (at < 0) return;
+        const alts = (s.items[at].alts || []).slice();
+        alts.splice(Math.min(k, alts.length), 0, gone);
+        s.items[at] = { ...s.items[at], alts };
+      });
+    }
+
+    /** Alternative nehmen: Sie tauscht den Platz mit der bisherigen Zutat. */
+    function useAlt(i, k) {
+      const it = s.items[i];
+      if (!it || !it.alts || !it.alts[k]) return;
+      const { alts, ...main } = it;
+      s.items[i] = { ...alts[k], alts: alts.map((a, m) => (m === k ? main : a)) };
+      haptic();
+      itemsChanged();
     }
 
     async function itemMenu(i) {
       const it = s.items[i];
       if (!it) return;
-      const actions = [{ label: 'Ersetzen …', icon: icon('repeat'), value: 'replace' }];
+      const actions = [
+        { label: 'Ersetzen …', icon: icon('repeat'), value: 'replace' },
+        { label: 'Alternative hinzufügen …', sub: 'Zum Beispiel Tofu oder Hack', icon: icon('plus'), value: 'alt' }
+      ];
       if (it.per100) actions.push({ label: 'Portion wählen …', icon: icon('sliders'), value: 'amount' });
       actions.push({ label: 'Entfernen', icon: icon('trash'), value: 'remove', danger: true });
       const v = await actionSheet({ title: it.name, actions });
@@ -3019,7 +3174,18 @@ function mountFood(root, params) {
       const at = s.items.indexOf(it);
       if (at < 0) return;
       if (v === 'remove') removeItem(at);
-      else if (v === 'replace') {
+      else if (v === 'alt') {
+        openIngredientPicker({
+          title: `Alternative zu ${it.name}`,
+          replace: { name: it.name, grams: it.grams },
+          onPick: (cand, grams) => {
+            const n = s.items.indexOf(it);
+            if (closed || n < 0) return;
+            s.items[n] = { ...it, alts: [...(it.alts || []), newItem(cand, grams)] };
+            itemsChanged();
+          }
+        });
+      } else if (v === 'replace') {
         openIngredientPicker({
           replace: { name: it.name, grams: it.grams },
           onPick: (cand, grams) => { if (!closed) putItem(cand, grams, s.items.indexOf(it)); }
@@ -3088,6 +3254,7 @@ function mountFood(root, params) {
         toast('Foto wird noch gespeichert …');
         return;
       }
+      leaving = true;
       const name = finalName();
       const current = s.items.map(cleanItem);
       const recipeData = { name, items: baseItems(), rating: s.rating, photoId: s.photoId || '', fav: s.fav, quick: s.quick, note: s.note.trim() };
@@ -3112,6 +3279,7 @@ function mountFood(root, params) {
         saved = true;
         const cur = recipe ? store.get('recipes', recipe.id) : null;
         if (cur) {
+          if (keepOn()) writeDish();
           logRecipe(cur, current, { meal: s.meal, date, name, onAdded: opts.onAdded });
         } else {
           const added = store.add('foodLog', dishEntry({ name, items: current, meal: s.meal, date, ideaId: idea ? idea.id : null }));
@@ -3136,8 +3304,9 @@ function mountFood(root, params) {
           kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat,
           sugar: f.sugar, fiber: f.fiber, salt: f.salt, per100: f.per100, source: 'dish'
         };
-        if (linked && s.updateRecipe && store.get('recipes', linked.id)) {
-          store.update('recipes', linked.id, { name, items: recipeData.items });
+        if (keepOn()) {
+          store.update('recipes', linked.id, { ...(s.keep ? { name } : {}), items: recipeData.items });
+          patch.recipeId = linked.id;
         } else if (!linked && s.remember) {
           const r = addRecipe({ ...recipeData, timesCooked: 1, lastCooked: cur.date, ideaId: cur.ideaId });
           patch.recipeId = r.id;
@@ -3173,16 +3342,27 @@ function mountFood(root, params) {
       sheet.close();
     }
 
+    const startSig1 = itemsSignature(baseItems(), true);
+    if (again) savedSig = startSig1;
     renderFav();
     renderHead();
     itemsChanged();
     renderSteps();
     renderOpts();
+    setupReorder(itemsEl, {
+      scroller: sheet.body,
+      onDrop: (ids) => {
+        s.items = ids.map((id) => s.items[Number(id)]);
+        itemsChanged();
+      }
+    });
 
     on(el, 'click', '[data-act]', async (e, btn) => {
       const act = btn.dataset.act;
       if (act === 'add-item') openIngredientPicker({ onPick: (cand, grams) => { if (!closed) putItem(cand, grams); } });
       else if (act === 'del-item') removeItem(Number(btn.dataset.idx));
+      else if (act === 'alt-use') useAlt(Number(btn.dataset.idx), Number(btn.dataset.alt));
+      else if (act === 'alt-del') removeAlt(Number(btn.dataset.idx), Number(btn.dataset.alt));
       else if (act === 'item-menu') itemMenu(Number(btn.dataset.idx));
       else if (act === 'fav') toggleFav();
       else if (act === 'variant-save') saveVariant();
@@ -3190,8 +3370,12 @@ function mountFood(root, params) {
       else if (act === 'edit-recipe') {
         const cur = recipe ? store.get('recipes', recipe.id) : null;
         if (!cur) return;
+        // Noch nicht gespeicherte Zutaten mitnehmen, außer sie sollen nur für dieses Eintragen gelten.
+        const take = s.items.length && s.keep !== false && itemsSignature(baseItems(), true) !== savedSig && (!again || keepOn());
+        const items = take ? baseItems() : null;
+        leaving = true;
         sheet.close();
-        openDishEditor({ mode: 'recipe', recipe: cur });
+        openDishEditor({ mode: 'recipe', recipe: cur, items });
       } else if (act === 'factor') {
         const f = Number(btn.dataset.f);
         if (FACTORS.includes(f) && f !== s.factor) {
@@ -3213,10 +3397,11 @@ function mountFood(root, params) {
         s.quick = cur ? toggleRecipeQuick(cur) : !s.quick;
         if (!cur) haptic();
         btn.setAttribute('aria-checked', String(s.quick));
-      } else if (act === 'toggle-update') {
-        s.updateRecipe = !s.updateRecipe;
-        btn.setAttribute('aria-checked', String(s.updateRecipe));
+      } else if (act === 'toggle-keep') {
+        s.keep = !keepOn();
         haptic();
+        renderVariant();
+        paintKeep();
       } else if (act === 'rate') {
         const v = Number(btn.dataset.v);
         s.rating = v === s.rating ? v - 1 : v;
@@ -3231,6 +3416,7 @@ function mountFood(root, params) {
         save();
       } else if (act === 'delete') {
         if (mode === 'edit') {
+          leaving = true;
           sheet.close();
           deleteEntry(entry);
         } else if (mode === 'recipe' && recipe) {
@@ -3241,6 +3427,7 @@ function mountFood(root, params) {
             danger: true
           });
           if (!ok) return;
+          leaving = true;
           sheet.close();
           const cur = store.get('recipes', recipe.id);
           if (cur) deleteRecipe(cur);
@@ -3456,7 +3643,7 @@ function mountFood(root, params) {
   }
 
   /** onPick(cand, grams). replace:{ name, grams } → genau eine Zutat wählen, die bisherige Menge ist vorgewählt. */
-  function openIngredientPicker({ onPick, replace = null }) {
+  function openIngredientPicker({ onPick, replace = null, title = '' }) {
     const rowOpts = { quickLabel: 'übliche Menge übernehmen', grams: replace ? num(replace.grams) : 0 };
     const state = { query: '', count: 0, names: [], cands: new Map() };
     let closed = false;
@@ -3480,7 +3667,7 @@ function mountFood(root, params) {
     const footer = replace ? null : `<div class="fd-tally" aria-live="polite"></div>
       <button type="button" class="btn primary fd-done" data-act="done">Fertig</button>`;
     const sheet = openSheet({
-      title: replace ? `Ersatz für ${replace.name}` : 'Zutat hinzufügen',
+      title: title || (replace ? `Ersatz für ${replace.name}` : 'Zutat hinzufügen'),
       body,
       footer,
       full: true,

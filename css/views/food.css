@@ -1401,6 +1401,45 @@
   padding-right: 6px;
 }
 
+/* Zeile = Zutat samt Alternativen (wird gemeinsam verschoben) */
+.v-food .fd-ing-row { position: relative; }
+.v-food .fd-ing-row + .fd-ing-row { border-top: 1px solid var(--border); }
+
+.v-food .fd-ing-grip {
+  width: 28px;
+  margin: 0 -4px 0 -12px;
+}
+
+.v-food .fd-ing-alt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -4px;
+  padding: 0 6px 8px 16px;
+}
+
+.v-food .fd-ing-row:has(.fd-ing-grip) .fd-ing-alt { padding-left: 36px; }
+
+.v-food .fd-ing-alt-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  font-size: var(--fs-sm);
+  text-align: left;
+  color: var(--text-3);
+}
+
+.v-food .fd-ing-alt-main .num { font-size: 13px; }
+.v-food .fd-ing-alt-name { min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 350px) {
+  .v-food .fd-ing > .fd-ing-del { display: none; }   /* Entfernen steht auch im Menü der Zutat */
+}
+
 .v-food .fd-ing-main {
   align-self: stretch;
   min-height: 44px;

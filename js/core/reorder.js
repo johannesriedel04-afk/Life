@@ -2,6 +2,7 @@
 //   setupReorder(container, { row, grip, indicator, onDrop, onState }) → { active, destroy() }
 //     row / grip  CSS-Selektoren; jede Zeile braucht ein data-id
 //     indicator   'shift' = andere Zeilen rücken auf, 'line' = dicke Linie zeigt die Einfügestelle
+//     scroller    Element, das statt der Seite scrollt (z. B. der Inhalt eines Fensters)
 //     onDrop(ids, { id, from, to })  neue Reihenfolge der data-ids (nur bei Änderung)
 //     onState(active)                Start/Ende des Ziehens (z. B. um Re-Render aufzuschieben)
 // Klassen: .ro-active am Container, .ro-dragging an der Zeile, .ro-line = Einfügelinie (components.css).
@@ -10,10 +11,10 @@ import { haptic } from './ui.js';
 const EDGE = 90;        // px am Bildschirmrand, ab denen automatisch gescrollt wird
 const MAX_SPEED = 14;   // px pro Frame
 
-export function setupReorder(container, { row = '.ro-row', grip = '.ro-grip', indicator = 'shift', onDrop = () => {}, onState = () => {} } = {}) {
+export function setupReorder(container, { row = '.ro-row', grip = '.ro-grip', indicator = 'shift', scroller = null, onDrop = () => {}, onState = () => {} } = {}) {
   let st = null;
 
-  const scrollTop = () => window.scrollY || 0;
+  const scrollTop = () => (scroller ? scroller.scrollTop : window.scrollY || 0);
 
   // Einfügelinie zwischen die Zeilen setzen (Koordinaten relativ zum Container).
   const placeLine = () => {
@@ -56,10 +57,13 @@ export function setupReorder(container, { row = '.ro-row', grip = '.ro-grip', in
   // Lange Listen: am oberen/unteren Rand weiterscrollen.
   const autoScroll = () => {
     if (!st) return;
-    const over = st.y < EDGE + 60 ? st.y - (EDGE + 60) : st.y > window.innerHeight - EDGE ? st.y - (window.innerHeight - EDGE) : 0;
+    const box = scroller ? scroller.getBoundingClientRect() : null;
+    const top = box ? box.top + EDGE / 2 : EDGE + 60;
+    const bottom = box ? box.bottom - EDGE / 2 : window.innerHeight - EDGE;
+    const over = st.y < top ? st.y - top : st.y > bottom ? st.y - bottom : 0;
     if (over && st.moved) {
       const before = scrollTop();
-      window.scrollBy(0, Math.max(-MAX_SPEED, Math.min(MAX_SPEED, over / 5)));
+      (scroller || window).scrollBy(0, Math.max(-MAX_SPEED, Math.min(MAX_SPEED, over / 5)));
       if (scrollTop() !== before) update();
     }
     st.raf = requestAnimationFrame(autoScroll);
