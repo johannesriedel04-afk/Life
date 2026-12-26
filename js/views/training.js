@@ -13,8 +13,9 @@ import { line } from '../core/charts.js';
 import {
   todayISO, addDays, addMonths, startOfWeek, startOfMonth, endOfMonth, rangeDays,
   weekdayShort, weekdayLong, fmtDate, daysBetween, fmtDuration, isValidISO, isoWeek,
-  parseISO, weekdayIndexMon, isoFromTs, WEEKDAYS_SHORT_MON
+  parseISO, weekdayIndexMon, isoFromTs, WEEKDAYS_SHORT_MON, WEEKDAYS_LONG
 } from '../core/date.js';
+import { assignPlanDays } from '../core/plandays.js';
 import { monthGridHtml, yearGridHtml } from '../components/yeargrid.js';
 import {
   MUSCLES, EQUIPMENT, TYPE_LABELS, UNIT_LABELS, LEVEL_LABELS, SPLIT_TEMPLATES,
@@ -780,13 +781,22 @@ function setTrainingWeekdays(list) {
   return true;
 }
 
-/** Nächster Plan-Tag (Index) nach dem zuletzt trainierten; ohne Verlauf Tag 1. */
+/** Trainierte Tage des Plans, älteste zuerst. */
+function planHistory(plan) {
+  const ids = new Set(planDays(plan).map((d) => d.id));
+  return store.where('workouts', (w) => w.planId === plan.id && ids.has(w.dayId)).sort(byRecent).reverse().map((w) => w.dayId);
+}
+
+/** Nächster Plan-Tag (Index); ohne Verlauf Tag 1. */
 function nextDayIndex(plan) {
-  const days = planDays(plan);
-  if (!days.length) return -1;
-  const ids = new Set(days.map((d) => d.id));
-  const last = store.where('workouts', (w) => w.planId === plan.id && ids.has(w.dayId)).sort(byRecent)[0];
-  return last ? (dayIndex(plan, last.dayId) + 1) % days.length : 0;
+  const ids = planDays(plan).map((d) => d.id);
+  return ids.length ? ids.indexOf(assignPlanDays(ids, planHistory(plan), [''])[0]) : -1;
+}
+
+/** Fester Plan-Tag eines Trainingstags („mittwochs immer Beine“, plan.byWeekday) oder ''. */
+function weekdayPin(plan, iso) {
+  const id = plan && plan.byWeekday ? plan.byWeekday[isoWeekday(iso)] : '';
+  return id && findDay(plan, id) && trainingWeekdays().includes(isoWeekday(iso)) ? id : '';
 }
 
 const slotOrder = (a, b) => String(a.date).localeCompare(String(b.date)) || num(a.createdAt) - num(b.createdAt);
@@ -797,7 +807,7 @@ let syncing = false;
  * Hält die Wochenplanung aktuell:
  * – verwaiste Workout-Verknüpfungen lösen, offene Slots fremder/gelöschter Pläne entfernen,
  * – für diese und nächste Woche Einheiten an den Trainingstagen anlegen (einmal pro Woche),
- * – offene Einheiten ab heute fortlaufend auf die Plan-Tage verteilen (Rotation).
+ * – offene Einheiten ab heute auf die Plan-Tage verteilen; selbst gewählte (fixed) und feste Wochentage bleiben.
  * force: offene Einheiten ab heute neu planen (z. B. nach Planwechsel oder neuen Trainingstagen).
  */
 function syncPlanSlots({ force = false } = {}) {
@@ -848,7 +858,12 @@ function runSlotSync(force) {
     if (s.workoutId) return;
     const orphan = !planIds.has(s.planId);
     const otherFuture = s.date >= today && (!plan || s.planId !== plan.id);
-    const replanned = replan && plan && s.planId === plan.id && s.date >= today;
+    let replanned = replan && plan && s.planId === plan.id && s.date >= today;
+    if (replanned && s.fixed && findDay(plan, s.dayId)) {   // selbst gewählt: bleibt, außer der Wochentag wurde abgewählt
+      const wd = isoWeekday(s.date);
+      replanned = String(s.wd || '').split(',').includes(String(wd)) && !weekdays.includes(wd);
+      if (!replanned) patch(s, { wd: key });
+    }
     if (orphan || otherFuture || replanned) removeIds.add(s.id);
   });
   slots = slots.filter((s) => !removeIds.has(s.id));
@@ -860,22 +875,28 @@ function runSlotSync(force) {
     [ws0, addDays(ws0, 7)].forEach((ws) => {
       const generated = slots.some((s) => s.planId === plan.id && s.autoWeek === ws);
       if (generated && !replan) return;
-      const taken = new Set(slots.filter((s) => s.planId === plan.id || s.workoutId).map((s) => s.date));
+      // Eine verschobene Einheit belegt auch ihren alten Tag, sonst käme dort eine zweite dazu.
+      const taken = new Set(slots.filter((s) => s.planId === plan.id || s.workoutId).flatMap((s) => (s.movedFrom ? [s.date, s.movedFrom] : [s.date])));
       rangeDays(ws, addDays(ws, 6))
         .filter((d) => d >= today && weekdays.includes(isoWeekday(d)) && !taken.has(d) && !trainedDates.has(d))
         .forEach((d) => toAdd.push({ id: store.uid(), date: d, planId: plan.id, dayId: '', workoutId: null, autoWeek: ws, wd: key }));
     });
   }
 
-  // Rotation: offene Einheiten ab heute in Datumsreihenfolge auf die Plan-Tage verteilen
+  // Offene Einheiten ab heute in Datumsreihenfolge auf die Plan-Tage verteilen
   if (plan && days.length) {
     const open = slots.concat(toAdd)
       .filter((s) => s.planId === plan.id && !s.workoutId && !s.skipped && s.date >= today)
       .sort(slotOrder);
-    let i = nextDayIndex(plan);
+    // Selbst gewählter Tag aus dem Plan gelöscht → Wahl ruht (lostDay) und gilt wieder, wenn der Tag zurückkommt.
     open.forEach((s) => {
-      const want = days[i % days.length].id;
-      i++;
+      if (s.fixed && !findDay(plan, s.dayId)) patch(s, { fixed: false, lostDay: s.dayId });
+      else if (!s.fixed && s.lostDay && findDay(plan, s.lostDay)) patch(s, { fixed: true, dayId: s.lostDay, lostDay: '' });
+    });
+    const pins = open.map((s) => (s.fixed && findDay(plan, s.dayId) ? s.dayId : weekdayPin(plan, s.date)));
+    const wants = assignPlanDays(days.map((d) => d.id), planHistory(plan), pins);
+    open.forEach((s, i) => {
+      const want = wants[i];
       if (s.dayId === want) return;
       if (toAdd.includes(s)) s.dayId = want;
       else patch(s, { dayId: want });
@@ -920,7 +941,9 @@ function linkSlot(w, slotId = null) {
       .sort((a, b) => Number(Boolean(a.skipped)) - Number(Boolean(b.skipped))
         || Number(b.dayId === w.dayId) - Number(a.dayId === w.dayId))[0] || null;
   }
-  if (slot) store.update('planSlots', slot.id, { workoutId: w.id, dayId: w.dayId, date: w.date, skipped: false });
+  // Statt des selbst gewählten Tags etwas anderes trainiert: Wahl merken, falls das Workout wieder gelöscht wird.
+  const chosen = slot && slot.fixed && slot.dayId !== w.dayId ? { chosenDay: slot.dayId } : {};
+  if (slot) store.update('planSlots', slot.id, { workoutId: w.id, dayId: w.dayId, date: w.date, skipped: false, ...chosen });
   else store.add('planSlots', { date: w.date, planId: w.planId, dayId: w.dayId, workoutId: w.id, extra: true });
 }
 
@@ -937,7 +960,7 @@ function detachSlots(workoutId) {
   const extras = linked.filter((s) => s.extra).map((s) => s.id);
   const plain = linked.filter((s) => !s.extra);
   if (extras.length) store.removeMany('planSlots', extras);
-  if (plain.length) store.updateMany('planSlots', plain.map((s) => ({ id: s.id, workoutId: null })));
+  if (plain.length) store.updateMany('planSlots', plain.map((s) => ({ id: s.id, workoutId: null, ...(s.chosenDay ? { dayId: s.chosenDay, chosenDay: '' } : {}) })));
   return () => store.restoreMany('planSlots', linked);
 }
 
@@ -3656,6 +3679,22 @@ function weekSlots(ws) {
 /** Trainingstage einstellen (aufklappbar in der Wochenplan-Karte). */
 function weekdaysHTML(open) {
   const weekdays = trainingWeekdays();
+  const plan = activePlan();
+  const days = planDays(plan);
+  const pick = plan && days.length > 1 ? `
+      <div class="tr-wd-days">
+        ${weekdays.map((wd) => {
+    const cur = plan.byWeekday && findDay(plan, plan.byWeekday[wd]) ? plan.byWeekday[wd] : '';
+    return `
+          <label class="tr-wd-day">
+            <span>${esc(WEEKDAYS_LONG[wd % 7])}</span>
+            <select class="select" data-wd-day="${wd}">
+              <option value="">Automatisch</option>
+              ${days.map((d, i) => `<option value="${esc(d.id)}"${d.id === cur ? ' selected' : ''}>${esc(dayName(d, i))}</option>`).join('')}
+            </select>
+          </label>`;
+  }).join('')}
+      </div>` : '';
   return `
     <details class="tr-details tr-wd-box" data-keep="weekdays"${open ? ' open' : ''}>
       <summary><span>Trainingstage</span><span class="tr-wd-cur">${esc(weekdays.length ? weekdayNames(weekdays) : 'keine')}</span>${icon('chevron-down', { size: 18, cls: 'tr-details-chev' })}</summary>
@@ -3665,7 +3704,8 @@ function weekdaysHTML(open) {
     return `<button type="button" class="chip${on_ ? ' active' : ''}" data-wd="${i + 1}" aria-pressed="${on_}">${esc(l)}</button>`;
   }).join('')}
       </div>
-      <p class="tr-hint mt-2">An diesen Tagen plant die App deine Einheiten für diese und nächste Woche. Im Kalender landet erst das fertige Training.</p>
+      ${pick}
+      <p class="tr-hint mt-2">An diesen Tagen plant die App deine Einheiten für diese und nächste Woche.${pick ? ' Leg pro Wochentag fest, was dran ist. „Automatisch“ nimmt, was am längsten her ist.' : ''} Im Kalender landet erst das fertige Training.</p>
     </details>`;
 }
 
@@ -3724,7 +3764,7 @@ function weekPlanHTML(finished, keepOpen) {
         <span>${weekTab === 0 ? countText : esc(`KW ${isoWeek(ws)} · ${fmtDate(ws, 'medium')} – ${fmtDate(days[6], 'medium')}`)}</span>
         ${weekTab === 0 ? (vol > 0 ? `<span class="muted num">${esc(volText(vol))}</span>` : `<span class="muted">KW ${esc(String(isoWeek(ws)))}</span>`) : ''}
       </div>
-      ${plan ? '<p class="tr-week-hint">Tipp auf einen Tag, um eine Einheit zu verschieben, zu überspringen oder einzuplanen.</p>' : ''}
+      ${plan ? '<p class="tr-week-hint">Tipp auf einen Tag, um das Training zu wechseln, zu verschieben oder einzuplanen.</p>' : ''}
       ${weekdaysHTML(keepOpen.has('weekdays'))}
     </div>`;
 }
@@ -3749,6 +3789,32 @@ async function pickSlotDate(slot) {
   return actionSheet({ title: 'Verschieben auf …', actions });
 }
 
+/** Plan-Tag auswählen → Tag-ID, 'auto' oder null. current = festgelegter Tag oder ''. */
+function pickPlanDay(plan, title, date, current = null) {
+  const mark = (on, name) => icon(on ? 'check' : name);
+  const wdDay = weekdayPin(plan, date);   // „Automatisch“ heißt an einem festgelegten Wochentag: wie dort eingestellt
+  return actionSheet({
+    title,
+    actions: planDays(plan).map((d, i) => ({
+      label: dayName(d, i),
+      sub: exerciseNames(dayExercises(d), 3),
+      value: d.id,
+      icon: mark(d.id === current, 'dumbbell')
+    })).concat([{ label: wdDay ? 'Wie im Wochentag eingestellt' : 'Automatisch', sub: wdDay ? `${weekdayLong(date)}: ${dayNameOf(plan.id, wdDay)}` : 'Nimmt, was am längsten her ist.', value: 'auto', icon: mark(current === '', 'repeat') }])
+  });
+}
+
+/** Fester Plan-Tag für einen Wochentag ('' = automatisch); gilt auch für schon geplante Einheiten dieses Wochentags. */
+function setWeekdayDay(plan, wd, dayId) {
+  const byWeekday = { ...(plan.byWeekday || {}) };
+  if (dayId) byWeekday[wd] = dayId;
+  else delete byWeekday[wd];
+  const own = store.where('planSlots', (s) => s.fixed && s.planId === plan.id && !s.workoutId && s.date >= todayISO() && isoWeekday(s.date) === wd);
+  if (own.length) store.updateMany('planSlots', own.map((s) => ({ id: s.id, fixed: false, lostDay: '' })));
+  store.update('trainingPlans', plan.id, { byWeekday });
+  syncPlanSlots();
+}
+
 async function slotMenu(slotId) {
   const slot = store.get('planSlots', slotId);
   if (!slot) return;
@@ -3767,8 +3833,11 @@ async function slotMenu(slotId) {
   if (slot.skipped) {
     actions.push({ label: 'Wieder einplanen', value: 'unskip', icon: icon('repeat') });
   } else {
+    if (slot.date >= today && planDays(plan).length > 1) {
+      actions.push({ label: 'Training wechseln', value: 'change', sub: planDays(plan).map((d, i) => dayName(d, i)).join(' · '), icon: icon('repeat') });
+    }
     actions.push({ label: 'Auf anderen Tag verschieben', value: 'move', icon: icon('calendar') });
-    actions.push({ label: 'Überspringen', value: 'skip', sub: 'Der nächste Plan-Tag rückt nach.', icon: icon('chevrons-right') });
+    actions.push({ label: 'Überspringen', value: 'skip', sub: 'Automatisch geplante Trainings rücken nach.', icon: icon('chevrons-right') });
   }
   if (slot.manual) actions.push({ label: 'Einheit entfernen', value: 'remove', icon: icon('trash'), danger: true });
 
@@ -3780,11 +3849,26 @@ async function slotMenu(slotId) {
     runSlot(fresh.id, choice === 'done' ? quickCompleteDay : startPlanDay);
     return;
   }
+  if (choice === 'change') {
+    const day = await pickPlanDay(plan, `${weekdayLong(fresh.date)}, ${fmtDate(fresh.date, 'short')}`, fresh.date, fresh.fixed ? fresh.dayId : '');
+    if (!day || !store.get('planSlots', fresh.id)) return;
+    const before = { dayId: fresh.dayId, fixed: Boolean(fresh.fixed) };
+    store.update('planSlots', fresh.id, day === 'auto' ? { fixed: false, lostDay: '' } : { dayId: day, fixed: true, lostDay: '' });
+    syncPlanSlots();
+    haptic();
+    toast(`${weekdayShort(fresh.date)}, ${fmtDate(fresh.date, 'short')}: ${slotLabel(store.get('planSlots', fresh.id))}`, {
+      actionText: 'Rückgängig',
+      onAction: () => {
+        if (store.update('planSlots', fresh.id, before)) syncPlanSlots();
+      }
+    });
+    return;
+  }
   if (choice === 'move') {
     const date = await pickSlotDate(fresh);
     if (!date || !isValidISO(date)) return;
-    const before = { date: fresh.date, skipped: Boolean(fresh.skipped) };
-    store.update('planSlots', fresh.id, { date, skipped: false });
+    const before = { date: fresh.date, skipped: Boolean(fresh.skipped), dayId: fresh.dayId, fixed: Boolean(fresh.fixed), movedFrom: fresh.movedFrom || '' };
+    store.update('planSlots', fresh.id, { date, skipped: false, fixed: true, movedFrom: fresh.movedFrom || fresh.date });   // genau dieses Training zieht um
     syncPlanSlots();
     toast(`Verschoben auf ${weekdayShort(date)}, ${fmtDate(date, 'short')}`, {
       actionText: 'Rückgängig',
@@ -3860,12 +3944,10 @@ async function dayCellAction(date) {
     toast('Leg in deinem Plan zuerst Trainingstage an.');
     return;
   }
-  const choice = await actionSheet({
-    title: `${weekdayLong(date)}, ${fmtDate(date, 'short')}`,
-    actions: [{ label: 'Training hier einplanen', sub: 'Der passende Plan-Tag wird automatisch gewählt.', value: 'add', icon: icon('calendar-plus') }]
-  });
-  if (choice !== 'add') return;
-  store.add('planSlots', { date, planId: plan.id, dayId: '', workoutId: null, manual: true, wd: weekdaysKey() });
+  const day = await pickPlanDay(plan, `Training am ${weekdayLong(date)}, ${fmtDate(date, 'short')}`, date);
+  if (!day) return;
+  const own = day === 'auto' ? { dayId: '' } : { dayId: day, fixed: true };
+  store.add('planSlots', { date, planId: plan.id, ...own, workoutId: null, manual: true, wd: weekdaysKey() });
   syncPlanSlots();
   toast('Training eingeplant', { type: 'success' });
 }
@@ -3892,7 +3974,7 @@ function todayCardHTML(running) {
         <button type="button" class="btn primary block lg" data-act="start-slot" data-slot="${esc(slot.id)}">${icon('play')}Starten</button>
         ${items.length ? `<button type="button" class="btn block lg tr-today-quick" data-act="quick-slot" data-slot="${esc(slot.id)}">${icon('check-square')}Als erledigt eintragen</button>` : ''}
         <div class="tr-today-more">
-          <button type="button" class="btn ghost sm" data-act="slot-menu" data-slot="${esc(slot.id)}">Verschieben oder überspringen</button>
+          <button type="button" class="btn ghost sm" data-act="slot-menu" data-slot="${esc(slot.id)}">Wechseln oder verschieben</button>
           <button type="button" class="btn ghost sm" data-act="start-sheet">Anderes Training</button>
         </div>
       </div>`;
@@ -4113,6 +4195,12 @@ function mountOverview(root) {
       render();
     }),
     on(root, 'click', '[data-cell]', (e, el) => dayCellAction(el.dataset.cell)),
+    on(root, 'change', '[data-wd-day]', (e, el) => {
+      const plan = activePlan();
+      if (!plan) return;
+      haptic();
+      setWeekdayDay(plan, Number(el.dataset.wdDay), el.value);
+    }),
     on(root, 'click', '[data-wd]', (e, el) => {
       const n = Number(el.dataset.wd);
       const cur = trainingWeekdays();

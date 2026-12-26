@@ -4,6 +4,7 @@ import { esc, on, fmt, debounce, haptic, toast, buildHash } from '../core/ui.js'
 import { icon } from '../core/icons.js';
 import { ring, progress } from '../core/charts.js';
 import { resolveGoals } from '../core/goals.js';
+import { assignPlanDays } from '../core/plandays.js';
 import { journalReminders, journalPromptHtml, openJournalSheet } from './journal.js';
 import { isTransferCategory, isIncomeCategory, isExpenseCategory } from '../services/csvimport.js';
 import {
@@ -383,8 +384,9 @@ function nextTraining({ s, today, finished, plans, weekdays, workoutIds }) {
   const days = plan && Array.isArray(plan.days) ? plan.days.filter((d) => d && d.id) : [];
   if (!plan || !days.length) return null;
 
-  const lastInPlan = finished.find((w) => w.planId === plan.id && days.some((d) => d.id === w.dayId));
-  const idx = lastInPlan ? (days.findIndex((d) => d.id === lastInPlan.dayId) + 1) % days.length : 0;
+  const ids = days.map((d) => d.id);
+  const history = finished.filter((w) => w.planId === plan.id && ids.includes(w.dayId)).map((w) => w.dayId).reverse();   // älteste zuerst
+  const idx = ids.indexOf(assignPlanDays(ids, history, [''])[0]);
   let date = null;
   for (let i = 0; i < 14; i++) {
     const d = addDays(today, i);
@@ -392,9 +394,10 @@ function nextTraining({ s, today, finished, plans, weekdays, workoutIds }) {
     if (!weekdays.length || weekdays.includes(isoWeekday(d))) { date = d; break; }
   }
   if (!date) return null;
+  const fixed = plan.byWeekday && days.find((d) => d.id === plan.byWeekday[isoWeekday(date)]);   // „mittwochs immer Beine“
   return {
     date,
-    name: String(days[idx].name || '').trim() || 'Training',
+    name: String((fixed || days[idx]).name || '').trim() || 'Training',
     planName: String(plan.name || '').trim(),
     fromSlot: false
   };

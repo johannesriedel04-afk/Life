@@ -837,7 +837,7 @@
   color: var(--text-3);
 }
 
-/* ---------- Favoriten-Knöpfe ---------- */
+/* ---------- Schnellauswahl-Knöpfe ---------- */
 .v-food .fd-quick-wrap {
   margin-top: 12px;
 }
@@ -914,6 +914,13 @@
   top: 8px;
   right: 6px;
   color: var(--text-3);
+}
+
+.v-food .fd-quick-badge {
+  display: inline-flex;
+  margin-right: 5px;
+  color: var(--text-2);
+  vertical-align: -2px;
 }
 
 .v-food .fd-fav-badge {

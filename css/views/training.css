@@ -1238,6 +1238,22 @@ html:not([data-accent]) .v-training .tr-day.slot.today .tr-day-n {
   gap: 6px;
 }
 
+.v-training .tr-wd-days {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.v-training .tr-wd-day {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
 .v-training .tr-wd .chip {
   min-height: 44px;
   padding: 0;

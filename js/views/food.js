@@ -281,6 +281,16 @@ function favBadgeHTML(active) {
   return active ? `<span class="fd-fav-badge" role="img" aria-label="Favorit">${icon('star-fill', { size: 14 })}</span>` : '';
 }
 
+/** Favorit (Stern) und Schnellauswahl (Knopf zum Eintragen, Feld quick) sind unabhängig.
+ *  In V3.2 war beides ein Feld: Gerichte von damals ohne fav gelten weiter als Favorit, bis man es ändert. */
+function dishFav(r) {
+  return Boolean(r && (r.fav === undefined ? r.quick : r.fav));
+}
+
+function dishBadgesHTML(fav, quick) {
+  return `${favBadgeHTML(fav)}${quick ? `<span class="fd-quick-badge" role="img" aria-label="Schnellauswahl">${icon('zap', { size: 14 })}</span>` : ''}`;
+}
+
 /** Stern-Knopf (Lebensmittel und Gerichte) auf den aktuellen Stand setzen. */
 function setFavBtn(btn, active) {
   btn.classList.toggle('active', active);
@@ -522,7 +532,7 @@ function addRecipe(data) {
   const { ideaId, ...rest } = data;
   const link = ideaId && !recipeForIdea(ideaId) ? { ideaId } : {};
   return store.add('recipes', {
-    rating: 0, photoId: '', note: '', timesCooked: 0, lastCooked: '', quick: false, ...rest, ...link
+    rating: 0, photoId: '', note: '', timesCooked: 0, lastCooked: '', quick: false, fav: false, ...rest, ...link
   });
 }
 
@@ -550,7 +560,8 @@ export function ideaView(idea, recipe = null, kcalLeft = null) {
     cheap: (idea.tags || []).includes('günstig'),
     variant,
     saved: Boolean(own),
-    fav: Boolean(recipe && recipe.quick),
+    fav: dishFav(recipe),
+    quick: Boolean(recipe && recipe.quick),
     rating: recipe ? num(recipe.rating) : 0
   }, variant ? own : idea.items, variant ? itemsTotals(own) : idea.totals, kcalLeft);
 }
@@ -559,7 +570,7 @@ function recipeView(r, meal, kcalLeft) {
   const items = recipeItems(r);
   return dishView({
     kind: 'recipe', id: r.id, name: r.name || 'Gericht', meal: meal || '', time: 0, cheap: false,
-    variant: false, fav: Boolean(r.quick), rating: num(r.rating), timesCooked: num(r.timesCooked)
+    variant: false, fav: dishFav(r), quick: Boolean(r.quick), rating: num(r.rating), timesCooked: num(r.timesCooked)
   }, items, itemsTotals(items), kcalLeft);
 }
 
@@ -616,9 +627,9 @@ export function noteSteps(note) {
     .filter(Boolean);
 }
 
-/** Favoriten-Gerichte (Stern = Feld quick). */
-function quickRecipes() {
-  return store.where('recipes', (r) => r.quick && Array.isArray(r.items) && r.items.length)
+/** Gerichte der Schnellauswahl; mit dishFav als Test die Favoriten. */
+function quickRecipes(test = (r) => r.quick) {
+  return store.where('recipes', (r) => test(r) && Array.isArray(r.items) && r.items.length)
     .sort((a, b) => num(b.timesCooked) - num(a.timesCooked) || String(a.name || '').localeCompare(String(b.name || ''), 'de'));
 }
 
@@ -629,7 +640,7 @@ function sortRecipes(list, sort) {
   else if (sort === 'count') arr.sort((a, b) => num(b.timesCooked) - num(a.timesCooked) || byName(a, b));
   else if (sort === 'name') arr.sort(byName);
   else arr.sort((a, b) => String(b.lastCooked || '').localeCompare(String(a.lastCooked || '')) || num(b.updatedAt) - num(a.updatedAt));
-  return arr.sort((a, b) => Boolean(b.quick) - Boolean(a.quick));   // Favoriten oben, sonst Reihenfolge wie gewählt
+  return arr.sort((a, b) => dishFav(b) - dishFav(a));   // Favoriten oben, sonst Reihenfolge wie gewählt
 }
 
 function editDistance(a, b) {
@@ -1012,7 +1023,7 @@ function suggestionRowHTML(v) {
   return `<button type="button" class="list-item tappable fd-idea" data-act="open-dish" data-kind="${v.kind}" data-id="${esc(v.id)}">
     <span class="li-icon">${icon(own ? 'chef-hat' : mealInfo(v.meal).icon, { size: 18 })}</span>
     <span class="li-main">
-      <span class="li-title wrap">${favBadgeHTML(v.fav)}${esc(v.name)}</span>
+      <span class="li-title wrap">${dishBadgesHTML(v.fav, v.quick)}${esc(v.name)}</span>
       <span class="li-sub">${v.rating ? `${starsHTML(v.rating)} · ` : ''}${parts.join(' · ')}</span>
     </span>
     <span class="li-end fd-two-line">
@@ -1373,17 +1384,17 @@ function mountFood(root, params) {
     const quick = quickRecipes();
     if (quick.length) {
       return `<div class="fd-quick-wrap">
-        <div class="chips scroll fd-quick-row" aria-label="Favoriten">
-          ${quick.map((r) => `<button type="button" class="chip fd-quick-chip" data-act="quick-fav" data-id="${esc(r.id)}"><span class="ellipsis">${esc(r.name || 'Favorit')}</span><span class="fd-quick-plus">${icon('plus', { size: 16 })}</span></button>`).join('')}
+        <div class="chips scroll fd-quick-row" aria-label="Schnellauswahl">
+          ${quick.map((r) => `<button type="button" class="chip fd-quick-chip" data-act="quick-fav" data-id="${esc(r.id)}"><span class="ellipsis">${esc(r.name || 'Gericht')}</span><span class="fd-quick-plus">${icon('plus', { size: 16 })}</span></button>`).join('')}
         </div>
       </div>`;
     }
     if (store.settings().foodQuickHintHidden) return '';
     return `<div class="card pad fd-quick-hint">
-      <span class="fd-quick-hint-ico">${icon('star', { size: 20 })}</span>
+      <span class="fd-quick-hint-ico">${icon('zap', { size: 20 })}</span>
       <div class="fd-quick-hint-text">
-        <div class="bold">Favoriten</div>
-        <div class="small muted">Leg zum Beispiel deinen Shake als Gericht an. Gerichte mit Stern stehen hier als Knopf bereit.</div>
+        <div class="bold">Schnellauswahl</div>
+        <div class="small muted">Leg zum Beispiel deinen Shake als Gericht an und schalte „Schnellauswahl“ ein. Dann steht er hier als Knopf bereit.</div>
         <button type="button" class="btn sm fd-quick-hint-btn" data-act="quick-setup">${icon('plus', { size: 16 })}Shake anlegen</button>
       </div>
       <button type="button" class="icon-btn sm plain fd-quick-hint-x" data-act="quick-hint-hide" aria-label="Hinweis ausblenden">${icon('x', { size: 18 })}</button>
@@ -1521,8 +1532,8 @@ function mountFood(root, params) {
   function dayIdeas(left, diet) {
     if (left.kcal <= 0) return { shown: [], more: false };
     const { ideas, own } = dishSuggestions({ left, diet, rotate: st.date });
-    // Favoriten stehen auf dem Tag schon als Knöpfe
-    const good = own.filter((v) => !v.fav && v.fits && (v.rating >= 4 || (!v.rating && v.timesCooked >= 3)));
+    // Gerichte der Schnellauswahl stehen auf dem Tag schon als Knöpfe
+    const good = own.filter((v) => !v.quick && v.fits && (v.rating >= 4 || (!v.rating && v.timesCooked >= 3)));
     const fitting = ideas.filter((v) => v.fits);
     const pool = interleave(fitting.length >= DAY_IDEAS ? fitting : ideas, good);
     return { shown: pageOf(pool, ideaPage, DAY_IDEAS), more: pool.length > DAY_IDEAS };
@@ -2370,10 +2381,18 @@ function mountFood(root, params) {
   }
 
   function toggleRecipeFav(recipe) {
-    const quick = !recipe.quick;
-    store.update('recipes', recipe.id, { quick });
+    const fav = !dishFav(recipe);
+    store.update('recipes', recipe.id, { fav });
     haptic();
-    favToast(quick);
+    favToast(fav);
+    return fav;
+  }
+
+  function toggleRecipeQuick(recipe) {
+    const quick = !recipe.quick;
+    store.update('recipes', recipe.id, { quick, fav: dishFav(recipe) });   // fav mitschreiben: der Stern bleibt, wie er ist
+    haptic();
+    toast(quick ? 'Zur Schnellauswahl hinzugefügt' : 'Aus der Schnellauswahl entfernt');
     return quick;
   }
 
@@ -2402,7 +2421,8 @@ function mountFood(root, params) {
       actions: [
         { label: 'Ansehen & eintragen', icon: icon('plus'), value: 'cook' },
         { label: 'Bearbeiten', icon: icon('edit'), value: 'edit' },
-        { label: recipe.quick ? 'Aus Favoriten entfernen' : 'Als Favorit merken', icon: icon(recipe.quick ? 'star-fill' : 'star'), value: 'fav' },
+        { label: dishFav(recipe) ? 'Aus Favoriten entfernen' : 'Als Favorit merken', icon: icon(dishFav(recipe) ? 'star-fill' : 'star'), value: 'fav' },
+        { label: recipe.quick ? 'Aus der Schnellauswahl entfernen' : 'Zur Schnellauswahl hinzufügen', sub: recipe.quick ? '' : 'Knopf ganz oben beim Essen', icon: icon('zap'), value: 'quick' },
         { label: 'Löschen', icon: icon('trash'), value: 'delete', danger: true }
       ]
     });
@@ -2412,6 +2432,7 @@ function mountFood(root, params) {
     if (v === 'cook') openDish({ recipeId: cur.id, meal: ctx.meal, date: ctx.date, onAdded: ctx.onAdded });
     else if (v === 'edit') openDishEditor({ mode: 'recipe', recipe: cur });
     else if (v === 'fav') toggleRecipeFav(cur);
+    else if (v === 'quick') toggleRecipeQuick(cur);
     else if (v === 'delete') {
       const ok = await confirmDialog({
         title: 'Gericht löschen?',
@@ -2467,7 +2488,7 @@ function mountFood(root, params) {
    *  edit   – eingetragenes Gericht bearbeiten
    *  cook   – Detail eines Gerichts/einer Idee: ansehen, Mengen anpassen, eintragen, als Variante merken
    *  recipe – Gericht in Meine Gerichte anlegen/bearbeiten (ohne Eintrag)
-   * Der Stern im Kopf ist der Favorit (recipes.quick): bei gespeicherten Gerichten sofort, sonst mit dem Speichern.
+   * Der Stern im Kopf ist der Favorit (recipes.fav), der Schalter „Schnellauswahl“ recipes.quick. Stern: bei gespeicherten Gerichten sofort, sonst mit dem Speichern.
    */
   function openDishEditor(opts = {}) {
     const mode = ['new', 'edit', 'cook', 'recipe'].includes(opts.mode) ? opts.mode : 'new';
@@ -2489,6 +2510,7 @@ function mountFood(root, params) {
       photoId: recipe ? recipe.photoId || '' : '',
       note: recipe ? recipe.note || '' : '',
       quick: opts.quick !== undefined ? Boolean(opts.quick) : (recipe ? Boolean(recipe.quick) : false),
+      fav: dishFav(recipe),
       uploading: false
     };
     const pending = new Set();   // in dieser Sitzung hochgeladene Fotos (noch nicht gespeichert)
@@ -2748,22 +2770,22 @@ function mountFood(root, params) {
 
     function renderFav() {
       const r = savedDish();
-      setFavBtn(favBtn, Boolean(r ? r.quick : s.quick));
+      setFavBtn(favBtn, r ? dishFav(r) : s.fav);
     }
 
     function toggleFav() {
       const cur = savedDish();
       if (cur) {
-        const quick = toggleRecipeFav(cur);
-        if (mode === 'recipe') s.quick = quick;   // „Speichern“ schreibt den Stand mit
+        const fav = toggleRecipeFav(cur);
+        if (mode === 'recipe') s.fav = fav;   // „Speichern“ schreibt den Stand mit
         if (entry && entry.recipeId !== cur.id) store.update('foodLog', entry.id, { recipeId: cur.id });
       } else if (mode === 'cook' || (mode === 'edit' && !s.remember)) {
         createFav();
       } else {
-        s.quick = !s.quick;
+        s.fav = !s.fav;
         haptic();
-        if (s.quick) toast(`Wird beim ${mode === 'new' ? 'Eintragen' : 'Speichern'} als Favorit gemerkt`);
-        if (s.quick && mode === 'new' && !s.remember) {
+        if (s.fav) toast(`Wird beim ${mode === 'new' ? 'Eintragen' : 'Speichern'} als Favorit gemerkt`);
+        if (s.fav && mode === 'new' && !s.remember) {
           s.remember = true;
           renderOpts();
         }
@@ -2777,7 +2799,7 @@ function mountFood(root, params) {
       const r = addRecipe({
         name: s.name || 'Gericht',
         items: srcItems.map(normItem).map(cleanItem),
-        quick: true,
+        fav: true,
         ideaId: idea ? idea.id : entry ? entry.ideaId : null,
         ...(entry ? { timesCooked: 1, lastCooked: entry.date } : {})
       });
@@ -2888,6 +2910,15 @@ function mountFood(root, params) {
       </div>`;
     }
 
+    function quickRowHTML() {
+      const cur = mode === 'cook' ? savedDish() : null;
+      return `
+        <div class="fd-opt-row">
+          <div class="fd-opt-text"><div class="fd-opt-title">Schnellauswahl</div><div class="small muted">Steht als Knopf ganz oben beim Essen.</div></div>
+          <button type="button" class="switch" role="switch" aria-checked="${Boolean(cur ? cur.quick : s.quick)}" data-act="toggle-quick" aria-label="Schnellauswahl"></button>
+        </div>`;
+    }
+
     function recipeDetailsHTML() {
       return `
         <div class="fd-opt-row">
@@ -2895,6 +2926,7 @@ function mountFood(root, params) {
           ${starsPickerHTML()}
         </div>
         ${photoRowHTML()}
+        ${quickRowHTML()}
         <div class="fd-opt-row fd-opt-note">
           <div class="fd-opt-text">
             <label class="fd-opt-title" for="fd-dish-note">Rezept oder Notiz</label>
@@ -2913,6 +2945,7 @@ function mountFood(root, params) {
             <div class="fd-opt-text"><div class="fd-opt-title">Bewertung</div></div>
             ${starsPickerHTML()}
           </div>
+          ${quickRowHTML()}
           <button type="button" class="fd-opt-row fd-opt-link" data-act="edit-recipe">
             <span class="fd-opt-text"><span class="fd-opt-title">Name, Foto und Rezept bearbeiten</span></span>${icon('chevron-right', { size: 18 })}
           </button>` : '';
@@ -3057,7 +3090,7 @@ function mountFood(root, params) {
       }
       const name = finalName();
       const current = s.items.map(cleanItem);
-      const recipeData = { name, items: baseItems(), rating: s.rating, photoId: s.photoId || '', quick: s.quick, note: s.note.trim() };
+      const recipeData = { name, items: baseItems(), rating: s.rating, photoId: s.photoId || '', fav: s.fav, quick: s.quick, note: s.note.trim() };
 
       if (mode === 'recipe') {
         if (recipe && store.get('recipes', recipe.id)) {
@@ -3068,7 +3101,7 @@ function mountFood(root, params) {
         } else {
           addRecipe(recipeData);
           finishPhotos(s.photoId, '');
-          toast(s.quick ? `„${name}“ als Favorit gespeichert` : `„${name}“ in Meine Gerichte gespeichert`, { type: 'success' });
+          toast(s.fav ? `„${name}“ als Favorit gespeichert` : `„${name}“ in Meine Gerichte gespeichert`, { type: 'success' });
         }
         haptic();
         sheet.close();
@@ -3171,10 +3204,15 @@ function mountFood(root, params) {
         haptic();
       } else if (act === 'toggle-remember') {
         s.remember = !s.remember;
-        if (!s.remember) s.quick = false;   // ohne Merken kein Favorit
+        if (!s.remember) s.fav = s.quick = false;   // ohne Merken weder Favorit noch Schnellauswahl
         haptic();
         renderOpts();
         renderFav();
+      } else if (act === 'toggle-quick') {
+        const cur = mode === 'cook' ? savedDish() : null;   // Gericht-Ansicht: sofort; beim Bearbeiten mit „Speichern“
+        s.quick = cur ? toggleRecipeQuick(cur) : !s.quick;
+        if (!cur) haptic();
+        btn.setAttribute('aria-checked', String(s.quick));
       } else if (act === 'toggle-update') {
         s.updateRecipe = !s.updateRecipe;
         btn.setAttribute('aria-checked', String(s.updateRecipe));
@@ -3646,8 +3684,8 @@ function mountFood(root, params) {
     function renderQuickFavs() {
       const quick = quickRecipes();
       quickEl.innerHTML = quick.length
-        ? `<div class="chips scroll fd-quick-row" aria-label="Favoriten">
-            ${quick.map((r) => `<button type="button" class="chip fd-quick-chip" data-act="quick-fav" data-id="${esc(r.id)}"><span class="ellipsis">${esc(r.name || 'Favorit')}</span><span class="fd-quick-plus">${icon('plus', { size: 16 })}</span></button>`).join('')}
+        ? `<div class="chips scroll fd-quick-row" aria-label="Schnellauswahl">
+            ${quick.map((r) => `<button type="button" class="chip fd-quick-chip" data-act="quick-fav" data-id="${esc(r.id)}"><span class="ellipsis">${esc(r.name || 'Gericht')}</span><span class="fd-quick-plus">${icon('plus', { size: 16 })}</span></button>`).join('')}
           </div>`
         : '';
     }
@@ -3659,7 +3697,7 @@ function mountFood(root, params) {
         <button type="button" class="fd-row-main fd-rec-main" data-act="open-dish" data-kind="recipe" data-id="${esc(r.id)}">
           ${recipeThumbHTML(r)}
           <span class="li-main">
-            <span class="li-title">${favBadgeHTML(r.quick)}${esc(r.name || 'Gericht')}</span>
+            <span class="li-title">${dishBadgesHTML(dishFav(r), r.quick)}${esc(r.name || 'Gericht')}</span>
             <span class="li-sub">${starsHTML(r.rating)}${r.rating && meta ? ' · ' : ''}${esc(meta || (r.rating ? '' : 'Noch nicht gekocht'))}</span>
             <span class="li-sub num">${esc(fmt.kcal(tot.kcal))} · ${esc(protTxt(tot.protein))} · ${esc(plural(r.items.length, 'Zutat', 'Zutaten'))}</span>
           </span>
@@ -3670,7 +3708,7 @@ function mountFood(root, params) {
 
     function recipesTabHTML() {
       const all = store.all('recipes').filter((r) => Array.isArray(r.items));
-      const hasQuick = all.some((r) => r.quick);
+      const hasMark = all.some((r) => r.quick || dishFav(r));
       const head = `<div class="fd-rec-tools">
         <div class="chips scroll fd-rec-sort" role="radiogroup" aria-label="Sortierung">
           ${RECIPE_SORTS.map((s) => `<button type="button" class="chip${s.id === recipeSort ? ' active' : ''}" role="radio" aria-checked="${s.id === recipeSort}" data-act="rec-sort" data-sort="${s.id}">${esc(s.label)}</button>`).join('')}
@@ -3685,7 +3723,7 @@ function mountFood(root, params) {
       return `${head}<div class="list fd-recs">${rows}</div>
         <button type="button" class="btn block fd-own-new" data-act="new-recipe">${icon('plus', { size: 18 })}Neues Gericht anlegen</button>
         ${ideasBtn}
-        ${hasQuick ? '' : '<p class="small muted fd-hint">Öffne ein Gericht und tippe oben rechts auf den Stern. Favoriten stehen hier ganz oben und als Knopf auf dem Tag.</p>'}`;
+        ${hasMark ? '' : '<p class="small muted fd-hint">Stern im Gericht oben rechts: Favorit, steht hier ganz oben. Schalter „Schnellauswahl“: Knopf ganz oben beim Essen.</p>'}`;
     }
 
     function tabHTML(lastGrams) {
@@ -3698,7 +3736,7 @@ function mountFood(root, params) {
           ? `<div class="list">${items.map((c) => rowHTML(c, lastGrams, state.cands)).join('')}</div>`
           : smallEmpty('history', 'Noch nichts gegessen', 'Such oben nach einem Lebensmittel oder scanne einen Barcode. Was du einträgst, landet hier für den schnellen Zugriff.');
       } else if (state.tab === 'fav') {
-        const dishes = quickRecipes();
+        const dishes = quickRecipes(dishFav);
         const items = favCands();
         list = [
           dishes.length ? `<div class="fd-res-head">${icon('chef-hat', { size: 14 })}Gerichte</div><div class="list fd-recs">${dishes.map(recipeRowHTML).join('')}</div>` : '',
@@ -3907,7 +3945,7 @@ function mountFood(root, params) {
       case 'quick-setup': openDishEditor({ mode: 'recipe', quick: true }); break;
       case 'quick-hint-hide':
         store.setSetting('foodQuickHintHidden', true);
-        toast('Hinweis ausgeblendet. Favorit wird ein Gericht über den Stern oben rechts.');
+        toast('Hinweis ausgeblendet. Den Schalter „Schnellauswahl“ findest du in jedem gespeicherten Gericht.');
         break;
       case 'booster': {
         const food = findFood(el.dataset.food);
