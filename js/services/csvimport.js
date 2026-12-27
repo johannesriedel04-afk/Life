@@ -17,14 +17,16 @@
 export const CATEGORIES = Object.freeze([
   // Ausgaben
   { id: 'groceries', label: 'Lebensmittel', icon: 'cart', color: '#30d158', kind: 'expense' },
+  { id: 'drugstore', label: 'Drogerie', icon: 'droplet', color: '#5ad1c8', kind: 'expense' },
   { id: 'restaurant', label: 'Restaurant & Café', icon: 'coffee', color: '#ff9f0a', kind: 'expense' },
   { id: 'mensa', label: 'Mensa', icon: 'utensils', color: '#ffb340', kind: 'expense' },
+  { id: 'alcohol', label: 'Alkohol & Bars', icon: 'beer', color: '#e0a526', kind: 'expense' },
   { id: 'transport', label: 'Transport & ÖPNV', icon: 'map-pin', color: '#0a84ff', kind: 'expense' },
   { id: 'car', label: 'Auto & Tanken', icon: 'car', color: '#5e9eff', kind: 'expense' },
   { id: 'rent', label: 'Wohnen & Miete', icon: 'home', color: '#bf5af2', kind: 'expense' },
   { id: 'utilities', label: 'Nebenkosten & Strom', icon: 'zap', color: '#ffd60a', kind: 'expense' },
   { id: 'phone', label: 'Handy & Internet', icon: 'smartphone', color: '#64d2ff', kind: 'expense' },
-  { id: 'subscriptions', label: 'Abos & Streaming', icon: 'film', color: '#ff375f', kind: 'expense' },
+  { id: 'subscriptions', label: 'Abos & Digitales', icon: 'film', color: '#ff375f', kind: 'expense' },
   { id: 'shopping', label: 'Shopping', icon: 'shopping-bag', color: '#ff6482', kind: 'expense' },
   { id: 'clothing', label: 'Kleidung', icon: 'shirt', color: '#da8fff', kind: 'expense' },
   { id: 'health', label: 'Gesundheit & Apotheke', icon: 'pill', color: '#ff453a', kind: 'expense' },
@@ -71,9 +73,14 @@ export function isIncomeCategory(id) {
   return Boolean(c && c.kind === 'income');
 }
 
+/** Ausgaben ohne „Sparen & Investieren“: Das Geld ist ja nicht weg. */
 export function isExpenseCategory(id) {
   const c = CAT_MAP.get(String(id ?? ''));
-  return Boolean(c && c.kind === 'expense');
+  return Boolean(c && c.kind === 'expense' && c.id !== 'savings');
+}
+
+export function isInvestCategory(id) {
+  return String(id ?? '') === 'savings';
 }
 
 /* ------------------------------------------------------------------ */
@@ -103,8 +110,11 @@ const PAYEE_STOP = new Set([
 export function payeeKey(payee) {
   let raw = String(payee ?? '');
   raw = raw.split('//')[0];
-  const words = normText(raw).split(' ').filter((w) => w && !PAYEE_STOP.has(w) && !/\d/.test(w) && w.length > 1);
-  return words.slice(0, 2).join(' ');
+  const all = normText(raw).split(' ');
+  if (all[0] === 'kartenzahlung' && /^\d{6,}$/.test(all[1] || '')) return all.slice(0, 2).join(' ');   // Händler ohne Namen: Nummer des Kartenlesers
+  const words = all.filter((w) => w && !PAYEE_STOP.has(w) && !/\d/.test(w) && w.length > 1);
+  // Bleibt nichts übrig (sehr kurze Namen), zählt der ganze Name ohne Ziffern
+  return (words.length ? words : all.filter((w) => w && !/\d/.test(w))).slice(0, 2).join(' ');
 }
 
 /** Lesbarer Empfängername für Fragen/Listen: 'REWE SAGT DANKE. 4711' → 'Rewe'. */
@@ -123,6 +133,22 @@ export function prettyPayee(payee) {
     return short.toLowerCase().replace(/(^|[\s\-/&])([a-zäöü])/g, (m, a, b) => a + b.toUpperCase());
   }
   return short;
+}
+
+/**
+ * Lesbarer Händler. Bei PayPal steht er nur im Verwendungszweck: „… Ihr Einkauf bei Spotify“ → 'Spotify'.
+ * Manche Kartenzahlungen haben statt eines Namens nur einen Code: dann zählt die Nummer des Kartenlesers.
+ */
+export function realMerchant(payee, purpose) {
+  const name = String(payee ?? '').trim();
+  if (/^[A-Z]\d{8,}$/.test(name)) {
+    const terminal = /\b\d{8}\b/.exec(String(purpose ?? ''));
+    return `Kartenzahlung ${terminal ? terminal[0] : name.slice(1)}`;
+  }
+  if (!/paypal/i.test(name)) return name;
+  const m = /Ihr Einkauf bei\s+(.+)$/i.exec(String(purpose ?? '').replace(/\s+/g, ' ').trim());
+  const shop = m ? m[1].replace(/[\s,.;/-]+$/, '').trim() : '';
+  return shop.length > 1 ? shop : name;
 }
 
 /** Empfänger aus einem Buchungstext ableiten (comdirect, Commerzbank, fehlende Empfängerspalte). */
@@ -145,17 +171,18 @@ export function derivePayee(text) {
 // Reihenfolge ist wichtig: spezifische Treffer zuerst (z. B. „amazon prime“ vor „amazon“, „aldi talk“ vor „aldi“).
 // Schlüsselwörter sind normText-normalisiert. Bis 4 Zeichen (oder mit '=') → ganzes Wort, länger → Teilstring.
 const EXPENSE_KEYWORDS = [
+  ['rent', ['miete', 'kaltmiete', 'warmmiete', 'wohnheim', 'mietzahlung']],
   ['subscriptions', ['netflix', 'spotify', 'disney', 'amazon prime', 'prime video', 'primevideo', 'apple com bill', 'itunes', 'icloud',
     'google one', 'google storage', 'youtube premium', 'youtubepremium', 'dazn', 'sky deutschland', 'wow tv', 'joyn', 'rtl plus', 'rtl',
     'paramount', 'audible', 'kindle unlimited', 'deezer', 'tidal', 'chatgpt', 'openai', 'patreon', 'twitch', 'playstation plus',
     'xbox game pass', 'nintendo switch online', 'adobe', 'microsoft 365', 'office 365', 'dropbox', 'notion', 'duolingo', 'headspace',
-    'tinder', 'bumble', 'zeit online', 'spiegel', 'crunchyroll', 'magenta tv', 'waipu', 'zattoo', 'readly', 'blinkist']],
+    'google play', 'google payment', 'claude', 'anthropic', 'canva', 'github', 'nordvpn', 'surfshark', 'soundcloud', 'tinder', 'bumble', 'zeit online', 'spiegel', 'crunchyroll', 'magenta tv', 'waipu', 'zattoo', 'readly', 'blinkist']],
   ['phone', ['aldi talk', 'lidl connect', 'telekom', 'vodafone', 'o2', 'telefonica', '1und1', '1 1 telecom', '1 1 versatel', 'congstar',
     'fraenk', 'freenet', 'mobilcom', 'drillisch', 'winsim', 'simyo', 'ay yildiz', 'lebara', 'netzclub', 'klarmobil', 'pyur',
     'unitymedia', 'm net', 'netcologne', 'kabel deutschland', 'mobilfunk', 'handyvertrag', 'dsl']],
   ['mensa', ['studierendenwerk', 'studentenwerk', 'mensa', 'stw', 'cafeteria', 'studierendenservice']],
   ['fitness', ['mcfit', 'fitx', 'urban sports', 'urbansports', 'clever fit', 'cleverfit', 'john reed', 'fitness first', 'kieser',
-    'injoy', 'easyfit', 'fitstar', 'gym', 'fitness', 'sportverein', 'hochschulsport', 'unisport', 'zhs', 'decathlon', 'sportscheck',
+    'injoy', 'easyfit', 'fitstar', 'gym', 'fitness', 'tennis', 'fussballclub', 'sportclub', 'sportverein', 'hochschulsport', 'unisport', 'zhs', 'decathlon', 'sportscheck',
     'myprotein', 'esn', 'foodspring', 'bodylab', 'more nutrition', 'boulder', 'kletterhalle', 'schwimmbad', 'egym', 'gymondo']],
   ['health', ['apotheke', 'apo', 'docmorris', 'medpex', 'arzt', 'zahnarzt', 'aerzte', 'praxis', 'klinik', 'krankenhaus', 'optiker',
     'fielmann', 'apollo optik', 'physiotherapie', 'physio', 'labor', 'sanitaetshaus', 'zuzahlung']],
@@ -165,8 +192,8 @@ const EXPENSE_KEYWORDS = [
   ['savings', ['sparplan', 'trade republic', 'traderepublic', 'scalable', 'flatex', 'smartbroker', 'justtrade', 'etf', 'wertpapier',
     'depot', 'tagesgeld', 'festgeld', 'bausparkasse', 'bausparen', 'vermoegenswirksam', 'raisin', 'weltsparen', 'bitpanda',
     'coinbase', 'sparkonto', 'sparbuch', 'finanzen net zero', 'quirion', 'whitebox', 'growney']],
-  ['rent', ['miete', 'kaltmiete', 'warmmiete', 'wohnheim', 'vermieter', 'hausverwaltung', 'wohnungsbau', 'vonovia', 'deutsche wohnen',
-    'leg wohnen', 'gewobag', 'degewo', 'howoge', 'gesobau', 'wbm', 'wohnungsgenossenschaft', 'mietzahlung', 'untermiete']],
+  ['rent', ['vermieter', 'hausverwaltung', 'wohnungsbau', 'vonovia', 'deutsche wohnen',
+    'leg wohnen', 'gewobag', 'degewo', 'howoge', 'gesobau', 'wbm', 'wohnungsgenossenschaft', 'untermiete', 'immobilien']],
   ['car', ['aral', 'shell', 'esso', 'jet', 'totalenergies', 'total tankstelle', 'agip', 'avia', 'star tankstelle', 'tankstelle', 'omv',
     'orlen', 'hem', 'adac', 'parkhaus', 'parken', 'parkster', 'easypark', 'apcoa', 'kfz', 'werkstatt', 'atu', 'reifen', 'autowasch',
     'carglass', 'tuev', 'dekra', 'kfz steuer']],
@@ -176,6 +203,7 @@ const EXPENSE_KEYWORDS = [
   ['education', ['semesterbeitrag', 'rueckmeldung', 'universitaet', 'uni', 'hochschule', 'lmu', 'rwth', 'studiengebuehr',
     'studienbeitrag', 'studienkolleg', 'bibliothek', 'udemy', 'coursera', 'studydrive', 'lehrbuch', 'springer', 'vhs', 'sprachkurs',
     'fernuni', 'copyshop', 'repetitorium', 'schulungen']],
+  ['drugstore', ['dm', 'dm drogerie', 'dm fil', 'rossmann', 'mueller drogerie', 'budni', 'drogerie']],
   ['travel', ['booking com', 'airbnb', 'hotel', 'hostel', 'expedia', 'ryanair', 'easyjet', 'eurowings', 'lufthansa', 'condor', 'wizz',
     'tuifly', 'tui', 'opodo', 'hrs', 'trivago', 'ferienwohnung', 'jugendherberge', 'djh', 'flughafen', 'motel one', 'meininger', 'ibis',
     'a o hotels', 'hostelworld', 'omio', 'trainline', 'check24 reise']],
@@ -183,25 +211,31 @@ const EXPENSE_KEYWORDS = [
     'starbucks', 'vapiano', 'dominos', 'pizza', 'restaurant', 'ristorante', 'trattoria', 'cafe', 'caffe', 'coffee', 'kaffee', 'bistro',
     'imbiss', 'doener', 'kebab', 'sushi', 'backwerk', 'baeckerei', 'backhaus', 'bakery', 'kamps', 'ditsch', 'balzac', 'einstein',
     'tim hortons', 'five guys', 'hans im glueck', 'osteria', 'block house', 'nordsee', 'dean david', 'gastro', 'brauhaus', 'wirtshaus',
-    'bubble tea', 'eiscafe', 'too good to go']],
+    'bubble tea', 'eiscafe', 'too good to go', 'burger', 'pizzeria', 'losteria', 'l osteria', 'enchilada', 'peter pane', 'asia', 'thai', 'grill',
+    'ramen', 'pokebowl', 'gelato', 'gelateria', 'eisdiele', 'backstube', 'backfactory', 'le crobag', 'yormas', 'rischart', 'hofpfisterei', 'ihle', 'mcd',
+    'selecta', 'kantine', 'gasthaus', 'gasthof', 'steakhouse', 'streetfood', 'food truck', 'espresso', 'sushibar', 'snackbar', 'saftbar']],
+  ['alcohol', ['getraenkemarkt', 'getraenke', 'trinkgut', 'fristo', 'spirituosen', 'schnaps', 'whisky', 'weinhandlung', 'weinhandel', 'vinothek',
+    'jacques wein', 'brauerei', 'brewery', 'brewdog', 'taproom', 'kneipe', 'pub', 'bar', 'irish pub', 'cocktail', 'shisha', 'nachtclub',
+    'diskothek', 'disco', 'biergarten', 'bierhalle', 'oktoberfest', 'spaeti', 'spaetkauf']],
   ['transport', ['db vertrieb', 'db fernverkehr', 'db regio', 'deutsche bahn', 'bahn', 'db', 'mvv', 'mvg', 'bvg', 'hvv', 'vbb', 'kvb',
     'rmv', 'vrr', 'vvs', 'vgn', 'ssb', 'uestra', 'dvb', 'lvb', 'vrs', 'rnv', 'kvv', 'flixbus', 'flixtrain', 'flix', 'deutschlandticket',
     'd ticket', 'tier', 'lime', 'voi', 'bolt', 'uber', 'free now', 'freenow', 'taxi', 'nextbike', 'call a bike', 'miles', 'share now',
-    'sixt share', 'oepnv', 'nahverkehr', 'verkehrsbetriebe', 'verkehrsverbund', 'fahrkarte', 'busticket']],
+    'sixt share', 'oepnv', 'nahverkehr', 'verkehrsbetriebe', 'verkehrsverbund', 'fahrkarte', 'busticket', 'logpay', 'handyticket', 'hansecom', 'bahn de', 'blablacar',
+    'avv', 'rvo', 'inselbahn', 'emmy', 'bird rides', 'dott']],
   ['groceries', ['rewe', 'edeka', 'aldi', 'lidl', 'netto', 'penny', 'kaufland', '=real', 'norma', 'tegut', 'globus', 'nahkauf',
     'denns', 'alnatura', 'bio company', 'marktkauf', 'famila', 'combi', 'konsum', 'nah und gut', 'flink', 'gorillas', 'getir',
-    'picnic', 'knuspr', 'supermarkt', 'lebensmittel', 'getraenke', 'trinkgut', 'dm', 'dm drogerie', 'rossmann', 'mueller drogerie',
-    'budni', 'asia markt', 'bioladen', 'wochenmarkt', 'metzgerei', 'hofladen']],
+    'picnic', 'knuspr', 'supermarkt', 'lebensmittel', 'asia markt', 'feneberg', 'v markt', 'hit markt', 'basic bio', 'dennree', 'wasgau', 'cap markt', 'frischemarkt', 'bioladen', 'wochenmarkt', 'metzgerei', 'hofladen']],
   ['clothing', ['h m', 'hm', 'zara', 'primark', 'c a', 'uniqlo', 'mango', 'bershka', 'pull bear', 'new yorker', 'snipes', 'foot locker',
     'jd sports', 'deichmann', 'tk maxx', 'peek cloppenburg', 'jack jones', 's oliver', 'tom tailor', 'esprit', 'adidas', 'nike', 'puma',
     'asos', 'about you', 'kik', 'takko', 'vinted', 'humana', 'bonprix', 'hollister', 'levis', 'calzedonia', 'hunkemoeller']],
   ['shopping', ['amazon', 'amzn', 'zalando', 'otto gmbh', 'otto versand', 'otto de', 'ebay', 'kleinanzeigen', 'mediamarkt', 'media markt',
     'saturn', 'ikea', 'temu', 'shein', 'aliexpress', 'galaxus', 'notebooksbilliger', 'cyberport', 'conrad', 'thalia', 'hugendubel',
     'tchibo', '=action', 'tedi', 'butlers', 'obi', 'hornbach', 'bauhaus', 'toom', 'hellweg', 'apple store', 'apple retail', 'douglas',
-    'flaconi', 'galeria', 'karstadt', 'jysk', 'xxxl', 'poco', 'kaufhaus', 'woolworth', 'nanu nana', '=expert', 'euronics']],
+    'flaconi', 'galeria', 'karstadt', 'jysk', 'xxxl', 'poco', 'kaufhaus', 'woolworth', 'nanu nana', '=expert', 'euronics', 'klarna', 'notino', 'parfum', 'parfuem', 'etsy', 'alibaba', 'refurbed', 'back market',
+    'rebuy', 'momox', 'medion', 'alternate', 'mindfactory', 'schuhe24', 'westwing', 'home24', 'depot online']],
   ['leisure', ['kino', 'cinemaxx', 'cineplex', 'uci', 'cinestar', 'yorck', 'theater', 'museum', 'konzert', 'eventim', 'ticketmaster',
-    'reservix', 'bowling', 'escape', 'steam', 'playstation store', 'nintendo eshop', 'freizeitpark', 'zoo', 'tierpark', 'festival',
-    'biergarten', 'club', 'diskothek', 'lasertag', 'minigolf', 'therme', 'spielhalle', 'eintritt', 'tickets']],
+    'reservix', 'bowling', 'escape', 'steam', 'valve', 'epic games', 'riot games', 'blizzard', 'xsolla', 'g2a', 'instant gaming', 'eneba', 'lotto', 'tipico', 'bwin', 'playstation store', 'nintendo eshop', 'freizeitpark', 'zoo', 'tierpark', 'festival',
+    'lasertag', 'minigolf', 'therme', 'spielhalle', 'eintritt', 'tickets']],
   ['gifts', ['geschenk', 'spende', 'spenden', 'gofundme', 'betterplace', 'unicef', 'wwf', 'greenpeace', 'aerzte ohne grenzen', 'caritas',
     'brot fuer die welt', 'fleurop', 'blumen', 'gutschein']],
   ['fees', ['kontofuehrung', 'entgelt', 'gebuehr', 'gebuehren', 'sollzins', 'dispo', 'auslandseinsatz', 'fremdwaehrung', 'kartengebuehr',
@@ -226,6 +260,22 @@ const TRANSFER_KEYWORDS = ['umbuchung', 'uebertrag', 'eigenes konto', 'eigene ko
   'transfer to own', 'own account', 'uebertrag auf', 'uebertrag von', 'kreditkartenabrechnung', 'kreditkarte ausgleich',
   'abrechnung kreditkarte', 'ausgleich kreditkarte', 'bankgutschrift auf paypal', 'paypal bankgutschrift', 'aufladung paypal'];
 
+// Händlercode einer Kartenzahlung (MCC) → Kategorie, falls der Name nichts verrät.
+const MCC = [
+  [[5411, 5422, 5441, 5451, 5499], 'groceries'], [[5462, 5811, 5812, 5814], 'restaurant'], [[5813, 5921], 'alcohol'], [[5912, 8011, 8021, 8043, 8062, 8099, 5122], 'health'],
+  [[4111, 4112, 4121, 4131, 4789], 'transport'], [[5541, 5542, 5532, 5533, 7523, 7538, 7542], 'car'], [[4814, 4816, 4899], 'phone'],
+  [[5815, 5817, 5818, 5967, 5968, 7372, 7841], 'subscriptions'], [[5611, 5621, 5631, 5641, 5651, 5655, 5661, 5691, 5699, 7296], 'clothing'],
+  [[5311, 5310, 5331, 5399, 5200, 5251, 5712, 5719, 5722, 5732, 5734, 5931, 5942, 5943, 5945, 5964, 5969, 5999, 5977], 'shopping'],
+  [[5940, 5941, 7941, 7997, 7991], 'fitness'], [[5816, 7832, 7922, 7929, 7932, 7933, 7993, 7994, 7996, 7998, 7999], 'leisure'],
+  [[4411, 4511, 4722, 7011, 7032, 7033, 7512, 7513], 'travel'], [[8211, 8220, 8241, 8244, 8249, 8299], 'education'], [[4900], 'utilities'],
+  [[5960, 6300], 'insurance'], [[6010, 6011], 'cash'], [[9211, 9222, 9311, 9399, 9402], 'fees'], [[5947, 5992, 8398], 'gifts']
+];
+const MCC_MAP = new Map(MCC.flatMap(([codes, cat]) => codes.map((c) => [String(c), cat])));
+
+// Eigene Einteilung der Sparkasse (CSV, Spalte „Kategorie“), nur als Hinweis, wenn sonst nichts passt.
+const BANK_CATS = { bargeld: 'cash', bekleidung: 'clothing', einkaeufe: 'shopping', 'freiz unterh': 'leisure', 'gesund welln': 'health', 'lebensm drog': 'groceries',
+  mobilitaet: 'transport', 'sport hobby': 'fitness', 'steuern geb': 'fees', telekommunik: 'phone' };
+
 // '=wort' erzwingt Ganzwort-Treffer (z. B. '=action' trifft nicht 'transaction').
 function kwMatch(hay, kw) {
   if (kw[0] === '=') return hay.includes(` ${kw.slice(1)} `);
@@ -243,6 +293,9 @@ function findIn(hay, list) {
 /** Prüft eine eigene Regel { match, field:'payee'|'purpose'|'any', category } gegen eine Buchung. */
 export function ruleMatches(rule, tx) {
   if (!rule || !rule.category) return false;
+  const out = Number(tx && tx.amount) < 0;
+  if (isIncomeCategory(rule.category) && out) return false;   // Regel für Einnahmen gilt nicht für Zahlungen an dieselbe Person
+  if (rule.sign && (rule.sign === 'out') !== out) return false;
   const m = normText(rule.match);
   if (!m) return false;
   const field = rule.field === 'purpose' || rule.field === 'any' ? rule.field : 'payee';
@@ -261,9 +314,20 @@ export function ruleMatches(rule, tx) {
 export function categorize(tx, rules = []) {
   const amount = Number(tx && tx.amount) || 0;
   const list = Array.isArray(rules) ? rules.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0)) : [];
-  for (const r of list) {
-    if (ruleMatches(r, tx)) return String(r.category);
+  const hits = list.filter((r) => ruleMatches(r, tx));
+  if (amount > 0) {
+    // Kommt Geld herein, gilt eine Ausgaben-Regel nur für Erstattungen (Retoure), nicht für Unterhalt von derselben Person
+    const own = hits.find((r) => isIncomeCategory(r.category) || isTransferCategory(r.category));
+    if (own) return String(own.category);
+    const auto = autoCategory(tx, amount);
+    return auto === 'refund' && hits[0] ? String(hits[0].category) : auto;
   }
+  if (hits[0]) return String(hits[0].category);
+  return autoCategory(tx, amount);
+}
+
+/** Kategorie ohne eigene Regeln: Schlüsselwörter, Händlercode, Einteilung der Bank. */
+function autoCategory(tx, amount) {
   const hay = ` ${normText(`${tx && tx.payee ? tx.payee : ''} ${tx && tx.purpose ? tx.purpose : ''}`)} `;
   if (TRANSFER_KEYWORDS.some((kw) => kwMatch(hay, kw))) return 'transfer';
   if (amount > 0) {
@@ -273,10 +337,13 @@ export function categorize(tx, rules = []) {
     if (exp === 'savings') return 'transfer';
     if (exp === 'mensa') return 'refund';
     if (exp) return 'refund';
+    if (/^lohn|gehalt/.test(normText(tx && tx.kind))) return 'salary';
     return 'income-other';
   }
+  const kind = normText(tx && tx.kind);
+  if (kind.startsWith('bargeldauszahlung')) return 'cash';
   const exp = findIn(hay, EXPENSE_KEYWORDS);
-  return exp || 'other';
+  return exp || MCC_MAP.get(String((tx && tx.mcc) || '')) || BANK_CATS[normText(tx && tx.bankCat)] || (kind === 'abschluss' ? 'fees' : 'other');
 }
 
 /* ------------------------------------------------------------------ */
@@ -493,7 +560,7 @@ export function findHeaderRow(rows) {
 
 const EMPTY_COLS = () => ({
   date: -1, amount: -1, payee: -1, purpose: -1,
-  payeeAlt: -1, sign: -1, debit: -1, credit: -1, balance: -1, status: -1, type: -1, currency: -1
+  payeeAlt: -1, sign: -1, debit: -1, credit: -1, balance: -1, status: -1, type: -1, currency: -1, kind: -1, bankCat: -1
 });
 
 // Bank-Signaturen: test(heads, preamble) → Spalten. Reihenfolge: spezifisch → allgemein.
@@ -502,7 +569,8 @@ const BANKS = [
     id: 'sparkasse-camt', label: 'Sparkasse (CSV-CAMT)',
     test: (h) => h.includes('auftragskonto') && h.includes('beguenstigterzahlungspflichtiger') && h.some((x) => x.startsWith('glaeubigerid')),
     cols: (h) => ({ date: findIdx(h, 'buchungstag'), amount: findIdx(h, 'betrag'), payee: findIdx(h, 'beguenstigterzahlungspflichtiger'),
-      purpose: findIdx(h, 'verwendungszweck'), status: findIdx(h, 'info'), currency: findIdx(h, 'waehrung') }),
+      purpose: findIdx(h, 'verwendungszweck'), status: findIdx(h, 'info'), currency: findIdx(h, 'waehrung'),
+      kind: findIdx(h, 'buchungstext'), bankCat: findIdx(h, 'kategorie') }),
     decimal: 'comma'
   },
   {
@@ -626,6 +694,13 @@ function guessDecimal(rows, start, col) {
   return dot > comma ? 'dot' : 'comma';
 }
 
+/** Hat kein einziger Betrag der Spalte Nachkommastellen? (Banken schreiben sonst auch 100,00.) */
+function noDecimals(rows, start, col) {
+  if (col < 0) return false;
+  const vals = rows.slice(start).map((r) => String(r[col] ?? '').trim()).filter(Boolean);
+  return vals.length > 0 && vals.every((v) => /^[+-]?\d+$/.test(v));
+}
+
 function genericCols(h) {
   const cols = EMPTY_COLS();
   cols.date = findIdxRe(h, /^(buchungstag|buchungsdatum|buchung|datum|date|bookingdate|transaktionsdatum|umsatztag)$/);
@@ -682,6 +757,8 @@ export function detectFormat(rows) {
     decimal = guessDecimal(rows, headerRow + 1, columns.amount >= 0 ? columns.amount : (columns.debit >= 0 ? columns.debit : columns.credit));
     payeeFromText = columns.payee < 0;
   }
+  // Manche Sparkassen-Dateien (vom iPhone geteilt) enthalten Beträge ohne Komma: „-1299“ statt „-12,99“.
+  const cents = Boolean(bank) && bank.id.startsWith('sparkasse') && noDecimals(rows, headerRow + 1, columns.amount);
   const hasCore = columns.date >= 0 && (columns.amount >= 0 || columns.debit >= 0 || columns.credit >= 0);
   return {
     bank: bank ? bank.id : 'unknown',
@@ -691,6 +768,7 @@ export function detectFormat(rows) {
     columns,
     purposeExtra,
     decimal,
+    cents,
     payeeFromText,
     confidence: bank && hasCore ? 'hoch' : hasCore ? 'mittel' : 'niedrig',
     signature: headerSignature(headers)
@@ -753,6 +831,7 @@ export function toTransactions(rows, mapping, accountId = '', report = null) {
       if (deb !== null || cre !== null) amount = Math.round(((cre ? Math.abs(cre) : 0) - (deb ? Math.abs(deb) : 0)) * 100) / 100;
     }
     if (!date || amount === null) { rep.invalid++; continue; }
+    if (mapping.cents && c.amount >= 0) amount = Math.round(amount) / 100;
     if (c.sign >= 0) {
       const sgn = cell(row, c.sign).toUpperCase();
       if (sgn === 'S' || sgn === 'D' || sgn === 'SOLL') amount = -Math.abs(amount);
@@ -776,11 +855,13 @@ export function toTransactions(rows, mapping, accountId = '', report = null) {
       if (bt && bt[1].trim()) purpose = bt[1].trim();
     }
     if (!payee && typeText) payee = typeText;
-    payee = payee.replace(/\s+/g, ' ').trim().slice(0, 120);
+    payee = realMerchant(payee.replace(/\s+/g, ' ').trim(), purpose).slice(0, 120);
     purpose = purpose.slice(0, 300);
     let category = '';
     if (mapping.bank === 'paypal' && PAYPAL_FUNDING_RE.test(typeText)) category = 'transfer';
     const tx = { date, amount, payee, purpose, category, accountId: String(accountId || ''), hash: '' };
+    if (cell(row, c.kind)) tx.kind = cell(row, c.kind).slice(0, 40);
+    if (cell(row, c.bankCat)) tx.bankCat = cell(row, c.bankCat).slice(0, 30);
     const base = txBaseHash(tx);
     const n = (seen.get(base) || 0) + 1;
     seen.set(base, n);

@@ -3,7 +3,7 @@
 import { computeGoals, splitMacros } from './goals.js';
 import { compress, decompress } from './lz.js';
 
-export const APP_VERSION = '3.6.0';
+export const APP_VERSION = '4.0.0';
 export const SCHEMA_VERSION = 2;
 export const BACKUP_VERSION = 2;
 
@@ -44,7 +44,9 @@ export const COLLECTIONS = [
   // V3.2 – Schlaf und Schritte (je ein Eintrag pro Tag)
   'sleep', 'steps',
   // V2 – Finanzen
-  'finAccounts', 'transactions', 'finRules', 'finSnapshots', 'finBudgets'
+  'finAccounts', 'transactions', 'finRules', 'finSnapshots', 'finBudgets',
+  // V4 – Depot: Käufe/Verkäufe/Dividenden und zuletzt geholte Kurse
+  'finTrades', 'finQuotes'
 ];
 
 export const DEFAULT_SETTINGS = Object.freeze({

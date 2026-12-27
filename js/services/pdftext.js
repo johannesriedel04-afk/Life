@@ -1,5 +1,6 @@
 // Liest den Text aus einem PDF (z. B. digitaler Kassenbon) – komplett auf dem Gerät, ohne Netz und ohne Bibliothek.
 //   extractPdfText(ArrayBuffer | Uint8Array) → Promise<string>  (eine Zeile pro Druckzeile, von oben nach unten)
+//   extractPdfRows(…) → Zeilen mit Positionen, für Tabellen (Kontoumsätze)
 // Fehler tragen einen code: 'nopdf' | 'encrypted' | 'notext' | 'unsupported'.
 // Umfang: Objekte und Objekt-Streams, Flate/ASCII85/ASCIIHex, ToUnicode-Tabellen, WinAnsi/MacRoman + Differences,
 // Zeichenbreiten für Wort- und Spaltenabstände, Form-XObjects. Reine Bild-PDFs enthalten keinen Text → 'notext'.
@@ -546,15 +547,20 @@ async function readContent(doc, data, resources, ctm0, runs, depth = 0) {
   }
 }
 
-/** Textstücke → Zeilen: gleiche Höhe gehört zusammen, Lücken werden zu Leerzeichen. */
-function toLines(runs) {
+/** Textstücke gleicher Höhe → Zeilen { y, size, runs } von oben nach unten. */
+function toRows(runs) {
   const rows = [];
   runs.slice().sort((a, b) => b.y - a.y || a.x - b.x).forEach((r) => {
     const row = rows[rows.length - 1];
     if (row && Math.abs(row.y - r.y) <= Math.min(row.size, r.size) * 0.45) row.runs.push(r);
     else rows.push({ y: r.y, size: r.size, runs: [r] });
   });
-  return rows.map((row) => {
+  return rows;
+}
+
+/** Textstücke → Zeilen: gleiche Höhe gehört zusammen, Lücken werden zu Leerzeichen. */
+function toLines(runs) {
+  return toRows(runs).map((row) => {
     let line = '';
     let end = null;
     let last = null;
@@ -573,14 +579,15 @@ function toLines(runs) {
   }).filter((l) => l.trim());
 }
 
-export async function extractPdfText(input) {
+/** Textstücke je Seite: [[{ text, x, y, end, size }]] */
+async function readPages(input) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (!latin1(bytes, 0, Math.min(bytes.length, 1024)).includes('%PDF')) throw fail('nopdf', 'Das ist keine PDF-Datei.');
   const doc = new Doc(bytes);
   const raw = doc.scan();
   await doc.expandObjectStreams();
   if (/\/Encrypt\s+\d+\s+\d+\s+R|\/Encrypt\s*<</.test(raw)) throw fail('encrypted', 'Das PDF ist geschützt.');
-  const lines = [];
+  const pages = [];
   for (const page of doc.pages()) {
     const contents = doc.get(page.dict.Contents);
     const streams = (Array.isArray(contents) ? contents : [contents]).map((c) => doc.get(c)).filter((c) => c instanceof Stream);
@@ -594,9 +601,20 @@ export async function extractPdfText(input) {
     const rot = (((Number(doc.get(page.dict.Rotate)) || 0) % 360) + 360) % 360;
     const base = { 90: [0, -1, 1, 0, 0, 0], 180: [-1, 0, 0, -1, 0, 0], 270: [0, 1, -1, 0, 0, 0] }[rot] || [1, 0, 0, 1, 0, 0];
     await readContent(doc, data, page.resources, base, runs);
-    lines.push(...toLines(runs));
+    pages.push(runs);
   }
-  const text = lines.join('\n');
+  return pages;
+}
+
+/**
+ * Wie extractPdfText, aber mit Positionen, für Tabellen → [[{ y, size, runs: [{ x, end, size, text }] }]] je Seite, von oben nach unten.
+ */
+export async function extractPdfRows(input) {
+  return (await readPages(input)).map((runs) => toRows(runs).map((row) => ({ ...row, runs: row.runs.sort((a, b) => a.x - b.x) })));
+}
+
+export async function extractPdfText(input) {
+  const text = (await readPages(input)).flatMap(toLines).join('\n');
   if (text.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length < 10) throw fail('notext', 'In dem PDF steht kein lesbarer Text.');
   return text;
 }

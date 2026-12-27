@@ -1,5 +1,5 @@
-// Finanzen (Agent 10): Übersicht mit Grafiken, Buchungen, Konten & Depot, CSV-Import.
-// Alles bleibt lokal (store.js). Route #finance (?tab=overview|transactions|accounts, ?month=YYYY-MM, ?import=1).
+// Finanzen: Übersicht mit Grafiken (Fixkosten, variabel, übrig), Buchungen, Depot (finance-depot.js), Konten, Import (PDF, CSV, Trade Republic).
+// Alles bleibt lokal (store.js); nur Live-Kurse holen Daten aus dem Netz (quotes.js). Route #finance (?tab=overview|transactions|depot|accounts, ?month=YYYY-MM, ?import=1).
 
 import { store } from '../core/store.js';
 import { esc, on, openSheet, confirmDialog, actionSheet, formSheet, toast, debounce, haptic } from '../core/ui.js';
@@ -7,9 +7,16 @@ import { icon } from '../core/icons.js';
 import { line as lineChart, bars as barsChart } from '../core/charts.js';
 import { todayISO, addDays, addMonths, startOfMonth, endOfMonth, fmtDate, daysBetween, isValidISO, MONTHS, MONTHS_SHORT, parseISO } from '../core/date.js';
 import {
-  CATEGORIES, categoryById, categorize, isTransferCategory, isIncomeCategory, isExpenseCategory,
+  CATEGORIES, categoryById, categorize, isTransferCategory, isIncomeCategory, isExpenseCategory, isInvestCategory,
   normText, payeeKey, prettyPayee, ruleMatches, parseCsv, detectFormat, toTransactions, extractBalance, readFileText, parseAmount
 } from '../services/csvimport.js';
+import { extractPdfRows } from '../services/pdftext.js';
+import { parseBankPdf } from '../services/bankpdf.js';
+import { isTradeRepublic, parseTradeRepublic, portfolio } from '../services/traderepublic.js';
+import {
+  flowOf, merchantKey, fixedTest, sums, coverage, fullMonths, average, fixedList, cumulative, openMerchants, centRepairs, catRepairs, transferRepairs
+} from '../services/finstats.js';
+import { mountDepot, rememberDepot } from './finance-depot.js';
 
 /* ------------------------------------------------------------------ */
 /* Konstanten                                                          */
@@ -37,8 +44,9 @@ const ACCOUNT_COLORS = [
 ];
 
 const COLLS = ['transactions', 'finAccounts', 'finRules', 'finSnapshots', 'finBudgets', 'settings'];
+const COL = { fix: '#5e9eff', vari: '#ff9f0a', inv: '#66d4cf', over: '#30d158' };
 const PAGE = 120;
-const NO_RECURRING_CATS = new Set(['groceries', 'restaurant', 'mensa', 'cash', 'transfer', 'shopping', 'clothing']);
+const NO_RECURRING_CATS = new Set(['groceries', 'restaurant', 'mensa', 'cash', 'transfer', 'shopping', 'clothing', 'alcohol', 'drugstore', 'savings']);
 const EUR = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 const EUR0 = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const PCT = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
@@ -179,16 +187,17 @@ function loadData() {
     if (!snapsByAcc.has(id)) snapsByAcc.set(id, []);
     snapsByAcc.get(id).push(s);
   });
-  return { txs, accounts, accById, snaps, snapsByAcc, txByAcc, budgets, rules, settings, today: todayISO() };
-}
-
-/** Beitrag einer Buchung zu Einnahmen/Ausgaben; Umbuchungen → null. */
-export function flowOf(t) {
-  if (isTransferCategory(t.category)) return null;
-  const a = Number(t.amount) || 0;
-  if (isIncomeCategory(t.category)) return { inc: a, exp: 0 };
-  if (isExpenseCategory(t.category)) return { inc: 0, exp: -a };
-  return a >= 0 ? { inc: a, exp: 0 } : { inc: 0, exp: -a };
+  const trades = new Map();
+  store.all('finTrades').forEach((t) => trades.set(t.accountId, (trades.get(t.accountId) || []).concat(t)));
+  const today = todayISO();
+  const recurring = detectRecurring(txs, today, settings.finRecurringIgnore);
+  const isFixed = fixedTest(recurring, settings.finFixed || {});
+  const { start, end } = coverage(txs, accounts);
+  const months = fullMonths({ start, end }, today);
+  return {
+    txs, accounts, accById, snaps, snapsByAcc, txByAcc, budgets, rules, settings, today, trades,
+    recurring, isFixed, start, end, months, avg: average(txs, isFixed, months)
+  };
 }
 
 /** Ausgaben-Kategorie einer Buchung (für Donut/Budgets) – unbekannte IDs bleiben erhalten. */
@@ -240,6 +249,10 @@ export function balanceAt(acc, iso, data) {
     let v = base.value;
     for (const t of txs) if (t.date > base.date && t.date <= iso) v += t.amount;
     return round2(v);
+  }
+  if (acc.type === 'depot' && data.trades && data.trades.has(acc.id)) {   // vor dem ersten Kursstand zählt der Kaufpreis
+    const until = data.trades.get(acc.id).filter((t) => t.date <= iso);
+    return until.length ? portfolio(until).invested : null;
   }
   if (snaps.length) {
     if (acc.type === 'depot') return null;
@@ -428,17 +441,49 @@ function donutHtml(items, total, centerValue, centerLabel) {
 
 function flowBarsHtml(months, selected) {
   const max = Math.max(1, ...months.map((m) => Math.max(m.inc, m.exp)));
-  const pct = (v) => (v > 0 ? Math.max(2, Math.round((v / max) * 1000) / 10) : 0);
+  const pct = (v) => (v > 0 ? Math.max(1.5, Math.round((v / max) * 1000) / 10) : 0);
   const cols = months.map((m) => `
     <button type="button" class="fin-bcol${m.start === selected ? ' active' : ''}" data-act="pick-month" data-month="${m.start}"
-      aria-label="${esc(`${monthLabel(m.start)}: Einnahmen ${eur(m.inc)}, Ausgaben ${eur(m.exp)}`)}">
+      aria-label="${esc(`${monthLabel(m.start)}: Einnahmen ${eur(m.inc)}, Fixkosten ${eur(m.fix)}, variabel ${eur(m.vari)}`)}">
       <span class="fin-bpair">
         <span class="fin-b in" style="height:${pct(m.inc)}%"></span>
-        <span class="fin-b out" style="height:${pct(m.exp)}%"></span>
+        <span class="fin-bstack" style="height:${pct(m.exp)}%">
+          <span style="flex:${Math.max(0, m.vari)};background:${COL.vari}"></span>
+          <span style="flex:${Math.max(0, m.fix)};background:${COL.fix}"></span>
+        </span>
       </span>
       <span class="fin-blabel">${esc(monthShort(m.start))}</span>
     </button>`).join('');
   return `<div class="fin-bars" style="--cols:${months.length}">${cols}</div>`;
+}
+
+/** Zwei Linien über die Tage eines Monats: dieser Monat (bis heute) und der Vergleich (gestrichelt). */
+function racePathHtml(cur, base, days) {
+  const w = 320;
+  const h = 132;
+  const max = Math.max(1, ...cur, ...base) * 1.05;
+  const path = (list) => list.map((v, i) => `${i ? 'L' : 'M'}${((i / Math.max(1, days - 1)) * w).toFixed(1)} ${(h - (v / max) * h).toFixed(1)}`).join('');
+  const lastX = ((cur.length - 1) / Math.max(1, days - 1)) * w;
+  const lastY = h - ((cur[cur.length - 1] || 0) / max) * h;
+  return `
+    <div class="fin-race">
+      <svg viewBox="0 -6 ${w} ${h + 12}" role="img" aria-label="Ausgaben im Monatsverlauf">
+        ${[0.25, 0.5, 0.75, 1].map((p) => `<line x1="0" x2="${w}" y1="${(h * p).toFixed(1)}" y2="${(h * p).toFixed(1)}" class="fin-race-grid"/>`).join('')}
+        ${base.length ? `<path d="${path(base)}" class="fin-race-base"/>` : ''}
+        <path d="${path(cur)}L${lastX.toFixed(1)} ${h}L0 ${h}Z" class="fin-race-fill"/>
+        <path d="${path(cur)}" class="fin-race-cur"/>
+        <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4" class="fin-race-dot"/>
+      </svg>
+      <div class="fin-race-x num"><span>1.</span><span>${Math.round(days / 2)}.</span><span>${days}.</span></div>
+    </div>`;
+}
+
+/** Anteile als eine Leiste: [{ label, value, color }] */
+function splitBarHtml(parts) {
+  const total = parts.reduce((s, p) => s + Math.max(0, p.value), 0);
+  if (!(total > 0)) return '';
+  return `<div class="fin-split" role="img" aria-label="${esc(parts.map((p) => `${p.label} ${eur(p.value, { round: true })}`).join(', '))}">${parts.filter((p) => p.value > 0)
+    .map((p) => `<span style="flex:${p.value};background:${p.color}"></span>`).join('')}</div>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -481,12 +526,25 @@ function sameMerchant(t, key) {
   return payeeKey(t.payee) === key || ruleMatches({ match: key, field: 'payee', category: '_' }, t);
 }
 
+/** Regel „Händler → Kategorie“ anlegen oder ändern → undo(). Je Händler höchstens eine für Einnahmen, Ausgaben und Umbuchungen. */
+function saveRule(key, category, { field = 'payee', sign = '' } = {}) {
+  const kind = (c) => (isIncomeCategory(c) ? 'in' : isTransferCategory(c) ? 'transfer' : 'out');
+  const existing = store.all('finRules').find((r) => normText(r.match) === key && (r.field || 'payee') === field && kind(r.category) === kind(category) && (r.sign || '') === sign);
+  if (existing) {
+    store.update('finRules', existing.id, { category });
+    return () => store.restore('finRules', existing);
+  }
+  const r = store.add('finRules', { match: key, field, category, ...(sign ? { sign } : {}) });
+  return () => store.remove('finRules', r.id);
+}
+
 async function askRule(tx, newCat) {
   const key = payeeKey(tx.payee);
   if (!key) return;
   const name = prettyPayee(tx.payee) || key;
   const label = categoryById(newCat).label;
-  const affected = store.where('transactions', (t) => t.id !== tx.id && String(t.category || '') !== newCat && sameMerchant(t, key));
+  const affected = store.where('transactions', (t) => t.id !== tx.id && String(t.category || '') !== newCat && sameMerchant(t, key)
+    && !t.splitOf && !t.catOk && (isTransferCategory(newCat) || (t.amount > 0) === (tx.amount > 0)));   // bewusst Zugeordnetes und Aufgeteiltes bleibt
   const ok = await confirmDialog({
     title: `Für alle Buchungen von ${name} merken?`,
     message: affected.length
@@ -496,17 +554,7 @@ async function askRule(tx, newCat) {
     cancelText: 'Nur diese'
   });
   if (!ok) return;
-  const rules = store.all('finRules');
-  const existing = rules.find((r) => normText(r.match) === key && (r.field || 'payee') === 'payee');
-  let undoRule;
-  if (existing) {
-    const prev = { ...existing };
-    store.update('finRules', existing.id, { category: newCat });
-    undoRule = () => store.restore('finRules', prev);
-  } else {
-    const r = store.add('finRules', { match: key, field: 'payee', category: newCat });
-    undoRule = () => store.remove('finRules', r.id);
-  }
+  const undoRule = saveRule(key, newCat);
   const prevCats = affected.map((t) => ({ id: t.id, category: t.category == null ? '' : t.category }));
   if (affected.length) store.updateMany('transactions', affected.map((t) => ({ id: t.id, category: newCat })));
   toast(affected.length ? `Gemerkt – ${plural(affected.length, 'Buchung', 'Buchungen')} angepasst` : `Gemerkt für ${name}`, {
@@ -564,6 +612,13 @@ function openTxSheet(existing = null, preset = {}) {
         <label for="fin-purpose">Verwendungszweck</label>
         <textarea id="fin-purpose" class="textarea fin-purpose" name="purpose" rows="2" maxlength="300" placeholder="optional">${esc(orig ? orig.purpose : '')}</textarea>
       </div>
+      ${orig && orig.amount < 0 ? `
+        <div class="fin-opt">
+          <span class="fin-opt-main"><b>Fixkosten</b><span>Gilt für alle Zahlungen an diesen Händler.</span></span>
+          <button type="button" class="switch" role="switch" aria-checked="${data.isFixed(orig)}" data-fixed aria-label="Fixkosten"></button>
+        </div>
+        ${orig.splitOf ? '<p class="fin-note">Teil einer aufgeteilten Buchung. Löschst du ihn, geht der Betrag zurück an die ursprüngliche.</p>' : `<button type="button" class="btn block" data-split>${ic('sliders', 18)} Betrag aufteilen</button>
+        <p class="fin-note">Zum Beispiel ein Einkauf, bei dem ein Teil Alkohol war.</p>`}` : ''}
       <div class="field-error" data-err hidden></div>
     </form>`;
   const footer = `${orig ? '<button type="button" class="btn danger" data-act="delete">Löschen</button>' : ''}
@@ -602,6 +657,19 @@ function openTxSheet(existing = null, preset = {}) {
       haptic();
       return;
     }
+    const fix = t.closest('[data-fixed]');
+    if (fix) {
+      const on_ = fix.getAttribute('aria-checked') !== 'true';
+      fix.setAttribute('aria-checked', String(on_));
+      setFixed(merchantKey(orig), on_);
+      haptic();
+      return;
+    }
+    if (t.closest('[data-split]')) {
+      sheet.close();
+      openSplitSheet(orig);
+      return;
+    }
     if (t.closest('[data-pick-cat]')) {
       const picked = await pickCategory(cat, type);
       if (picked) {
@@ -631,9 +699,20 @@ function openTxSheet(existing = null, preset = {}) {
     const b = e.target instanceof Element ? e.target.closest('[data-act]') : null;
     if (!b) return;
     if (b.dataset.act === 'delete' && orig) {
-      const removed = store.remove('transactions', orig.id);
       sheet.close();
-      if (removed) toast('Buchung gelöscht', { actionText: 'Rückgängig', onAction: () => store.restore('transactions', removed) });
+      const parent = orig.splitOf ? store.get('transactions', orig.splitOf) : null;
+      const parts = store.where('transactions', (t) => t.splitOf === orig.id);
+      if (parent) {   // Teil gelöscht: Der Betrag geht zurück an die ursprüngliche Buchung
+        const more = store.where('transactions', (t) => t.splitOf === parent.id && t.id !== orig.id).length;
+        store.update('transactions', parent.id, { amount: round2(toAmount(parent.amount) + orig.amount), ...(more ? {} : { origAmount: null }) });
+      }
+      const removed = store.removeMany('transactions', [orig.id, ...parts.map((t) => t.id)]);
+      if (removed.length) {
+        toast(parent ? 'Aufteilung aufgehoben' : parts.length ? 'Buchung mit ihren Teilen gelöscht' : 'Buchung gelöscht', {
+          actionText: 'Rückgängig',
+          onAction: () => { store.restoreMany('transactions', removed); if (parent) store.restore('transactions', parent); }
+        });
+      }
       return;
     }
     if (b.dataset.act !== 'save') return;
@@ -652,7 +731,16 @@ function openTxSheet(existing = null, preset = {}) {
     };
     haptic();
     if (orig) {
-      store.update('transactions', orig.id, values);
+      store.update('transactions', orig.id, {
+        ...values,
+        ...(orig.category !== cat ? { catOk: true } : {}),
+        // Betrag der Bank merken, damit ein erneuter Import die Buchung wiedererkennt
+        ...(orig.hash && amount !== orig.amount && (orig.origAmount === undefined || orig.origAmount === null) ? { origAmount: orig.amount } : {})
+      });
+      const whole = orig.splitOf && amount !== orig.amount ? store.get('transactions', orig.splitOf) : null;
+      if (whole) store.update('transactions', whole.id, { amount: round2(toAmount(whole.amount) + orig.amount - amount) });   // Summe bleibt gleich
+      const kids = store.where('transactions', (t) => t.splitOf === orig.id);
+      if (kids.length) store.updateMany('transactions', kids.map((t) => ({ id: t.id, date: values.date, accountId: values.accountId })));
       sheet.close();
       if (orig.category !== cat && values.payee) {
         await askRule({ ...orig, ...values }, cat);
@@ -665,6 +753,153 @@ function openTxSheet(existing = null, preset = {}) {
       toast('Buchung hinzugefügt', { actionText: 'Rückgängig', onAction: () => store.remove('transactions', added.id) });
     }
   });
+}
+
+/** Händler von Hand als Fixkosten oder variabel festlegen (Vorrang vor der Automatik). */
+function setFixed(key, value) {
+  if (key) store.setSetting('finFixed', { ...(store.settings().finFixed || {}), [key]: value });
+}
+
+/** Einen Teil einer Ausgabe in eine andere Kategorie legen. Die Summe bleibt gleich. */
+async function openSplitSheet(tx) {
+  const whole = Math.abs(tx.amount);
+  const v = await formSheet({
+    title: 'Betrag aufteilen',
+    fields: [
+      { name: 'part', label: `Wie viel von ${eur(whole)}?`, type: 'number', required: true, placeholder: '0,00' },
+      { name: 'category', label: 'Kategorie für diesen Teil', type: 'select', value: 'alcohol', options: CATEGORIES.filter((c) => c.kind === 'expense').map((c) => ({ value: c.id, label: c.label })) }
+    ],
+    submitText: 'Aufteilen'
+  });
+  if (!v || v.__delete) return;
+  const part = round2(v.part);
+  if (!(part > 0) || part >= whole) { toast(`Gib einen Betrag zwischen 0 und ${eur(whole)} ein.`, { type: 'error' }); return; }
+  const cur = store.get('transactions', tx.id);
+  if (!cur) return;
+  store.update('transactions', tx.id, { amount: round2(tx.amount + part), origAmount: cur.origAmount ?? tx.amount });
+  const child = store.add('transactions', { date: tx.date, amount: -part, payee: tx.payee, purpose: tx.purpose, category: v.category, accountId: tx.accountId, hash: '', splitOf: tx.id, catOk: true });
+  toast(`${eur(part)} zu „${categoryById(v.category).label}“ verschoben`, {
+    actionText: 'Rückgängig',
+    onAction: () => { store.remove('transactions', child.id); store.restore('transactions', cur); }
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Offene Zahlungen der Reihe nach zuordnen                            */
+/* ------------------------------------------------------------------ */
+
+function openAskSheet() {
+  const groups = openMerchants(store.all('transactions').map(normalizeTx).filter(Boolean), store.all('finRules'))
+    .sort((a, b) => Number(a.match.startsWith('kartenzahlung')) - Number(b.match.startsWith('kartenzahlung')) || b.sum - a.sum);   // ohne Namen zuletzt
+  if (!groups.length) return;
+  let i = 0;
+  const undos = [];
+  const sheet = openSheet({
+    title: 'Wohin gehört das?',
+    body: '<div class="fin-ask"></div>',
+    footer: '<button type="button" class="btn" data-ask="back" disabled>Zurück</button><button type="button" class="btn" data-ask="skip">Überspringen</button>',
+    full: true,
+    className: 'v-finance fin-sheet'
+  });
+  const box = sheet.body.querySelector('.fin-ask');
+  const draw = () => {
+    if (i >= groups.length) {
+      sheet.close();
+      toast(undos.filter(Boolean).length ? 'Fertig. Neue Importe landen gleich richtig.' : 'Du kannst das später nachholen.');
+      return;
+    }
+    const g = groups[i];
+    const t = g.items[0];
+    const nameless = g.match.startsWith('kartenzahlung');
+    const opts = (kind) => CATEGORIES.filter((c) => c.kind === kind).map((c) => `
+      <button type="button" class="fin-catopt" data-cat="${c.id}"><span class="fin-catopt-ic" style="--fc:${c.color}">${ic(c.icon, 20)}</span><span class="fin-catopt-label">${esc(c.label)}</span></button>`).join('');
+    box.innerHTML = `
+      <div class="fin-ask-bar"><span style="width:${((i / groups.length) * 100).toFixed(1)}%"></span></div>
+      <div class="fin-ask-count">${i + 1} von ${groups.length}</div>
+      <div class="fin-ask-name">${esc(nameless ? 'Kartenzahlung ohne Namen' : txTitle(t))}</div>
+      <div class="fin-ask-sum">${plural(g.items.length, g.type === 'in' ? 'Eingang' : 'Zahlung', g.type === 'in' ? 'Eingänge' : 'Zahlungen')} · ${g.items.length > 1 ? 'zusammen ' : ''}${esc(eur(g.sum))}</div>
+      <div class="fin-ask-items">${g.items.slice(0, 3).map((x) => `<div><span class="num">${esc(shortDate(x.date))}</span><span class="ellipsis">${esc(x.purpose || x.payee)}</span><b class="num">${esc(eur(x.amount, { sign: true }))}</b></div>`).join('')}</div>
+      <div class="fin-catgrid">${opts(g.type === 'in' ? 'income' : 'expense')}${opts('transfer')}</div>
+      <p class="fin-note">Umbuchung = Geld zwischen deinen eigenen Konten. Die App merkt sich deine Wahl für diesen ${g.type === 'in' ? 'Absender' : 'Händler'}.</p>`;
+    sheet.footer.querySelector('[data-ask="back"]').disabled = i === 0;
+    sheet.body.scrollTop = 0;
+  };
+  box.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('[data-cat]') : null;
+    if (!b || !groups[i]) return;
+    haptic();
+    const g = groups[i];
+    const category = b.dataset.cat;
+    const undoRule = g.match ? saveRule(g.match, category, { field: g.field, sign: category === 'transfer' ? g.type : '' }) : () => {};
+    const before = g.items.map((t) => ({ id: t.id, category: t.category, catOk: Boolean(t.catOk) }));
+    store.updateMany('transactions', g.items.map((t) => ({ id: t.id, category, catOk: true })));
+    undos[i] = () => { undoRule(); store.updateMany('transactions', before); };
+    i++;
+    draw();
+  });
+  sheet.footer.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('[data-ask]') : null;
+    if (!b) return;
+    if (b.dataset.ask === 'back' && i > 0) {
+      i--;
+      if (undos[i]) { undos[i](); undos[i] = null; }
+    } else if (b.dataset.ask === 'skip') i++;
+    draw();
+  });
+  draw();
+}
+
+/* ------------------------------------------------------------------ */
+/* Ältere Importe in Ordnung bringen                                   */
+/* ------------------------------------------------------------------ */
+
+const loadTxs = () => store.all('transactions').map(normalizeTx).filter(Boolean);
+const REPAIR = 4;       // hochzählen, wenn neue Kategorien oder Schlüsselwörter auf alte Buchungen wirken sollen
+let centsAsked = false;  // höchstens einmal pro App-Start fragen
+
+/** Vorher-Werte der Buchungen merken → undo() */
+function patchTxs(patches, keys) {
+  if (!patches.length) return () => {};
+  const by = new Map(store.all('transactions').map((t) => [t.id, t]));
+  const before = patches.map((p) => ({ id: p.id, ...Object.fromEntries(keys.map((k) => [k, by.get(p.id)[k] ?? ''])) }));
+  store.updateMany('transactions', patches);
+  return () => store.updateMany('transactions', before);
+}
+
+/** Nach einem Import: Geld zwischen eigenen Konten als Umbuchung erkennen → undo() */
+function linkTransfers() {
+  return patchTxs(transferRepairs(loadTxs()), ['category']);
+}
+
+/** Beim Öffnen: alte Importe ohne Komma (nach Rückfrage) und einmalig Händler hinter PayPal und neue Kategorien. */
+async function repairImports() {
+  if ((Number(store.settings().finRepair) || 0) < REPAIR) {
+    const patches = catRepairs(loadTxs(), store.all('finRules'));
+    const moved = patches.filter((p) => p.category === 'alcohol' || p.category === 'drugstore').length;
+    const undo = patchTxs(patches, ['payee', 'category']);
+    store.setSetting('finRepair', REPAIR);
+    if (moved) toast(`Neu: ${plural(moved, 'Buchung liegt', 'Buchungen liegen')} jetzt bei „Drogerie“ oder „Alkohol & Bars“.`, { actionText: 'Rückgängig', duration: 7000, onAction: undo });
+  }
+  if (!centsAsked) await repairCents();
+}
+
+/** Ohne Korrektur würde ein neuer Import dieselben Umsätze doppelt anlegen, deshalb auch vor jedem Import. */
+async function repairCents() {
+  if (store.settings().finCentsSkip) return;
+  const cents = centRepairs(loadTxs());
+  if (!cents.length) return;
+  centsAsked = true;
+  const first = store.get('transactions', cents.reduce((m, c) => (Math.abs(c.amount) > Math.abs(m.amount) && Math.abs(c.amount) < 100 ? c : m), cents[0]).id);
+  const ok = await confirmDialog({
+    title: 'Beträge korrigieren?',
+    message: `Bei ${plural(cents.length, 'importierten Buchung', 'importierten Buchungen')} fehlt offenbar das Komma. Aus ${eur(first.amount)} wird zum Beispiel ${eur(first.amount / 100)}.`,
+    confirmText: 'Korrigieren',
+    cancelText: 'Später'
+  });
+  if (!ok) return;
+  const undo = patchTxs(cents, ['amount']);
+  linkTransfers();
+  toast('Beträge korrigiert', { actionText: 'Rückgängig', duration: 8000, onAction: () => { store.setSetting('finCentsSkip', true); undo(); } });
 }
 
 /* ------------------------------------------------------------------ */
@@ -778,50 +1013,52 @@ function suggestAccount(mapping, accounts) {
     name = `${name} ${n}`;
   }
   const key = normText(label).split(' ')[0];
-  const match = key ? accounts.find((a) => !a.archived && normText(a.name).split(' ').includes(key)) : null;
+  const match = key ? accounts.find((a) => !a.archived && a.type !== 'depot' && normText(a.name).split(' ').includes(key)) : null;
   return { name, type, matchId: match ? match.id : '' };
 }
 
-function fuzzyKey(t) {
-  return `${t.date}|${Math.round((Number(t.amount) || 0) * 100)}|${payeeKey(t.payee)}`;
-}
-
+/**
+ * Schon vorhandene Buchungen erkennen: erst gleicher Fingerabdruck, dann gleicher Tag und Betrag (mit gleichem Händler zuerst).
+ * Der Name allein zählt nicht, weil PDF und CSV derselben Bank ihn verschieden schreiben. Zwei gleiche Zahlungen am selben Tag bleiben zwei.
+ * → { fresh, dupIdx, pairs: [{ old, neu }] }
+ */
 function splitDuplicates(txs, accountId) {
   const dupIdx = new Set();
-  if (!accountId || accountId === '__new__') return { fresh: txs.slice(), dupIdx };
-  const existing = store.where('transactions', (t) => String(t.accountId || '') === accountId);
-  const hashes = new Set(existing.map((t) => t.hash).filter(Boolean));
-  const fuzzy = new Map();
-  existing.forEach((t) => {
-    const k = fuzzyKey({ ...t, amount: toAmount(t.amount) });
-    fuzzy.set(k, (fuzzy.get(k) || 0) + 1);
-  });
-  const fresh = [];
-  txs.forEach((t, i) => {
-    const k = fuzzyKey(t);
-    const left = fuzzy.get(k) || 0;
-    if (hashes.has(t.hash)) {
-      dupIdx.add(i);
-      if (left > 0) fuzzy.set(k, left - 1);
-      return;
-    }
-    if (left > 0) {
-      dupIdx.add(i);
-      fuzzy.set(k, left - 1);
-      return;
-    }
-    fresh.push(t);
-  });
-  return { fresh, dupIdx };
+  const pairs = [];
+  const tr = txs.length > 0 && String(txs[0].hash).startsWith('tr-');   // Kennung von Trade Republic ist eindeutig, egal in welchem Konto
+  if (!tr && (!accountId || accountId === '__new__')) return { fresh: txs.slice(), dupIdx, pairs };
+  const left = store.where('transactions', (t) => (tr ? String(t.hash || '').startsWith('tr-') : String(t.accountId || '') === accountId) && !t.splitOf).map((t) => ({ ...t, amount: toAmount(t.origAmount ?? t.amount) }));
+  const byHash = new Map(left.filter((t) => t.hash).map((t) => [t.hash, t]));
+  const used = new Set();
+  const take = (i, old) => { dupIdx.add(i); used.add(old.id); pairs.push({ old, neu: txs[i] }); };
+  txs.forEach((t, i) => { const o = byHash.get(t.hash); if (o && !used.has(o.id)) take(i, o); });
+  const dayKey = (t) => `${t.date}|${Math.round((Number(t.amount) || 0) * 100)}`;
+  const pool = new Map();
+  left.forEach((t) => { if (!used.has(t.id)) pool.set(dayKey(t), (pool.get(dayKey(t)) || []).concat(t)); });
+  [true, false].forEach((sameName) => txs.forEach((t, i) => {
+    if (dupIdx.has(i) || String(t.hash).startsWith('tr-')) return;
+    const o = (pool.get(dayKey(t)) || []).find((x) => !used.has(x.id) && (!sameName || payeeKey(x.payee) === payeeKey(t.payee)));
+    if (o) take(i, o);
+  }));
+  return { fresh: txs.filter((_, i) => !dupIdx.has(i)), dupIdx, pairs };
+}
+
+/** Depot-Konto für neue Käufe: das mit den bisherigen Käufen, sonst eines namens Trade Republic, sonst das einzige vorhandene. */
+function depotFor(accounts) {
+  const trade = store.all('finTrades').find((t) => accounts.some((a) => a.id === t.accountId));
+  if (trade) return trade.accountId;
+  const depots = accounts.filter((a) => a.type === 'depot' && !a.archived);
+  const named = depots.find((a) => /trade republic/i.test(a.name));
+  return named ? named.id : depots.length === 1 ? depots[0].id : '__new__';
 }
 
 function openImportSheet({ presetAccountId = '', onDone } = {}) {
   const imp = {
-    name: '', rows: null, mapping: null, error: '', busy: false,
+    name: '', rows: null, mapping: null, parsed: null, depotId: '', error: '', busy: false,
     accountId: presetAccountId, useBalance: true, changed: false, remembered: false
   };
   const sheet = openSheet({
-    title: 'CSV importieren',
+    title: 'Umsätze importieren',
     body: '<div class="fin-import"></div>',
     footer: '<button type="button" class="btn" data-imp="cancel">Abbrechen</button><button type="button" class="btn primary" data-imp="go" disabled>Importieren</button>',
     full: true,
@@ -833,19 +1070,34 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
   const fileBtn = (label, primary) => `
     <label class="btn ${primary ? 'primary' : ''} block fin-file">
       ${ic('upload', 18)}<span>${esc(label)}</span>
-      <input type="file" accept=".csv,.txt,text/csv,text/comma-separated-values,application/csv,text/plain,application/vnd.ms-excel" data-imp-file>
+      <input type="file" accept=".pdf,application/pdf,.csv,.txt,text/csv,text/comma-separated-values,application/csv,text/plain,application/vnd.ms-excel" data-imp-file>
     </label>`;
 
   const compute = () => {
     const report = {};
     const accounts = store.all('finAccounts').map(normalizeAccount);
     const sugg = suggestAccount(imp.mapping, accounts);
-    if (!imp.accountId) imp.accountId = sugg.matchId || '__new__';
+    const trTx = imp.parsed && imp.parsed.trades ? store.where('transactions', (t) => String(t.hash || '').startsWith('tr-'))[0] : null;
+    if (!imp.accountId) imp.accountId = (trTx && accounts.some((a) => a.id === trTx.accountId) && trTx.accountId) || sugg.matchId || '__new__';
+    if (!imp.depotId) imp.depotId = depotFor(accounts);
     if (imp.accountId !== '__new__' && !accounts.some((a) => a.id === imp.accountId)) imp.accountId = '__new__';
-    const txs = toTransactions(imp.rows, imp.mapping, imp.accountId === '__new__' ? '' : imp.accountId, report);
-    const { fresh, dupIdx } = splitDuplicates(txs, imp.accountId);
-    const balance = extractBalance(imp.rows, imp.mapping);
-    return { report, txs, fresh, dupIdx, accounts, sugg, balance };
+    const txs = imp.parsed ? imp.parsed.txs : toTransactions(imp.rows, imp.mapping, imp.accountId === '__new__' ? '' : imp.accountId, report);
+    const { fresh, dupIdx, pairs } = splitDuplicates(txs, imp.accountId);
+    const balance = imp.parsed ? imp.parsed.balance || null : extractBalance(imp.rows, imp.mapping);
+    const known = new Set(store.all('finTrades').map((t) => t.hash));
+    const trades = imp.parsed && imp.parsed.trades ? imp.parsed.trades.filter((t) => !known.has(t.hash)) : [];
+    return { report, txs, fresh, dupIdx, pairs, accounts, sugg, balance, trades };
+  };
+
+  /** Schon vorhandene, aber noch nicht zugeordnete Buchungen, über die diese Datei mehr weiß (z. B. Kategorie der Sparkasse). */
+  const hints = (pairs) => {
+    const rules = store.all('finRules');
+    return pairs.map(({ old, neu }) => {
+      if (old.catOk || (old.category && old.category !== 'other' && old.category !== 'income-other')) return null;
+      const category = neu.category || categorize(neu, rules);
+      if (category === 'other' || category === 'income-other') return null;
+      return { id: old.id, category, ...(neu.kind ? { kind: neu.kind } : {}), ...(neu.bankCat ? { bankCat: neu.bankCat } : {}) };
+    }).filter(Boolean);
   };
 
   const drawStart = () => {
@@ -854,11 +1106,12 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
       <div class="fin-imp-hero">
         <div class="fin-imp-icon">${ic('upload', 28)}</div>
         <div class="fin-imp-title">Umsätze aus deiner Bank</div>
-        <p class="fin-imp-text">Lade im Online-Banking deine Umsätze als CSV-Datei herunter und wähle sie hier aus. Die Bank wird automatisch erkannt.</p>
+        <p class="fin-imp-text">Lade im Online-Banking deine Umsätze als PDF oder CSV herunter und wähle die Datei hier aus. Die Bank wird automatisch erkannt.</p>
       </div>
-      ${fileBtn('CSV-Datei wählen', true)}
+      ${fileBtn('PDF oder CSV wählen', true)}
       ${imp.error ? `<div class="fin-imp-error" role="alert">${ic('alert-triangle', 18)}<span>${esc(imp.error)}</span></div>` : ''}
-      <div class="fin-imp-banks">Erkannt werden u. a. Sparkasse, ING, DKB, N26, comdirect, Commerzbank, Volksbank, C24, Trade Republic und PayPal. Andere Formate ordnest du einfach selbst zu.</div>
+      <div class="fin-imp-banks"><b>PDF:</b> Umsätze der Sparkasse. <b>CSV:</b> Sparkasse, ING, DKB, N26, comdirect, Commerzbank, Volksbank, C24, PayPal und andere. <b>Trade Republic:</b> in der App unter Profil → Kontoauszüge → Transaktionsexport, damit kommen auch dein Depot und deine Kartenzahlungen mit.</div>
+      <div class="fin-imp-banks">Tipp für die Sparkasse: Lade erst das PDF und danach die CSV mit denselben Umsätzen. Doppelt wird nichts, aber die App ordnet mehr automatisch zu.</div>
       <div class="fin-privacy">${ic('lock', 16)}<span>Die Datei wird nur auf diesem Gerät gelesen – nichts wird hochgeladen.</span></div>`;
   };
 
@@ -900,7 +1153,7 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
       `<option value="__new__"${isNew ? ' selected' : ''}>Neues Konto: ${esc(r.sugg.name)}</option>`;
     const bal = r.balance;
     const known = m.bank !== 'unknown';
-    const missing = cols.date < 0 || (amountSel < 0 && cols.debit < 0 && cols.credit < 0);
+    const missing = !imp.parsed && (cols.date < 0 || (amountSel < 0 && cols.debit < 0 && cols.credit < 0));
 
     box.innerHTML = `
       <div class="card pad fin-imp-file">
@@ -908,14 +1161,16 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
           <span class="fin-imp-bank-ic${known ? ' ok' : ''}">${ic(known ? 'check' : 'info', 18)}</span>
           <span class="fin-imp-bank-main">
             <span class="fin-imp-bank-name">${known ? `Erkannt: ${esc(m.label)}` : 'Format nicht erkannt'}</span>
-            <span class="fin-imp-bank-sub">${esc(imp.name)} · ${plural(r.report.rows, 'Zeile', 'Zeilen')}</span>
+            <span class="fin-imp-bank-sub">${esc(imp.name)} · ${plural(imp.parsed ? r.txs.length : r.report.rows, imp.parsed ? 'Buchung' : 'Zeile', imp.parsed ? 'Buchungen' : 'Zeilen')}</span>
           </span>
         </div>
+        ${imp.parsed ? checkHtml(r) : ''}
+        ${m.cents ? '<p class="fin-note">In dieser Datei fehlt bei den Beträgen das Komma, die App hat es ergänzt.</p>' : ''}
         ${!known ? '<p class="fin-note">Ordne unten die Spalten zu – die Vorschau zeigt dir sofort, ob es passt.</p>' : ''}
         ${imp.remembered ? '<p class="fin-note">Deine gespeicherte Zuordnung für dieses Format wird verwendet.</p>' : ''}
       </div>
 
-      <div class="fin-imp-section">
+      ${imp.parsed ? '' : `<div class="fin-imp-section">
         <div class="fin-imp-head">Spalten</div>
         <div class="fin-map">
           ${MAP_FIELDS.map((f) => `
@@ -926,13 +1181,13 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
         </div>
         ${cols.sign >= 0 ? '<p class="fin-note">Soll/Haben-Spalte erkannt (S = Ausgabe, H = Einnahme).</p>' : ''}
         ${amountSel < 0 && (cols.debit >= 0 || cols.credit >= 0) ? '<p class="fin-note">Getrennte Soll- und Haben-Spalten erkannt.</p>' : ''}
-      </div>
+      </div>`}
 
       <div class="fin-imp-section">
         <div class="fin-imp-head">Vorschau <span class="dim">(erste 10)</span></div>
         ${missing ? '<div class="fin-imp-error">Bitte ordne mindestens Datum und Betrag zu.</div>' : ''}
         ${r.txs.length ? `<div class="fin-prev">${preview}</div>` : (!missing ? '<div class="fin-imp-error">Mit dieser Zuordnung wurde keine Buchung erkannt.</div>' : '')}
-        <details class="fin-details"><summary>Rohdaten ansehen</summary>${rawTable}</details>
+        ${imp.parsed ? '' : `<details class="fin-details"><summary>Rohdaten ansehen</summary>${rawTable}</details>`}
       </div>
 
       <div class="fin-imp-section">
@@ -940,6 +1195,11 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
           <span class="fin-imp-head">In welches Konto?</span>
           <select class="select" data-imp-acc>${accOpts}</select>
         </label>
+        ${imp.parsed && imp.parsed.trades && !store.all('finTrades').length && r.accounts.some((a) => a.type === 'depot') ? `
+          <label class="field">
+            <span class="fin-imp-head">In welches Depot?</span>
+            <select class="select" data-imp-depot>${r.accounts.filter((a) => a.type === 'depot' && !a.archived).map((a) => `<option value="${esc(a.id)}"${a.id === imp.depotId ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}<option value="__new__"${imp.depotId === '__new__' ? ' selected' : ''}>Neues Depot: Trade Republic</option></select>
+          </label>` : ''}
         ${bal ? `
           <label class="fin-check-row">
             <button type="button" class="check${imp.useBalance ? ' on' : ''}" role="checkbox" aria-checked="${imp.useBalance}" data-imp-bal></button>
@@ -953,20 +1213,55 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
       </div>
 
       ${fileBtn('Andere Datei wählen', false)}`;
-    goBtn.disabled = imp.busy || r.fresh.length === 0;
-    goBtn.textContent = r.fresh.length ? `${r.fresh.length.toLocaleString('de-DE')} importieren` : 'Nichts Neues';
+    const better = hints(r.pairs).length;
+    const newBal = Boolean(bal && imp.useBalance && !store.where('finSnapshots', (s) => s.accountId === imp.accountId && s.date === bal.date).length);
+    goBtn.disabled = imp.busy || (!r.fresh.length && !r.trades.length && !better && !newBal);
+    goBtn.textContent = r.fresh.length ? `${r.fresh.length.toLocaleString('de-DE')} importieren` : r.trades.length ? 'Depot aktualisieren' : better ? `${better} besser zuordnen` : newBal ? 'Kontostand übernehmen' : 'Nichts Neues';
+  };
+
+  /** PDF und Trade Republic: Aufbau ist bekannt, es gibt keine Spalten zuzuordnen. */
+  const checkHtml = (r) => {
+    const p = imp.parsed;
+    if (p.trades) return `<p class="fin-note">${esc(`${plural(p.txs.length, 'Buchung', 'Buchungen')} vom Konto und ${plural(p.trades.length, 'Eintrag', 'Einträge')} fürs Depot. ${r.trades.length ? `${r.trades.length} davon sind neu.` : 'Im Depot ist nichts neu.'}`)}</p>`;
+    const complete = !p.count || p.count === p.read;
+    if (complete && p.balanced) return `<p class="fin-note">${esc(`Alle ${p.read} Buchungen gelesen, die Kontostände im PDF gehen genau auf.`)}</p>`;
+    return `<div class="fin-imp-error">${ic('alert-triangle', 18)}<span>${esc(complete ? 'Die Kontostände im PDF passen nicht genau zur Summe der Buchungen. Schau die Vorschau bitte genau an.' : `Im PDF stehen ${p.count} Buchungen, gelesen wurden ${p.read}. Es könnten welche fehlen.`)}</span></div>`;
   };
 
   const draw = () => (imp.rows && imp.mapping ? drawMain() : drawStart());
+
+  const takeParsed = (file, parsed, mapping) => {
+    imp.parsed = parsed;
+    imp.rows = [];
+    imp.mapping = { headerRow: 0, headers: [], columns: {}, purposeExtra: [], ...mapping };
+    imp.name = file.name || 'Datei';
+    imp.changed = false;
+    imp.remembered = false;
+    if (!presetAccountId) imp.accountId = '';
+  };
 
   const handleFile = async (input) => {
     const file = input.files && input.files[0];
     input.value = '';
     if (!file) return;
     imp.error = '';
+    imp.parsed = null;
     try {
+      const bytes = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+      if (String.fromCharCode(...bytes).includes('%PDF')) {
+        const p = parseBankPdf(await extractPdfRows(await file.arrayBuffer()));
+        if (!p) throw new Error('layout');
+        takeParsed(file, p, { bank: p.bank, label: p.label });
+        draw();
+        return;
+      }
       const text = await readFileText(file);
       const rows = parseCsv(text);
+      if (isTradeRepublic(rows)) {
+        takeParsed(file, { ...parseTradeRepublic(rows), balance: null }, { bank: 'traderepublic', label: 'Trade Republic' });
+        draw();
+        return;
+      }
       const mapping = rows.length >= 2 ? detectFormat(rows) : null;
       if (!mapping || rows.length - mapping.headerRow < 2) throw new Error('empty');
       const saved = (store.settings().finCsvMappings || {})[mapping.signature];
@@ -989,9 +1284,13 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
     } catch (e) {
       imp.rows = null;
       imp.mapping = null;
-      imp.error = e && e.message === 'empty'
-        ? 'In der Datei wurde keine Tabelle mit Umsätzen gefunden. Ist es wirklich eine CSV-Datei?'
-        : 'Die Datei konnte nicht gelesen werden.';
+      const code = e && (e.code || e.message);
+      imp.error = {
+        empty: 'In der Datei wurde keine Tabelle mit Umsätzen gefunden. Ist es wirklich eine CSV-Datei?',
+        layout: 'Dieses PDF kenne ich noch nicht. Bisher klappt das Umsatz-PDF der Sparkasse, bei anderen Banken nimm bitte die CSV.',
+        encrypted: 'Das PDF ist geschützt und lässt sich nicht lesen. Nimm bitte die CSV.',
+        notext: 'In dem PDF steht kein lesbarer Text. Nimm bitte die CSV.'
+      }[code] || 'Die Datei konnte nicht gelesen werden.';
     }
     draw();
   };
@@ -1022,6 +1321,7 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
       draw();
       return;
     }
+    if (t.matches('[data-imp-depot]')) { imp.depotId = t.value; return; }
     if (t.matches('[data-imp-acc]')) {
       imp.accountId = t.value;
       draw();
@@ -1031,9 +1331,8 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
     const b = e.target instanceof Element ? e.target.closest('[data-imp-bal]') : null;
     if (!b) return;
     imp.useBalance = !imp.useBalance;
-    b.classList.toggle('on', imp.useBalance);
-    b.setAttribute('aria-checked', String(imp.useBalance));
     haptic();
+    draw();
   });
 
   sheet.footer.addEventListener('click', (e) => {
@@ -1052,7 +1351,9 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
       accountId = createdAcc.id;
     }
     const rules = store.all('finRules');
-    const items = r.fresh.map((t) => ({ ...t, accountId, category: t.category || categorize(t, rules) }));
+    const items = r.fresh.map((t) => ({ ...t, imp: 4, accountId, category: t.category || categorize(t, rules) }));
+    const better = hints(r.pairs);
+    const beforeBetter = better.map((b) => { const o = store.get('transactions', b.id); return { id: b.id, category: o.category, kind: o.kind || '', bankCat: o.bankCat || '' }; });
     const added = items.length ? store.addMany('transactions', items) : [];
     if (items.length && !added.length) {
       if (createdAcc) store.remove('finAccounts', createdAcc.id);
@@ -1060,6 +1361,15 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
       goBtn.disabled = false;
       toast('Speichern fehlgeschlagen – ist der Speicher voll?', { type: 'error' });
       return;
+    }
+    if (better.length) store.updateMany('transactions', better);
+    let depotAcc = null;
+    let trades = [];
+    if (r.trades.length) {
+      const depot = r.accounts.find((a) => a.id === imp.depotId);
+      depotAcc = depot ? null : store.add('finAccounts', { name: 'Trade Republic Depot', type: 'depot', color: ACCOUNT_COLORS[1].value, archived: false });
+      const depotId = depot ? depot.id : depotAcc.id;
+      trades = store.addMany('finTrades', r.trades.map((t) => ({ ...t, accountId: depotId })));
     }
     let snap = null;
     if (imp.useBalance && r.balance) {
@@ -1081,11 +1391,15 @@ function openImportSheet({ presetAccountId = '', onDone } = {}) {
     }
     sheet.close();
     const latest = added.reduce((m, t) => (t.date > m ? t.date : m), '');
-    if (typeof onDone === 'function') onDone({ latest, accountId });
-    toast(`${plural(added.length, 'Buchung', 'Buchungen')} importiert`, {
+    const undoAfter = typeof onDone === 'function' ? onDone({ latest, accountId, depot: !added.length && trades.length > 0 }) : null;
+    toast(added.length ? `${plural(added.length, 'Buchung', 'Buchungen')} importiert` : trades.length ? 'Depot aktualisiert' : !better.length ? 'Kontostand übernommen' : `${plural(better.length, 'Buchung', 'Buchungen')} zugeordnet`, {
       actionText: 'Rückgängig',
       onAction: () => {
+        if (undoAfter) undoAfter();
         if (added.length) store.removeMany('transactions', added.map((t) => t.id));
+        if (beforeBetter.length) store.updateMany('transactions', beforeBetter);
+        if (trades.length) store.removeMany('finTrades', trades.map((t) => t.id));
+        if (depotAcc) store.remove('finAccounts', depotAcc.id);
         if (snap) store.remove('finSnapshots', snap.id);
         if (createdAcc) store.remove('finAccounts', createdAcc.id);
       }
@@ -1109,7 +1423,7 @@ export default {
     const tabParam = getParam(params, 'tab');
     const monthParam = getParam(params, 'month');
     const st = {
-      tab: ['overview', 'transactions', 'accounts'].includes(tabParam) ? tabParam : 'overview',
+      tab: ['overview', 'transactions', 'depot', 'accounts'].includes(tabParam) ? tabParam : 'overview',
       month: /^\d{4}-\d{2}$/.test(monthParam) && isValidISO(`${monthParam}-01`) ? `${monthParam}-01` : startOfMonth(today),
       detail: null,
       range: 6,
@@ -1124,6 +1438,7 @@ export default {
     let data = null;
     let alive = true;
     let frame = 0;
+    let depot = null;   // Aufräumfunktion, solange das Depot offen ist
 
     const scrollTop = (y = 0) => {
       try { window.scrollTo(0, y); } catch (e) { /* ignorieren */ }
@@ -1134,7 +1449,7 @@ export default {
       <header class="view-header">
         <h1 class="vh-title">Finanzen</h1>
         <div class="vh-actions">
-          <button type="button" class="icon-btn" data-act="import" aria-label="CSV importieren">${ic('upload', 21)}</button>
+          <button type="button" class="icon-btn" data-act="import" aria-label="Umsätze importieren">${ic('upload', 21)}</button>
           <button type="button" class="icon-btn" data-act="add-tx" aria-label="Buchung hinzufügen">${ic('plus', 22)}</button>
         </div>
       </header>`;
@@ -1148,7 +1463,7 @@ export default {
 
     const tabsHtml = () => `
       <div class="segmented fin-tabs" role="tablist">
-        ${[['overview', 'Übersicht'], ['transactions', 'Buchungen'], ['accounts', 'Konten']].map(([id, label]) =>
+        ${[['overview', 'Übersicht'], ['transactions', 'Buchungen'], ['depot', 'Depot'], ['accounts', 'Konten']].map(([id, label]) =>
           `<button type="button" role="tab" aria-selected="${st.tab === id}" class="${st.tab === id ? 'active' : ''}" data-act="tab" data-v="${id}">${label}</button>`).join('')}
       </div>`;
 
@@ -1176,21 +1491,22 @@ export default {
           <span class="fin-intro-ring">${ic('wallet', 30)}</span>
         </div>
         <h2 class="fin-intro-title">Dein Geld im Blick</h2>
-        <p class="fin-intro-text">Lade im Online-Banking deine Umsätze als CSV herunter und importiere sie hier. Die App sortiert alles automatisch in Kategorien, erkennt Abos und zeigt dir, wohin dein Geld fließt.</p>
+        <p class="fin-intro-text">Lade im Online-Banking deine Umsätze als PDF oder CSV herunter und importiere sie hier. Die App sortiert alles in Kategorien, trennt Fixkosten von variablen Ausgaben und zeigt dir, was übrig bleibt.</p>
         <ol class="fin-steps">
           <li><span class="fin-step-n">1</span><span><b>Online-Banking öffnen</b> – am besten im Browser (Safari), nicht in der Banking-App.</span></li>
-          <li><span class="fin-step-n">2</span><span><b>Umsätze exportieren</b> – Zeitraum wählen (ideal: die letzten 3–12 Monate) und „Export“ bzw. „CSV“ antippen.</span></li>
-          <li><span class="fin-step-n">3</span><span><b>Hier importieren</b> – „CSV importieren“ tippen und die Datei aus „Dateien“ → „Downloads“ wählen.</span></li>
+          <li><span class="fin-step-n">2</span><span><b>Umsätze exportieren</b> – Zeitraum wählen (ideal: die letzten 6 Monate) und „Export“ als PDF oder CSV antippen.</span></li>
+          <li><span class="fin-step-n">3</span><span><b>Hier importieren</b> – „Umsätze importieren“ tippen und die Datei aus „Dateien“ → „Downloads“ wählen.</span></li>
         </ol>
         <div class="fin-intro-actions">
-          <button type="button" class="btn primary block" data-act="import">${ic('upload', 18)} CSV importieren</button>
+          <button type="button" class="btn primary block" data-act="import">${ic('upload', 18)} Umsätze importieren</button>
           <button type="button" class="btn block" data-act="add-tx">${ic('plus', 18)} Buchung von Hand erfassen</button>
           <button type="button" class="btn ghost block" data-act="add-account">Nur ein Konto anlegen</button>
         </div>
         <details class="fin-details fin-banks">
-          <summary>Wo finde ich den CSV-Export?</summary>
+          <summary>Wo finde ich den Export?</summary>
           <ul>
-            <li><b>Sparkasse:</b> Umsätze → Export → „CSV-CAMT-Format“</li>
+            <li><b>Sparkasse:</b> Umsätze → Export → PDF oder „CSV-CAMT-Format“</li>
+            <li><b>Trade Republic:</b> Profil → Kontoauszüge → Transaktionsexport (CSV)</li>
             <li><b>ING:</b> Umsätze → Download-Symbol → CSV</li>
             <li><b>DKB:</b> Umsätze → Export → CSV</li>
             <li><b>N26:</b> Web-App → Kontoauszüge → CSV</li>
@@ -1204,65 +1520,85 @@ export default {
       </div>`;
 
     /* ---------- Übersicht ---------- */
+    const askCard = () => {
+      const open = openMerchants(data.txs, data.rules);
+      if (!open.length) return '';
+      const n = open.reduce((a, g) => a + g.items.length, 0);
+      return `
+        <button type="button" class="card pad fin-empty-card fin-askcard" data-act="ask">
+          <span class="fin-empty-ic">${ic('tag', 20)}</span>
+          <span><b>${esc(plural(open.length, 'Händler kenne ich nicht', 'Händler und Personen kenne ich nicht'))}</b><br><span class="muted">${esc(`${plural(n, 'Buchung', 'Buchungen')} zuordnen, dann stimmen deine Statistiken.`)}</span></span>
+          ${ic('chevron-right', 18)}
+        </button>`;
+    };
+
+    const parts = (s) => [
+      { label: 'Fixkosten', value: s.fix, color: COL.fix },
+      { label: 'Variabel', value: s.vari, color: COL.vari },
+      { label: 'Investiert', value: Math.max(0, s.inv), color: COL.inv },
+      { label: 'Übrig', value: Math.max(0, s.over - Math.max(0, s.inv)), color: COL.over }
+    ];
+
     const heroHtml = () => {
-      const from = st.month;
-      const to = endOfMonth(st.month);
-      const cur = periodStats(data.txs, from, to);
+      const s = sums(data.txs, data.isFixed, st.month, endOfMonth(st.month));
+      const a = data.avg;
       const isCurrent = st.month === startOfMonth(today);
-      const prevStart = addMonths(st.month, -1);
-      let prevTo = endOfMonth(prevStart);
-      const dayOfMonth = Number(today.slice(8, 10));
-      if (isCurrent) {
-        const cap = `${prevStart.slice(0, 8)}${String(Math.min(dayOfMonth, Number(prevTo.slice(8, 10)))).padStart(2, '0')}`;
-        prevTo = cap;
+      const tile = (label, value, color, avg) => `
+        <div class="fin-tile">
+          <span class="fin-tile-l"><i style="background:${color}"></i>${label}</span>
+          <span class="fin-tile-v num">${esc(eur(value))}</span>
+          ${avg ? `<span class="fin-tile-a num">Ø ${esc(eur(avg, { round: true }))}</span>` : ''}
+        </div>`;
+      // Bis Monatsende: üblicher Eingang, übliche Fixkosten, die noch kommen, und was schon ausgegeben ist
+      let rest = '';
+      if (isCurrent && a && a.inc > 0) {
+        const days = daysBetween(today, endOfMonth(today)) + 1;
+        const free = round2(Math.max(s.inc, a.inc) - s.exp - Math.max(0, a.fix - s.fix) - Math.max(0, s.inv));
+        rest = `<div class="fin-compare ${free >= 0 ? 'good' : 'bad'}">${ic(free >= 0 ? 'wallet' : 'alert-triangle', 18)}<span>${esc(free >= 0
+          ? `Bis Monatsende hast du noch etwa ${eur(free, { round: true })} frei, das sind ${eur(free / days, { round: true })} pro Tag.`
+          : `Du liegst etwa ${eur(-free, { round: true })} über dem, was normal hereinkommt.`)}</span></div>`;
       }
-      const prev = periodStats(data.txs, prevStart, prevTo);
-      const prevName = monthName(prevStart);
-      const delta = (a, b, kind) => {
-        const d = round2(a - b);
-        if (!b && !a) return '';
-        if (Math.abs(d) < 0.5) return '<div class="fin-kpi-delta">wie im Vormonat</div>';
-        const good = kind === 'exp' ? d < 0 : d > 0;
-        return `<div class="fin-kpi-delta ${good ? 'good' : 'bad'}">${esc(eur(d, { sign: true, round: true }))} ggü. ${esc(monthShort(prevStart))}</div>`;
-      };
-      let compare = '';
-      if (prev.exp > 0 && cur.exp > 0) {
-        const p = ((cur.exp - prev.exp) / prev.exp) * 100;
-        const suffix = isCurrent ? ` (jeweils bis zum ${dayOfMonth}.)` : '';
-        if (Math.abs(p) < 2) {
-          compare = `<div class="fin-compare">${ic('trending-flat', 18)}<span>Ausgaben etwa wie im ${esc(prevName)}${esc(suffix)}</span></div>`;
-        } else {
-          const less = p < 0;
-          compare = `<div class="fin-compare ${less ? 'good' : 'bad'}">${ic(less ? 'trending-down' : 'trending-up', 18)}<span>${esc(`${Math.round(Math.abs(p))} % ${less ? 'weniger' : 'mehr'} ausgegeben als im ${prevName}${suffix}`)}</span></div>`;
-        }
-      } else if (cur.count === 0) {
-        compare = `<div class="fin-compare">${ic('info', 18)}<span>Keine Buchungen in diesem Monat.</span></div>`;
-      }
-      const net = cur.net;
       return `
         <div class="card fin-hero">
-          <div class="fin-hero-label">Saldo ${esc(monthName(st.month))}</div>
-          <div class="fin-hero-value num ${net < 0 ? 'neg' : net > 0 ? 'pos' : ''}">${esc(eur(net, { sign: true }))}</div>
-          <div class="fin-hero-grid">
-            <div class="fin-kpi">
-              <span class="fin-kpi-ic in">${ic('arrow-down-left', 16)}</span>
-              <div class="fin-kpi-main">
-                <div class="fin-kpi-label">Einnahmen</div>
-                <div class="fin-kpi-value num">${esc(eur(cur.inc))}</div>
-                ${delta(cur.inc, prev.inc, 'inc')}
-              </div>
-            </div>
-            <div class="fin-kpi">
-              <span class="fin-kpi-ic out">${ic('arrow-up-right', 16)}</span>
-              <div class="fin-kpi-main">
-                <div class="fin-kpi-label">Ausgaben</div>
-                <div class="fin-kpi-value num">${esc(eur(cur.exp))}</div>
-                ${delta(cur.exp, prev.exp, 'exp')}
-              </div>
-            </div>
+          <div class="fin-hero-label">${s.over < 0 ? 'Zu viel ausgegeben' : 'Übrig'} im ${esc(monthName(st.month))}</div>
+          <div class="fin-hero-value num ${s.over < 0 ? 'neg' : s.over > 0 ? 'pos' : ''}">${esc(eur(s.over, { sign: true }))}</div>
+          ${splitBarHtml(parts(s))}
+          <div class="fin-tiles">
+            ${tile('Einnahmen', s.inc, 'var(--text-3)', a && a.inc)}
+            ${tile('Fixkosten', s.fix, COL.fix, a && a.fix)}
+            ${tile('Variabel', s.vari, COL.vari, a && a.vari)}
+            ${tile('Investiert', s.inv, COL.inv, a && a.inv)}
           </div>
-          ${compare}
+          ${s.count ? rest : `<div class="fin-compare">${ic('info', 18)}<span>Keine Buchungen in diesem Monat.</span></div>`}
         </div>`;
+    };
+
+    /** Durchschnitt über die vollen Monate: Was kommt rein, was geht fix und variabel raus, was bleibt? */
+    const avgSection = () => {
+      const a = data.avg;
+      if (!a) return '';
+      const max = Math.max(1, a.inc, a.exp);
+      const row = (label, value, color, strong = false) => `
+        <div class="fin-avg${strong ? ' strong' : ''}">
+          <span class="fin-avg-l">${label}</span>
+          <span class="fin-avg-b"><span style="width:${Math.min(100, Math.max(value > 0 ? 1.5 : 0, (value / max) * 100)).toFixed(1)}%;background:${color}"></span></span>
+          <span class="fin-avg-v num">${esc(eur(value, { round: true }))}</span>
+        </div>`;
+      const rate = a.inc > 0 ? Math.round((a.over / a.inc) * 100) : null;
+      const old = data.end && daysBetween(data.end, today) > 14 ? `Deine letzten Umsätze sind vom ${fmtDate(data.end, 'medium')}. Importiere neue, damit alles aktuell bleibt.` : '';
+      return `
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">Dein normaler Monat</h2><span class="fin-head-note">Ø aus ${plural(a.months, 'Monat', 'Monaten')}</span></div>
+          <div class="card pad">
+            ${row('Einnahmen', a.inc, 'var(--text-3)')}
+            ${row('Fixkosten', a.fix, COL.fix)}
+            ${row('Variabel', a.vari, COL.vari)}
+            ${row('Übrig', a.over, COL.over, true)}
+            ${a.inv > 0 ? row('davon investiert', a.inv, COL.inv) : ''}
+            ${rate === null ? '' : `<p class="fin-note mt-3">${esc(rate >= 0 ? `Von 100 € bleiben dir ${rate} €.` : 'Im Schnitt gibst du mehr aus, als hereinkommt.')}${a.inc > 0 ? esc(` Fixkosten nehmen ${Math.round((a.fix / a.inc) * 100)} % deiner Einnahmen.`) : ''}</p>`}
+            ${old ? `<p class="fin-note">${esc(old)}</p>` : ''}
+          </div>
+        </section>`;
     };
 
     const categorySection = () => {
@@ -1284,14 +1620,19 @@ export default {
         const rest = donutItems.slice(7).reduce((a, b) => a + b.value, 0);
         donutItems = donutItems.slice(0, 7).concat([{ id: '', label: 'Weitere', value: rest, color: '#636366' }]);
       }
+      const isCurrent = st.month === startOfMonth(today);
       const rows = items.map((it) => {
         const pct = total > 0 ? (it.value / total) * 100 : 0;
+        const avg = data.avg ? data.avg.byCat.get(it.id) || 0 : 0;
+        const diff = avg >= 1 ? Math.round(((it.value - avg) / avg) * 100) : null;
+        const cmp = avg >= 1 ? `Ø ${eur(avg, { round: true })}${isCurrent && it.value < avg ? '' : diff === null || Math.abs(diff) < 5 ? ' · wie üblich' : ` · ${diff > 0 ? '+' : '−'}${Math.abs(diff)} %`}` : '';
         return `
           <button type="button" class="list-item fin-catrow" data-act="open-cat" data-cat="${esc(it.id)}">
             ${catIcon(it.cat)}
             <span class="li-main">
               <span class="fin-catrow-top"><span class="li-title">${esc(it.cat.label)}</span><span class="fin-catrow-amt num">${esc(eur(it.value))}</span></span>
               <span class="fin-catrow-bar"><span style="width:${Math.max(1.5, pct).toFixed(1)}%;background:${safeColor(it.cat.color)}"></span></span>
+              ${cmp ? `<span class="li-sub num">${esc(cmp)}</span>` : ''}
             </span>
             <span class="fin-catrow-pct num">${Math.round(pct)}&nbsp;%</span>
           </button>`;
@@ -1311,17 +1652,13 @@ export default {
       const months = [];
       for (let i = st.range - 1; i >= 0; i--) {
         const start = addMonths(st.month, -i);
-        const s = periodStats(data.txs, start, endOfMonth(start));
-        months.push({ start, inc: s.inc, exp: s.exp });
+        months.push({ start, ...sums(data.txs, data.isFixed, start, endOfMonth(start)) });
       }
-      const withData = months.filter((m) => m.inc || m.exp);
-      const avgInc = withData.length ? withData.reduce((a, m) => a + m.inc, 0) / withData.length : 0;
-      const avgExp = withData.length ? withData.reduce((a, m) => a + m.exp, 0) / withData.length : 0;
-      const rate = avgInc > 0 ? ((avgInc - avgExp) / avgInc) * 100 : null;
+      const partial = data.start && months.some((m) => m.exp && endOfMonth(m.start) < data.start);
       return `
         <section class="section">
           <div class="section-head">
-            <h2 class="section-title">Einnahmen & Ausgaben</h2>
+            <h2 class="section-title">Verlauf</h2>
             <div class="segmented sm fin-range">
               <button type="button" class="${st.range === 6 ? 'active' : ''}" data-act="range" data-v="6">6 M</button>
               <button type="button" class="${st.range === 12 ? 'active' : ''}" data-act="range" data-v="12">12 M</button>
@@ -1331,13 +1668,80 @@ export default {
             ${flowBarsHtml(months, st.month)}
             <div class="fin-legend">
               <span><i class="fin-dot in"></i>Einnahmen</span>
-              <span><i class="fin-dot out"></i>Ausgaben</span>
+              <span><i class="fin-dot" style="background:${COL.fix}"></i>Fixkosten</span>
+              <span><i class="fin-dot" style="background:${COL.vari}"></i>Variabel</span>
             </div>
-            <div class="fin-flow-stats">
-              <div><span class="fin-fs-label">Ø Einnahmen</span><span class="fin-fs-value num">${esc(eur(avgInc, { round: true }))}</span></div>
-              <div><span class="fin-fs-label">Ø Ausgaben</span><span class="fin-fs-value num">${esc(eur(avgExp, { round: true }))}</span></div>
-              <div><span class="fin-fs-label">Sparquote</span><span class="fin-fs-value num ${rate !== null && rate < 0 ? 'neg' : ''}">${rate === null ? '–' : esc(pctText(Math.round(rate)))}</span></div>
-            </div>
+            ${partial ? `<p class="fin-note">Vor ${esc(fmtDate(data.start, 'month'))} fehlen Umsätze eines Kontos. Diese Monate zählen nicht in den Schnitt.</p>` : ''}
+          </div>
+        </section>`;
+    };
+
+    /** Ausgaben im Laufe des Monats, verglichen mit dem Schnitt der vollen Monate. */
+    const raceSection = () => {
+      const isCurrent = st.month === startOfMonth(today);
+      const all = cumulative(data.txs, st.month);
+      const days = all.length;
+      const cur = isCurrent ? all.slice(0, Number(today.slice(8, 10))) : all;
+      if (!cur.length || !(cur[cur.length - 1] > 0)) return '';
+      const others = data.months.filter((m) => m !== st.month).map((m) => cumulative(data.txs, m));
+      const base = others.length ? all.map((_, i) => others.reduce((s, c) => s + c[Math.min(i, c.length - 1)], 0) / others.length) : [];
+      const now = cur[cur.length - 1];
+      const diff = base.length ? round2(now - base[cur.length - 1]) : null;
+      return `
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">Ausgaben im ${esc(monthName(st.month))}</h2></div>
+          <div class="card pad">
+            ${racePathHtml(cur, base, days)}
+            <div class="fin-legend"><span><i class="fin-dot" style="background:${COL.vari}"></i>${esc(monthName(st.month))}</span>${base.length ? '<span><i class="fin-dot dash"></i>Normaler Monat</span>' : ''}</div>
+            ${diff === null ? '' : `<p class="fin-note">${esc(Math.abs(diff) < 5 ? 'Du liegst genau im Schnitt.' : `${isCurrent ? 'Bis heute' : 'Am Monatsende'} ${eur(Math.abs(diff), { round: true })} ${diff > 0 ? 'mehr' : 'weniger'} als sonst.`)}</p>`}
+          </div>
+        </section>`;
+    };
+
+    /** Kategorien × Monate: je kräftiger das Feld, desto mehr Geld im Vergleich zum teuersten Monat dieser Kategorie. */
+    const heatSection = () => {
+      const months = [];
+      for (let i = 5; i >= 0; i--) months.push(addMonths(st.month, -i));
+      const per = months.map((m) => periodStats(data.txs, m, endOfMonth(m)).byCat);
+      const cats = [...new Set(per.flatMap((p) => [...p.keys()]))]
+        .map((id) => ({ id, cat: categoryById(id), vals: per.map((p) => Math.max(0, p.get(id) || 0)) }))
+        .map((c) => ({ ...c, sum: c.vals.reduce((a, b) => a + b, 0) })).filter((c) => c.sum > 0).sort((a, b) => b.sum - a.sum).slice(0, 10);
+      if (cats.length < 2 || per.filter((p) => p.size).length < 2) return '';
+      return `
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">Kategorien im Vergleich</h2></div>
+          <div class="card pad fin-heat">
+            <div class="fin-heat-row head"><span></span>${months.map((m) => `<span>${esc(monthShort(m))}</span>`).join('')}</div>
+            ${cats.map((c) => {
+              const max = Math.max(...c.vals, 1);
+              return `<button type="button" class="fin-heat-row" data-act="open-cat" data-cat="${esc(c.id)}"><span class="ellipsis">${esc(c.cat.label.split(' & ')[0])}</span>${c.vals.map((v) =>
+                `<span class="num" style="background:color-mix(in srgb, ${safeColor(c.cat.color)} ${v > 0 ? Math.round(14 + (v / max) * 56) : 0}%, transparent)">${v > 0 ? Math.round(v).toLocaleString('de-DE') : ''}</span>`).join('')}</button>`;
+            }).join('')}
+            <p class="fin-note">Beträge in Euro. Kräftige Farbe = teurer Monat für diese Kategorie.</p>
+          </div>
+        </section>`;
+    };
+
+    const weekdaySection = () => {
+      const from = data.months.length ? data.months[data.months.length - 1] : data.start;
+      if (!from) return '';
+      const sum = new Array(7).fill(0);
+      data.txs.forEach((t) => {
+        if (t.date < from || t.date > today || data.isFixed(t)) return;
+        const f = flowOf(t);
+        if (f && f.exp) sum[(parseISO(t.date).getDay() + 6) % 7] += f.exp;
+      });
+      const weeks = Math.max(1, daysBetween(from, today) / 7);
+      const vals = sum.map((v) => Math.max(0, round2(v / weeks)));
+      const max = Math.max(...vals);
+      if (!(max > 0) || weeks < 3) return '';
+      const names = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+      return `
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">Wann du Geld ausgibst</h2></div>
+          <div class="card pad">
+            ${barsChart({ data: vals.map((v, i) => ({ label: names[i], value: Math.round(v), highlight: v === max })), unit: '€', height: 120, color: COL.vari })}
+            <p class="fin-note">Variable Ausgaben im Schnitt pro Wochentag, nach Buchungstag. Die Bank bucht Einkäufe vom Wochenende oft erst am Montag.</p>
           </div>
         </section>`;
     };
@@ -1348,7 +1752,7 @@ export default {
       const daysLeft = isCurrent ? daysBetween(today, to) + 1 : 0;
       return budgets.map((b) => {
         const cat = categoryById(b.category);
-        const spent = round2(s.byCat.get(b.category) || 0);
+        const spent = isInvestCategory(b.category) ? Math.max(0, sums(data.txs, data.isFixed, from, to).inv) : round2(s.byCat.get(b.category) || 0);
         const limit = Math.max(0, b.monthly);
         const pct = limit > 0 ? (spent / limit) * 100 : 0;
         const over = spent > limit;
@@ -1386,23 +1790,37 @@ export default {
         </section>`;
     };
 
-    const recurringSection = () => {
-      const ignored = Array.isArray(data.settings.finRecurringIgnore) ? data.settings.finRecurringIgnore : [];
-      const rec = detectRecurring(data.txs, today, ignored);
-      const total = rec.reduce((a, r) => a + r.monthly, 0);
+    const fixedItems = () => fixedList(data.txs, data.isFixed, data.months, txTitle);
+
+    const fixedRow = (f) => {
+      const cat = categoryById(f.category);
+      return `
+        <button type="button" class="list-item" data-act="open-fixed" data-key="${esc(f.key)}">
+          ${catIcon(cat)}
+          <span class="li-main"><span class="li-title">${esc(f.name)}</span><span class="li-sub">${esc(cat.label)} · zuletzt ${esc(eur(f.amount))} am ${esc(fmtDate(f.last, 'short'))}</span></span>
+          <span class="li-end fin-amt num">${esc(eur(f.monthly, { round: f.monthly >= 100 }))}</span>
+        </button>`;
+    };
+
+    const fixedSection = () => {
+      const list = fixedItems();
+      if (!data.avg) {
+        return `
+          <section class="section">
+            <div class="section-head"><h2 class="section-title">Fixkosten</h2></div>
+            <div class="card pad fin-muted-card">Sobald ein ganzer Monat importiert ist, siehst du hier deine Fixkosten.</div>
+          </section>`;
+      }
       return `
         <section class="section">
-          <div class="section-head">
-            <h2 class="section-title">Abos & Verträge</h2>
-            ${rec.length ? '<button type="button" data-act="recurring">Alle</button>' : ''}
-          </div>
-          ${rec.length ? `
+          <div class="section-head"><h2 class="section-title">Fixkosten</h2>${list.length ? '<button type="button" data-act="fixed">Alle</button>' : ''}</div>
+          ${list.length ? `
             <div class="card pad fin-rec-head">
-              <div class="fin-rec-total"><span class="num">${esc(eur(total))}</span><span class="fin-rec-unit">pro Monat</span></div>
-              <div class="fin-rec-sub">${plural(rec.length, 'wiederkehrende Zahlung', 'wiederkehrende Zahlungen')} · ${esc(eur(total * 12, { round: true }))} im Jahr</div>
+              <div class="fin-rec-total"><span class="num">${esc(eur(data.avg.fix))}</span><span class="fin-rec-unit">pro Monat</span></div>
+              <div class="fin-rec-sub">${esc(`${eur(data.avg.fix * 12, { round: true })} im Jahr`)}</div>
             </div>
-            <div class="list mt-2">${rec.slice(0, 5).map(recRow).join('')}</div>`
-          : `<div class="card pad fin-muted-card">Noch keine Abos erkannt. Dafür braucht es Buchungen aus mindestens zwei Monaten – je mehr du importierst, desto besser.</div>`}
+            <div class="list mt-2">${list.slice(0, 5).map(fixedRow).join('')}</div>`
+          : '<div class="card pad fin-muted-card">Keine Fixkosten erkannt. In jeder Buchung kannst du „Fixkosten“ einschalten.</div>'}
         </section>`;
     };
 
@@ -1478,12 +1896,17 @@ export default {
 
     const overviewHtml = () => `
       ${monthNav()}
+      ${askCard()}
       ${heroHtml()}
-      ${categorySection()}
+      ${avgSection()}
       ${flowSection()}
-      ${budgetSection()}
-      ${recurringSection()}
+      ${categorySection()}
+      ${raceSection()}
+      ${fixedSection()}
+      ${heatSection()}
+      ${weekdaySection()}
       ${merchantSection()}
+      ${budgetSection()}
       ${data.accounts.some((a) => !a.archived) ? `<section class="section"><div class="section-head"><h2 class="section-title">Kontostand & Vermögen</h2></div>${wealthCard({ link: true })}</section>` : ''}
       <div class="fin-privacy mt-4">${ic('lock', 16)}<span>Deine Finanzdaten bleiben nur auf diesem Gerät.</span></div>`;
 
@@ -1643,7 +2066,7 @@ export default {
         <section class="section">
           <div class="section-head"><h2 class="section-title">Verwalten</h2></div>
           <div class="list">
-            <button type="button" class="list-item" data-act="import"><span class="li-icon">${ic('upload', 18)}</span><span class="li-main"><span class="li-title">CSV importieren</span><span class="li-sub">Umsätze aus dem Online-Banking</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
+            <button type="button" class="list-item" data-act="import"><span class="li-icon">${ic('upload', 18)}</span><span class="li-main"><span class="li-title">Umsätze importieren</span><span class="li-sub">PDF oder CSV der Bank, Trade Republic</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
             <button type="button" class="list-item" data-act="budgets"><span class="li-icon">${ic('target', 18)}</span><span class="li-main"><span class="li-title">Budgets</span><span class="li-sub">${data.budgets.length ? plural(data.budgets.length, 'Budget', 'Budgets') : 'Noch keine'}</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
             <button type="button" class="list-item" data-act="rules"><span class="li-icon">${ic('tag', 18)}</span><span class="li-main"><span class="li-title">Kategorie-Regeln</span><span class="li-sub">${data.rules.length ? plural(data.rules.length, 'Regel', 'Regeln') : 'Entstehen, wenn du Kategorien änderst'}</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
             <button type="button" class="list-item" data-act="recurring"><span class="li-icon">${ic('repeat', 18)}</span><span class="li-main"><span class="li-title">Abos & Verträge</span><span class="li-sub">${ignored ? `${ignored} ausgeblendet` : 'Automatisch erkannt'}</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
@@ -1665,7 +2088,7 @@ export default {
         data.txs.forEach((t) => {
           if (t.date < a || t.date > b || !inCat(t)) return;
           const f = flowOf(t);
-          if (f) s += income ? f.inc : f.exp;
+          if (f) s += income ? f.inc : isInvestCategory(catId) ? f.inv : f.exp;
         });
         return round2(s);
       };
@@ -1689,7 +2112,7 @@ export default {
             <div class="fin-cat-hero-top">
               <span class="fin-catopt-ic lg" style="--fc:${safeColor(cat.color)}">${ic(cat.icon, 24)}</span>
               <div>
-                <div class="fin-hero-label">${income ? 'Einnahmen' : 'Ausgaben'} ${esc(monthName(st.month))}</div>
+                <div class="fin-hero-label">${income ? 'Einnahmen' : isInvestCategory(catId) ? 'Investiert im' : 'Ausgaben'} ${esc(monthName(st.month))}</div>
                 <div class="fin-wealth-value num">${esc(eur(total))}</div>
                 ${avg > 0 ? `<div class="fin-kpi-delta">Ø ${esc(eur(avg, { round: true }))} in den 5 Monaten davor</div>` : ''}
               </div>
@@ -1754,7 +2177,7 @@ export default {
             ${depot}
             ${chart}
             <button type="button" class="btn primary block mt-3" data-act="add-snapshot" data-id="${esc(a.id)}">${ic('refresh', 18)} ${isDepot ? 'Wert aktualisieren' : 'Kontostand aktualisieren'}</button>
-            <button type="button" class="btn block mt-2" data-act="import-into" data-id="${esc(a.id)}">${ic('upload', 18)} CSV in dieses Konto importieren</button>
+            <button type="button" class="btn block mt-2" data-act="import-into" data-id="${esc(a.id)}">${ic('upload', 18)} Umsätze in dieses Konto importieren</button>
           </div>
           ${snaps.length ? `
             <section class="section">
@@ -1769,6 +2192,51 @@ export default {
             ${txs.length ? groupedList(txs, 20, { showAccount: false }) : `<div class="card pad fin-muted-card">Noch keine Buchungen in diesem Konto.</div>`}
           </section>
         </div>`;
+    };
+
+    /* ---------- Detail: Fixkosten ---------- */
+    const fixedDetailHtml = () => {
+      const list = fixedItems();
+      const total = list.reduce((a, f) => a + f.monthly, 0);
+      const byCat = new Map();
+      list.forEach((f) => byCat.set(f.category, (byCat.get(f.category) || 0) + f.monthly));
+      const items = [...byCat.entries()].sort((a, b) => b[1] - a[1]).map(([id, v]) => ({ id: '', label: categoryById(id).label, value: v, color: categoryById(id).color }));
+      return `
+        ${detailHeader('Zurück', 'Fixkosten')}
+        <div class="view-body">
+          ${list.length ? `
+            <div class="card pad fin-donut-card">
+              ${donutHtml(items, total, eur(total), 'pro Monat')}
+              <div class="fin-legend">${items.map((i) => `<span><i class="fin-dot" style="background:${safeColor(i.color)}"></i>${esc(i.label)}</span>`).join('')}</div>
+            </div>
+            <div class="list mt-3">${list.map(fixedRow).join('')}</div>
+            <p class="fin-note">Schnitt aus ${plural(data.months.length, 'vollen Monat', 'vollen Monaten')}. Fix sind Miete, Strom, Handy, Versicherungen und alles, was regelmäßig in ähnlicher Höhe abgeht. Tippe auf einen Eintrag, um ihn umzustellen.</p>`
+          : '<div class="card pad fin-muted-card">Keine Fixkosten erkannt.</div>'}
+          <button type="button" class="btn block mt-3" data-act="recurring">${ic('repeat', 18)} Abos & Verträge mit nächstem Termin</button>
+        </div>`;
+    };
+
+    const openFixed = async (key) => {
+      const f = fixedItems().find((x) => x.key === key);
+      if (!f) return;
+      const choice = await actionSheet({
+        title: f.name,
+        actions: [
+          { label: 'Buchungen ansehen', value: 'show', icon: ic('list', 18) },
+          { label: 'Zählt nicht zu den Fixkosten', value: 'vari', icon: ic('x', 18), sub: 'Alle Zahlungen an diesen Händler gelten dann als variabel' }
+        ]
+      });
+      if (choice === 'vari') {
+        const prev = data.settings.finFixed || {};
+        setFixed(key, false);
+        toast(`${f.name} zählt jetzt als variabel`, { actionText: 'Rückgängig', onAction: () => store.setSetting('finFixed', prev) });
+      } else if (choice === 'show') showTxs(f.name);
+    };
+
+    const showTxs = (q) => {
+      Object.assign(st, { detail: null, tab: 'transactions', q, ftype: 'all', facc: '', fcat: '', limit: PAGE });
+      render();
+      scrollTop(0);
     };
 
     /* ---------- Detail: Abos ---------- */
@@ -1843,6 +2311,8 @@ export default {
     const render = () => {
       if (!alive) return;
       frame = 0;
+      if (st.tab === 'depot' && !st.detail && depot) return;   // das Depot zeichnet sich selbst
+      if (depot) { depot(); depot = null; }
       data = loadData();
       const active = document.activeElement;
       const searchFocused = active && active.matches && active.matches('[data-filter="q"]') && root.contains(active);
@@ -1851,6 +2321,7 @@ export default {
         if (st.detail.type === 'category') html = categoryDetailHtml(st.detail.id);
         else if (st.detail.type === 'account') html = accountDetailHtml(st.detail.id);
         else if (st.detail.type === 'recurring') html = recurringDetailHtml();
+        else if (st.detail.type === 'fixed') html = fixedDetailHtml();
         else if (st.detail.type === 'rules') html = rulesDetailHtml();
         else if (st.detail.type === 'budgets') html = budgetsDetailHtml();
         if (html) { root.innerHTML = html; return; }
@@ -1861,6 +2332,11 @@ export default {
         return;
       }
       let body = '';
+      if (st.tab === 'depot') {
+        root.innerHTML = `${mainHeader()}<div class="view-body">${tabsHtml()}<div class="fin-tabbody"></div></div>`;
+        depot = mountDepot(root.querySelector('.fin-tabbody'), { onImport: () => startImport() });
+        return;
+      }
       if (st.tab === 'transactions') body = transactionsHtml();
       else if (st.tab === 'accounts') body = accountsHtml();
       else body = overviewHtml();
@@ -1892,15 +2368,19 @@ export default {
       scrollTop(st.backScroll);
     };
 
-    const startImport = (presetAccountId = '') => {
+    const startImport = async (presetAccountId = '') => {
+      await repairCents();
+      if (!alive) return;
       openImportSheet({
         presetAccountId,
-        onDone: ({ latest }) => {
+        onDone: ({ latest, depot: toDepot }) => {
+          const undos = [linkTransfers(), rememberDepot()];
           st.detail = null;
-          st.tab = 'overview';
+          st.tab = toDepot ? 'depot' : 'overview';
           if (latest) st.month = startOfMonth(latest);
           schedule();
           scrollTop(0);
+          return () => undos.forEach((u) => u());
         }
       });
     };
@@ -1968,16 +2448,18 @@ export default {
         toast(a.archived ? 'Konto wieder aktiv' : 'Konto archiviert');
       } else if (choice === 'delete') {
         const snapCount = (data.snapsByAcc.get(id) || []).length;
+        const tradeCount = (data.trades.get(id) || []).length;
         const ok = await confirmDialog({
           title: `„${a.name}“ löschen?`,
-          message: txCount || snapCount
-            ? `Dabei werden auch ${[txCount ? plural(txCount, 'Buchung', 'Buchungen') : '', snapCount ? plural(snapCount, 'Kontostand', 'Kontostände') : ''].filter(Boolean).join(' und ')} gelöscht.`
+          message: txCount || snapCount || tradeCount
+            ? `Dabei werden auch ${[txCount ? plural(txCount, 'Buchung', 'Buchungen') : '', snapCount ? plural(snapCount, 'Kontostand', 'Kontostände') : '', tradeCount ? plural(tradeCount, 'Depot-Eintrag', 'Depot-Einträge') : ''].filter(Boolean).join(', ')} gelöscht.`
             : 'Das Konto wird entfernt.',
           confirmText: 'Löschen',
           danger: true
         });
         if (!ok) return;
         const remTx = store.removeMany('transactions', store.where('transactions', (t) => t.accountId === id).map((t) => t.id));
+        const remTrades = store.removeMany('finTrades', store.where('finTrades', (t) => t.accountId === id).map((t) => t.id));
         const remSnaps = store.removeMany('finSnapshots', store.where('finSnapshots', (s) => s.accountId === id).map((s) => s.id));
         const remAcc = store.remove('finAccounts', id);
         st.detail = null;
@@ -1991,6 +2473,7 @@ export default {
             if (remAcc) store.restore('finAccounts', remAcc);
             if (remTx.length) store.restoreMany('transactions', remTx);
             if (remSnaps.length) store.restoreMany('finSnapshots', remSnaps);
+            if (remTrades.length) store.restoreMany('finTrades', remTrades);
           }
         });
       }
@@ -2062,6 +2545,15 @@ export default {
           break;
         case 'recurring':
           openDetail({ type: 'recurring' });
+          break;
+        case 'fixed':
+          openDetail({ type: 'fixed' });
+          break;
+        case 'open-fixed':
+          openFixed(el.dataset.key);
+          break;
+        case 'ask':
+          openAskSheet();
           break;
         case 'rules':
           openDetail({ type: 'rules' });
@@ -2208,11 +2700,13 @@ export default {
 
     const unsubs = COLLS.map((c) => store.subscribe(c, schedule));
 
+    repairImports();
     render();
     if (getParam(params, 'import') === '1') startImport();
 
     return () => {
       alive = false;
+      if (depot) depot();
       if (frame) cancelAnimationFrame(frame);
       debouncedList.cancel();
       unsubs.forEach((u) => u());

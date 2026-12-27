@@ -1353,6 +1353,248 @@
   color: var(--text-2);
 }
 
+/* ---------- V4: Übersicht mit Fixkosten, variabel, übrig ---------- */
+.v-finance .fin-tabs > button { flex: 1 1 auto; padding: 0 6px; }
+
+@media (max-width: 360px) {
+  .v-finance .fin-tabs > button { padding: 0 3px; font-size: 12.5px; }
+}
+
+.v-finance .fin-head-note {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.v-finance .fin-askcard {
+  align-items: center;
+  margin: 12px 0;
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.v-finance .fin-askcard > span:nth-child(2) { flex: 1 1 auto; }
+
+.v-finance .fin-split {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  margin-top: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--track);
+}
+
+.v-finance .fin-split > span { min-width: 3px; }
+
+.v-finance .fin-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.v-finance .fin-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+}
+
+.v-finance .fin-tile-l {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.v-finance .fin-tile-l > i {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.v-finance .fin-tile-v {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.v-finance .fin-tile-v.pos,
+.v-finance .fin-pos-v > .fin-pos,
+.v-finance .li-sub > .fin-pos { color: var(--success); }
+
+.v-finance .fin-tile-v.neg,
+.v-finance .li-sub > .fin-neg { color: var(--danger); }
+
+.v-finance .fin-tile-a {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.v-finance .fin-avg {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  font-size: 14px;
+}
+
+.v-finance .fin-avg-l { color: var(--text-2); }
+.v-finance .fin-avg.strong .fin-avg-l,
+.v-finance .fin-avg.strong .fin-avg-v { font-weight: 700; color: var(--text); }
+.v-finance .fin-avg-v { text-align: right; font-weight: 600; white-space: nowrap; }
+
+.v-finance .fin-avg-b {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.v-finance .fin-avg-b > span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+}
+
+/* Verlauf: neben den Einnahmen ein gestapelter Balken aus Fixkosten (unten) und variabel (oben) */
+.v-finance .fin-bstack {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: min(12px, 38%);
+  border-radius: 4px 4px 2px 2px;
+  overflow: hidden;
+}
+
+.v-finance .fin-bcol:not(.active) .fin-bstack { opacity: 0.55; }
+
+.v-finance .fin-legend { flex-wrap: wrap; row-gap: 4px; }
+
+.v-finance .fin-dot.dash {
+  height: 0;
+  border-radius: 0;
+  border-top: 2px dashed var(--text-3);
+  background: none;
+}
+
+/* Ausgaben im Monatsverlauf */
+.v-finance .fin-race svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.v-finance .fin-race path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.v-finance .fin-race .fin-race-grid { stroke: var(--border); stroke-width: 1; }
+.v-finance .fin-race .fin-race-base { stroke: var(--text-3); stroke-width: 2; stroke-dasharray: 5 5; }
+.v-finance .fin-race .fin-race-cur { stroke: #ff9f0a; stroke-width: 3; }
+.v-finance .fin-race .fin-race-fill { fill: rgba(255, 159, 10, 0.14); stroke: none; }
+.v-finance .fin-race .fin-race-dot { fill: #ff9f0a; stroke: var(--card); stroke-width: 2; }
+
+.v-finance .fin-race-x {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* Kategorien × Monate */
+.v-finance .fin-heat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) repeat(6, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
+  width: 100%;
+  margin-top: 3px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--text);
+}
+
+.v-finance .fin-heat-row > span:first-child {
+  padding-right: 4px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.v-finance .fin-heat-row > span:not(:first-child) {
+  padding: 7px 0;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.v-finance .fin-heat-row.head { color: var(--text-3); }
+.v-finance .fin-heat-row.head > span { padding: 0; }
+
+/* Buchung: Fixkosten-Schalter */
+.v-finance .fin-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+}
+
+.v-finance .fin-opt-main { display: flex; flex-direction: column; font-size: 15px; }
+.v-finance .fin-opt-main > span { font-size: 13px; color: var(--text-2); }
+
+/* Zuordnen */
+.v-finance .fin-ask-bar { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.v-finance .fin-ask-bar > span { display: block; height: 100%; background: var(--accent); }
+.v-finance .fin-ask-count { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+.v-finance .fin-ask-name { margin-top: 2px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.v-finance .fin-ask-sum { font-size: 14px; color: var(--text-2); }
+
+.v-finance .fin-ask-items {
+  margin: 12px 0 16px;
+  padding: 4px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  font-size: 13px;
+}
+
+.v-finance .fin-ask-items > div { display: flex; gap: 10px; padding: 7px 0; }
+.v-finance .fin-ask-items > div + div { border-top: 1px solid var(--border); }
+.v-finance .fin-ask-items > div > span:first-child { flex-shrink: 0; color: var(--text-2); }
+.v-finance .fin-ask-items > div > .ellipsis { flex: 1 1 auto; min-width: 0; color: var(--text-2); }
+.v-finance .fin-ask-items b { flex-shrink: 0; }
+
+/* Depot */
+.v-finance .fin-live {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.v-finance .fin-live > span { display: inline-flex; align-items: center; gap: 8px; }
+.v-finance .fin-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+.v-finance .fin-live-dot.off { background: var(--text-3); }
+.v-finance .fin-livecard { margin-top: 12px; }
+.v-finance .fin-livecard .btn { margin-top: 12px; }
+.v-finance .fin-pos-c { flex-shrink: 0; width: 6px; height: 34px; border-radius: 3px; }
+
+.v-finance .fin-pos .fin-pos-v {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-size: 13px;
+}
+
+.v-finance .fin-pos-v > b { font-size: 15px; color: var(--text); }
+
 /* ---------- Kleine Bildschirme (375 px) ---------- */
 @media (max-width: 380px) {
   .v-finance .fin-hero-value {

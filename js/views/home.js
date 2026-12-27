@@ -437,7 +437,7 @@ function nextTraining({ s, today, finished, plans, weekdays, workoutIds }) {
 function expenseOf(t) {
   if (!t || !isValidISO(t.date) || isTransferCategory(String(t.category || '').trim())) return 0;
   const a = n(t.amount);
-  if (isIncomeCategory(t.category)) return 0;
+  if (isIncomeCategory(t.category) || t.category === 'savings') return 0;   // Investieren ist keine Ausgabe
   if (isExpenseCategory(t.category)) return -a;
   return a < 0 ? -a : 0;
 }
@@ -468,7 +468,8 @@ function financeModel(today) {
     const total = budgets.reduce((a, b) => a + n(b.monthly), 0);
     const used = expenses
       .filter((t) => t.date >= monthFrom && t.date <= monthTo && cats.has(String(t.category || '').trim()))
-      .reduce((a, t) => a + expenseOf(t), 0);
+      .reduce((a, t) => a + expenseOf(t), 0)
+      + (cats.has('savings') ? all.filter((t) => t.category === 'savings' && t.date >= monthFrom && t.date <= monthTo).reduce((a, t) => a - n(t.amount), 0) : 0);
     budget = { total, used: Math.max(0, Math.round(used * 100) / 100) };
   }
   return { spent, prevSame, prevTotal, count, budget, monthLabel: fmtDate(today, 'month').split(' ')[0] };
