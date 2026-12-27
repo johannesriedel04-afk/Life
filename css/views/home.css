@@ -556,7 +556,7 @@
   margin: 10px 4px 0;
 }
 
-/* ---------- Deadlines (rot = heute/überfällig, gelb = morgen) ---------- */
+/* ---------- Deadlines (rot = heute/überfällig, gelb = morgen, dringende Termine ab 3 Tage vorher) ---------- */
 .v-home {
   --hm-yellow: #ffd60a;
   --hm-yellow-soft: rgba(255, 214, 10, 0.13);

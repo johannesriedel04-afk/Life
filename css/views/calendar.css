@@ -215,7 +215,7 @@
   font-weight: 700;
 }
 
-/* Klausur-Tage: rot markiert */
+/* Klausur-Tage und Tage mit dringenden Terminen: rot markiert (JS: isHot, lookCat) */
 .v-calendar .cal-md.exam {
   background: color-mix(in srgb, var(--cat-exam) 9%, transparent);
 }
@@ -1333,7 +1333,8 @@
 }
 
 .v-calendar .cal-form.is-bday .cal-end-field,
-.v-calendar .cal-form.is-bday .cal-allday-field {
+.v-calendar .cal-form.is-bday .cal-allday-field,
+.v-calendar .cal-form.is-special .cal-urgent-field {
   display: none;
 }
 

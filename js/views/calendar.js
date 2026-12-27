@@ -192,11 +192,22 @@ function normEvent(e) {
     allDay,
     repeat: REPEATS.includes(e.repeat) ? e.repeat : 'none',
     until: isValidISO(e.until) ? e.until : '',
+    urgent: Boolean(e.urgent) && !SPECIAL_CATS.includes(e.cat),
     location: String(e.location ?? ''),
     note: String(e.note ?? ''),
     exceptions: Array.isArray(e.exceptions) ? e.exceptions.filter(isValidISO) : [],
     birthYear: Number.isInteger(by) && by >= 1900 && by <= 2200 ? by : null
   };
+}
+
+/** Dringende Termine sehen im Kalender aus wie Klausuren: rot. */
+function isHot(it) {
+  return it.cat === 'exam' || Boolean(it.urgent);
+}
+
+/** Kategorie, nach der sich die Farbe richtet (data-cat). */
+function lookCat(it) {
+  return isHot(it) ? 'exam' : it.cat;
 }
 
 function compareOcc(a, b) {
@@ -752,6 +763,7 @@ function layoutLanes(days, items, maxLanes) {
   });
   const list = Array.from(groups.values()).map((g) => ({ ...g, len: g.c1 - g.c0 + 1, multi: g.it._multi ? 1 : 0 }));
   list.sort((a, b) => ((b.it._holiday ? 1 : 0) - (a.it._holiday ? 1 : 0))   // Feiertage nie hinter „+n“ verstecken
+    || ((isHot(b.it) ? 1 : 0) - (isHot(a.it) ? 1 : 0))                      // Klausuren und Dringendes auch nicht
     || (b.multi - a.multi)
     || (a.c0 - b.c0)
     || (b.len - a.len)
@@ -923,6 +935,7 @@ function openEventSheet(opts = {}) {
     allDay: series ? series.allDay : (typeof preset.allDay === 'boolean' ? preset.allDay : cat0 === 'birthday'),
     repeat: series ? series.repeat : (REPEATS.includes(preset.repeat) ? preset.repeat : (cat0 === 'birthday' ? 'yearly' : 'none')),
     autoYearly: isNew && cat0 === 'birthday' && !REPEATS.includes(preset.repeat),
+    urgent: Boolean(series && series.urgent),
     endTouched: !isNew
   };
   const start0 = series && !series.allDay ? series.start : startDefault;
@@ -933,13 +946,14 @@ function openEventSheet(opts = {}) {
   let lastDate = date0;
   const fid = `cal-f-${++formSeq}`;
   const isBday = () => st.cat === 'birthday';
+  const isSpecial = () => SPECIAL_CATS.includes(st.cat);   // ohne „Dringend“: Klausuren sind es schon
 
   const chips = CATEGORIES.map((c) => `
     <button type="button" class="chip${c.id === st.cat ? ' active' : ''}" data-cat="${c.id}" role="radio" aria-checked="${c.id === st.cat}">${esc(c.label)}</button>`).join('');
   const repBtn = (v, label) => `<button type="button" role="radio" data-repeat="${v}" class="${st.repeat === v ? 'active' : ''}" aria-checked="${st.repeat === v}">${label}</button>`;
 
   const body = `
-    <form class="cal-form${st.allDay ? ' is-allday' : ''}${isBday() ? ' is-bday' : ''}" novalidate autocomplete="off">
+    <form class="cal-form${st.allDay ? ' is-allday' : ''}${isBday() ? ' is-bday' : ''}${isSpecial() ? ' is-special' : ''}" novalidate autocomplete="off">
       <div class="field" data-f="title">
         <label for="${fid}-title" class="cal-title-label">${isBday() ? 'Name' : 'Titel'}</label>
         <input class="input" id="${fid}-title" name="title" type="text" maxlength="120" enterkeyhint="done"
@@ -954,6 +968,13 @@ function openEventSheet(opts = {}) {
           <button type="button" class="check${st.allDay ? ' on' : ''}" id="${fid}-allday" role="checkbox" aria-checked="${st.allDay}" data-f-act="allday"></button>
           <label for="${fid}-allday" class="grow">Ganztägig</label>
         </div>
+      </div>
+      <div class="field field-check cal-urgent-field">
+        <div class="hstack gap-2">
+          <button type="button" class="check${st.urgent ? ' on' : ''}" id="${fid}-urgent" role="checkbox" aria-checked="${st.urgent}" data-f-act="urgent"></button>
+          <label for="${fid}-urgent" class="grow">Dringend</label>
+        </div>
+        <div class="hint">Rot im Kalender und ab 3 Tage vorher oben auf Home.</div>
       </div>
       <div class="field" data-f="date">
         <label for="${fid}-date" class="cal-start-label">${isBday() ? 'Datum' : 'Beginn'}</label>
@@ -1039,6 +1060,7 @@ function openEventSheet(opts = {}) {
   };
   const syncCatUi = () => {
     form.classList.toggle('is-bday', isBday());
+    form.classList.toggle('is-special', isSpecial());
     form.querySelector('.cal-title-label').textContent = isBday() ? 'Name' : 'Titel';
     form.querySelector('.cal-start-label').textContent = isBday() ? 'Datum' : 'Beginn';
     $('title').placeholder = isBday() ? 'z. B. Anna' : (st.cat === 'exam' ? 'z. B. Analysis' : 'z. B. Analysis-Vorlesung');
@@ -1115,6 +1137,13 @@ function openEventSheet(opts = {}) {
       haptic();
       return;
     }
+    const urgentBtn = t.closest('[data-f-act="urgent"]');
+    if (urgentBtn) {
+      st.urgent = !st.urgent;
+      setChecked(urgentBtn, st.urgent);
+      haptic();
+      return;
+    }
     if (t.closest('[data-f-act="allday"]')) {
       st.allDay = !st.allDay;
       syncAllDayUi();
@@ -1162,6 +1191,7 @@ function openEventSheet(opts = {}) {
     return {
       title,
       cat: st.cat,
+      urgent: st.urgent && !isSpecial(),
       date: dateV,
       endDate: span > 0 ? endDateV : '',
       allDay: st.allDay,
@@ -1789,8 +1819,8 @@ function agendaItemHtml(it, today, nowMin) {
     ? `data-act="workout" data-wid="${esc(it.workoutId)}" data-id="${esc(it.id)}" data-date="${esc(it.date)}"`
     : `data-act="edit" data-id="${esc(it.id)}" data-date="${esc(it.date)}"`;
   return `
-    <button type="button" class="list-item tappable cal-ag${past ? ' past' : ''}${it.cat === 'exam' ? ' exam' : ''}" ${attrs}>
-      <span class="li-icon" data-cat="${esc(it.cat)}">${ic(workout ? 'dumbbell' : CAT[it.cat].icon)}</span>
+    <button type="button" class="list-item tappable cal-ag${past ? ' past' : ''}${isHot(it) ? ' exam' : ''}" ${attrs}>
+      <span class="li-icon" data-cat="${esc(lookCat(it))}">${ic(workout ? 'dumbbell' : CAT[it.cat].icon)}</span>
       <span class="li-main">
         <span class="li-title">${esc(displayTitle(it))}</span>
         <span class="li-sub">${esc(sub.join(' · '))}</span>
@@ -1828,7 +1858,10 @@ function dayAgendaHtml(day) {
       <div class="cal-ag-h">${ic('book-open', 14)}Lernplan</div>
       <div class="list">${study.map((s) => studyRowHtml(s)).join('')}</div>
     </div>` : '';
-  return `${holidayBannerHtml(day)}${examBanner}${evHtml}${stHtml}`;
+  const urgent = events.filter((e) => e.urgent);
+  const urgentBanner = urgent.length ? `
+    <div class="cal-ag-exam" data-cat="exam">${ic('alert-triangle', 18)}<span>${esc(`Dringend: ${urgent.map((x) => x.title + (x.allDay ? '' : ` · ${x._multi ? timeText(x) : `${x.start} Uhr`}`)).join(' · ')}`)}</span></div>` : '';
+  return `${holidayBannerHtml(day)}${examBanner}${urgentBanner}${evHtml}${stHtml}`;
 }
 
 function openDayAgenda(day, { onOpenDay } = {}) {
@@ -1967,11 +2000,11 @@ function blockHtml(x, hh, range, today, nowMin) {
 
   const firstNote = it.note ? it.note.split('\n').find((l) => l.trim()) || '' : '';
   const inner = `
-      <span class="cal-ev-t">${workout ? ic('dumbbell', 13, 'cal-ev-ic') : ''}${esc(title)}</span>
+      <span class="cal-ev-t">${workout ? ic('dumbbell', 13, 'cal-ev-ic') : it.urgent ? ic('alert-triangle', 13, 'cal-ev-ic') : ''}${esc(title)}</span>
       <span class="cal-ev-time">${esc(tText)}${it._occ ? ` ${ic('repeat', 11, 'cal-ev-rep')}` : ''}</span>
       ${it.location ? `<span class="cal-ev-meta">${ic('map-pin', 12)}<span>${esc(it.location)}</span></span>` : ''}
       ${firstNote ? `<span class="cal-ev-note">${esc(firstNote.slice(0, 140))}</span>` : ''}`;
-  return `<button type="button" class="${cls}" data-cat="${esc(it.cat)}" ${actAttrs(it)} style="${style}" aria-label="${esc(label)}">${inner}</button>`;
+  return `<button type="button" class="${cls}" data-cat="${esc(lookCat(it))}" ${actAttrs(it)} style="${style}" aria-label="${esc(label)}">${inner}</button>`;
 }
 
 function alldayBarHtml(p) {
@@ -1981,8 +2014,8 @@ function alldayBarHtml(p) {
   const cls = ['cal-ad', workout ? 'workout' : '', p.contL ? 'cont-l' : '', p.contR ? 'cont-r' : ''].filter(Boolean).join(' ');
   const style = `grid-column:${p.c0 + 2} / span ${p.len};grid-row:${p.lane + 1}`;
   const label = `${title}, ${it._multi ? multiRangeText(it) : 'ganztägig'}`;
-  const ico = workout ? ic('dumbbell', 11, 'cal-ev-ic') : it.cat === 'birthday' ? ic('cake', 11, 'cal-ev-ic') : it.cat === 'exam' ? ic('graduation-cap', 11, 'cal-ev-ic') : '';
-  return `<button type="button" class="${cls}" data-cat="${esc(it.cat)}" ${actAttrs(it)} style="${style}" aria-label="${esc(label)}">${ico}<span>${esc(title)}</span></button>`;
+  const ico = workout ? ic('dumbbell', 11, 'cal-ev-ic') : it.cat === 'birthday' ? ic('cake', 11, 'cal-ev-ic') : it.cat === 'exam' ? ic('graduation-cap', 11, 'cal-ev-ic') : it.urgent ? ic('alert-triangle', 11, 'cal-ev-ic') : '';
+  return `<button type="button" class="${cls}" data-cat="${esc(lookCat(it))}" ${actAttrs(it)} style="${style}" aria-label="${esc(label)}">${ico}<span>${esc(title)}</span></button>`;
 }
 
 function gridHtml(day, byDay, today) {
@@ -1995,7 +2028,7 @@ function gridHtml(day, byDay, today) {
   const bodyH = (range.hi - range.lo) * hh;
 
   const heads = `
-      <div class="cal-dh${isT ? ' today' : ''}${items.some((it) => it.cat === 'exam') ? ' exam' : ''}">
+      <div class="cal-dh${isT ? ' today' : ''}${items.some(isHot) ? ' exam' : ''}">
         <span class="cal-dh-wd">${esc(weekdayLong(day))}</span>
         <span class="cal-dh-n">${Number(day.slice(8, 10))}</span>
       </div>`;
@@ -2178,7 +2211,7 @@ function fillMonth(section, { ws, today, sel }) {
       const it = p.it;
       const bar = it.allDay || it._multi;
       const cls = ['cal-mb', bar ? 'bar' : 'ev', p.contL ? 'cont-l' : '', p.contR ? 'cont-r' : '', isWorkoutEv(it) ? 'workout' : ''].filter(Boolean).join(' ');
-      return `<span class="${cls}" data-cat="${esc(it.cat)}" style="grid-column:${p.c0 + 1} / span ${p.len};grid-row:${p.lane + 2}">${esc(displayTitle(it))}</span>`;
+      return `<span class="${cls}" data-cat="${esc(lookCat(it))}" style="grid-column:${p.c0 + 1} / span ${p.len};grid-row:${p.lane + 2}">${esc(displayTitle(it))}</span>`;
     }).join('');
     html += lay.hidden.map((n, c) => (n > 0 ? `<span class="cal-mmore" style="grid-column:${c + 1};grid-row:1">+${n}</span>` : '')).join('');
     days.forEach((d, c) => {
@@ -2196,7 +2229,7 @@ function fillMonth(section, { ws, today, sel }) {
       const d = btn.dataset.day;
       const items = byDay.get(d) || [];
       const sCount = (studyByDay.get(d) || []).length;
-      btn.classList.toggle('exam', items.some((it) => it.cat === 'exam'));
+      btn.classList.toggle('exam', items.some(isHot));
       btn.classList.toggle('has-ev', items.length > 0);
       const holiday = holidayOn(d);
       btn.classList.toggle('holiday', Boolean(holiday));

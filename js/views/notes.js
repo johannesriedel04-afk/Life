@@ -14,7 +14,7 @@ import {
 const LIST_ICONS = [
   'cart', 'check-square', 'list-checks', 'film', 'gift', 'note', 'star', 'heart', 'book', 'book-open',
   'graduation-cap', 'briefcase', 'calendar', 'home', 'dumbbell', 'food', 'shopping-bag', 'flag',
-  'bookmark', 'music', 'car', 'tag', 'list', 'sparkles', 'map-pin'
+  'bookmark', 'music', 'car', 'plane', 'perfume', 'tag', 'list', 'sparkles', 'map-pin'
 ];
 const ICON_LABELS = {
   cart: 'Einkaufswagen',
@@ -39,6 +39,8 @@ const ICON_LABELS = {
   bookmark: 'Lesezeichen',
   music: 'Musik',
   car: 'Auto',
+  plane: 'Flugzeug (Urlaub)',
+  perfume: 'Parfüm',
   tag: 'Etikett',
   list: 'Liste',
   sparkles: 'Funkeln',
@@ -587,30 +589,18 @@ function noteRowHTML(n, terms) {
   </button>`;
 }
 
+/** Liste in der Übersicht: Name, darunter eine Zeile mit Anzahl und den ersten Einträgen. */
 function listCardHTML(list, items) {
   const isNotes = list.kind === 'notes';
-  let preview = [];
-  let more = 0;
-  if (isNotes) {
-    const sorted = sortNotes(items);
-    preview = sorted.slice(0, PREVIEW_MAX).map((n) => noteTitle(n.text));
-    more = sorted.length - preview.length;
-  } else {
-    const open = sortOpen(items.filter((n) => !n.done), Boolean(list.sortDue));
-    preview = open.slice(0, PREVIEW_MAX).map((n) => n.text);
-    more = open.length - preview.length;
-  }
-  const rows = preview.map((p) => `<span class="nt-preview-row">${isNotes ? icon('note', { size: 14 }) : '<span class="nt-bullet" aria-hidden="true"></span>'}<span class="ellipsis">${esc(p)}</span></span>`).join('');
+  const top = isNotes ? sortNotes(items) : sortOpen(items.filter((n) => !n.done), Boolean(list.sortDue));
+  const preview = top.slice(0, PREVIEW_MAX).map((n) => (isNotes ? noteTitle(n.text) : n.text)).filter(Boolean).join(', ');
   return `<div class="card nt-lcard">
     <button type="button" class="nt-lcard-main" data-act="open-list" data-id="${esc(list.id)}">
-      <span class="nt-lcard-head">
-        <span class="li-icon nt-licon">${icon(list.icon)}</span>
-        <span class="nt-lcard-text">
-          <span class="nt-lcard-name">${esc(list.name)}</span>
-          <span class="nt-lcard-meta">${esc(listMeta(list, items))}</span>
-        </span>
+      <span class="li-icon nt-licon">${icon(list.icon)}</span>
+      <span class="nt-lcard-text">
+        <span class="nt-lcard-name">${esc(list.name)}</span>
+        <span class="nt-lcard-meta">${esc(listMeta(list, items))}${preview ? `<span class="nt-lcard-preview"> · ${esc(preview)}</span>` : ''}</span>
       </span>
-      ${rows ? `<span class="nt-preview">${rows}${more > 0 ? `<span class="nt-preview-more">+ ${more} weitere</span>` : ''}</span>` : ''}
     </button>
     <button type="button" class="icon-btn plain sm nt-lcard-more" data-act="list-menu" data-id="${esc(list.id)}" aria-label="Optionen für ${esc(list.name)}">${icon('more')}</button>
   </div>`;

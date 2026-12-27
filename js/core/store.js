@@ -3,7 +3,7 @@
 import { computeGoals, splitMacros } from './goals.js';
 import { compress, decompress } from './lz.js';
 
-export const APP_VERSION = '3.5.0';
+export const APP_VERSION = '3.6.0';
 export const SCHEMA_VERSION = 2;
 export const BACKUP_VERSION = 2;
 

@@ -19,6 +19,7 @@ const CATS = ['uni', 'work', 'free', 'sport', 'appt', 'other', 'birthday', 'exam
 const TODO_LIMIT = 4;
 const EVENT_LIMIT = 6;
 const BANNER_LIMIT = 3;
+const URGENT_DAYS = 3;            // dringende Termine: so viele Tage vorher gelb, am Tag selbst rot
 const EXAM_HORIZON = 7;           // Klausur-Countdown: so viele Tage im Voraus
 const CHECK_DELAY = 320;
 const MODULE_TIMEOUT = 300;       // danach mit Fallback rendern; die Module ersetzen ihn, sobald geladen
@@ -258,7 +259,7 @@ function eventsOn(iso, cal, nowMin) {
       id: item.id,
       date: iso,
       title: String(item.title ?? '').trim() || 'Ohne Titel',
-      cat: CATS.includes(item.cat) ? item.cat : 'other',
+      cat: isUrgent(item) ? 'exam' : CATS.includes(item.cat) ? item.cat : 'other',   // Farbe: dringend = rot wie Klausuren
       location: String(item.location ?? '').trim(),
       allDay,
       start,
@@ -284,6 +285,23 @@ function examsBetween(from, to, cal) {
     const base = cal && cal.eventsBetween ? safeList(cal.eventsBetween, from, to) : null;
     list = (base || fallbackEventsBetween(from, to)).filter((e) => e && e.cat === 'exam');
   }
+  return occurrences(list, from, to, 'Klausur');
+}
+
+function isUrgent(e) {
+  return Boolean(e && e.urgent) && e.cat !== 'exam' && e.cat !== 'birthday';
+}
+
+/** Dringende Termine im Zeitraum, je Vorkommen einmal. Was heute schon vorbei ist, fällt weg. */
+function urgentBetween(from, to, cal, nowMin) {
+  const list = (cal && cal.eventsBetween ? safeList(cal.eventsBetween, from, to) : null) || fallbackEventsBetween(from, to);
+  return occurrences(list.filter(isUrgent), from, to, 'Ohne Titel')
+    .filter((x) => x.date > from || x.endMin === null || x.endMin > nowMin)
+    .map((x) => ({ ...x, urgent: true }));
+}
+
+/** Vorkommen aus einer Terminliste, je eines (Datum = Beginn, bei laufenden mehrtägigen der erste Tag im Zeitraum). */
+function occurrences(list, from, to, noTitle) {
   const map = new Map();
   list.forEach((item) => {
     if (!item || !isValidISO(item.date || item._spanStart)) return;
@@ -291,11 +309,16 @@ function examsBetween(from, to, cal) {
     if (span.end < from || span.start > to) return;
     const key = `${item.id}|${span.start}`;
     if (map.has(key)) return;
+    const running = span.start < from;
+    const timed = !item.allDay && validTime(item.start);
+    const startMin = timed && !running ? timeToMin(item.start) : 0;
+    const endMin = validTime(item.end) && timeToMin(item.end) > startMin ? timeToMin(item.end) : startMin + 60;
     map.set(key, {
       id: item.id,
-      date: span.start < from ? from : span.start,
-      title: String(item.title ?? '').trim() || 'Klausur',
-      start: !item.allDay && validTime(item.start) ? item.start : '',
+      date: running ? from : span.start,
+      title: String(item.title ?? '').trim() || noTitle,
+      start: timed && !running ? item.start : '',
+      endMin: timed && span.end === (running ? from : span.start) ? endMin : null,   // Ende am selben Tag, sonst null
       location: String(item.location ?? '').trim()
     });
   });
@@ -502,6 +525,7 @@ function buildModel(cal, notesApi) {
   const todayEvents = eventsOn(today, cal, nowMin);
   const tomorrowEvents = eventsOn(tomorrow, cal, null);
   const exams = examsBetween(today, addDays(today, EXAM_HORIZON), cal);
+  const urgent = urgentBetween(today, addDays(today, URGENT_DAYS), cal, nowMin);
 
   // Notizen
   const lists = store.all('noteLists');
@@ -520,11 +544,13 @@ function buildModel(cal, notesApi) {
   const deadlines = {
     red: {
       todos: due.filter((x) => x.due <= today),
-      exams: exams.filter((x) => x.date === today)
+      exams: exams.filter((x) => x.date === today),
+      urgent: urgent.filter((x) => x.date === today)
     },
     yellow: {
       todos: due.filter((x) => x.due === tomorrow),
-      exams: exams.filter((x) => x.date === tomorrow)
+      exams: exams.filter((x) => x.date === tomorrow),
+      urgent: urgent.filter((x) => x.date > today)
     },
     soon: exams.filter((x) => x.date > tomorrow)
   };
@@ -658,12 +684,12 @@ function todoTitle(todos, today, tomorrow) {
   return `${count} ${word} heute fällig`;
 }
 
-function bannerTarget(todos, exams, m) {
+function bannerTarget(todos, events, m) {
   if (todos.length) {
     const ids = Array.from(new Set(todos.map((x) => x.listId).filter(Boolean)));
     return ids.length === 1 ? href('notes', { list: ids[0] }) : href('notes');
   }
-  return href('calendar', { date: exams.length ? exams[0].date : m.today });
+  return href('calendar', { date: events.length ? events[0].date : m.today });
 }
 
 /** 'Analysis' → 'Klausur: Analysis'; Titel mit „Klausur“/„Prüfung“ bleiben unverändert. */
@@ -671,14 +697,19 @@ function examLabel(title) {
   return /klausur|prüfung|pruefung|exam/i.test(title) ? title : `Klausur: ${title}`;
 }
 
-function examRowHtml(x, m, tone) {
-  const meta = [x.start ? `${x.start} Uhr` : '', x.location].filter(Boolean).join(' · ');
+/** 'heute' · 'morgen' · 'in 2 Tagen' */
+function whenText(date, m) {
+  const d = daysBetween(m.today, date);
+  return d <= 0 ? 'heute' : d === 1 ? 'morgen' : `in ${d} Tagen`;
+}
+
+function eventDueRowHtml(x, m) {
   return `
     <a class="hm-dl-row" href="${href('calendar', { date: x.date })}">
-      <span class="hm-dl-ico" aria-hidden="true">${ic('graduation-cap', 18)}</span>
+      <span class="hm-dl-ico" aria-hidden="true">${ic(x.urgent ? 'alert-triangle' : 'graduation-cap', 18)}</span>
       <span class="hm-dl-main">
-        <span class="hm-dl-text">${esc(examLabel(x.title))}</span>
-        <span class="hm-dl-meta">${esc([tone === 'red' ? 'heute' : 'morgen', meta].filter(Boolean).join(' · '))}</span>
+        <span class="hm-dl-text">${esc(x.urgent ? x.title : examLabel(x.title))}</span>
+        <span class="hm-dl-meta">${esc([whenText(x.date, m), x.start ? `${x.start} Uhr` : '', x.location].filter(Boolean).join(' · '))}</span>
       </span>
       ${ic('chevron-right', 16, 'hm-dl-chev')}
     </a>`;
@@ -696,33 +727,38 @@ function todoDueRowHtml(x, m) {
     </div>`;
 }
 
-function bannerHtml(tone, { todos, exams }, m) {
-  if (!todos.length && !exams.length) return '';
+function bannerHtml(tone, { todos, exams, urgent }, m) {
+  if (!todos.length && !exams.length && !urgent.length) return '';
+  const urgentText = plural(urgent.length, 'dringender Termin', 'dringende Termine');
   let title;
   if (todos.length) title = todoTitle(todos, m.today, m.tomorrow);
   else if (exams.length === 1) title = tone === 'red' ? 'Heute Klausur' : 'Morgen Klausur';
-  else title = `${exams.length} Klausuren ${tone === 'red' ? 'heute' : 'morgen'}`;
+  else if (exams.length) title = `${exams.length} Klausuren ${tone === 'red' ? 'heute' : 'morgen'}`;
+  else if (urgent.length === 1) title = `Dringend: ${whenText(urgent[0].date, m)}`;
+  else title = tone === 'red' ? `${urgentText} heute` : urgentText;
   if (todos.length && exams.length) title += ` · ${plural(exams.length, 'Klausur', 'Klausuren')}`;
+  if (urgent.length && (todos.length || exams.length)) title += ` · ${urgentText}`;
 
+  const events = [...exams, ...urgent];
   const rows = [
-    ...exams.map((x) => ({ kind: 'exam', x })),
+    ...events.map((x) => ({ kind: 'event', x })),
     ...todos.map((x) => ({ kind: 'todo', x }))
   ];
   const shown = rows.slice(0, BANNER_LIMIT);
   const more = rows.length - shown.length;
-  const target = bannerTarget(todos, exams, m);
+  const target = bannerTarget(todos, events, m);
 
   return `
-    <section class="hm-banner ${tone}" aria-label="${tone === 'red' ? 'Heute fällig' : 'Morgen fällig'}">
+    <section class="hm-banner ${tone}" aria-label="${tone === 'red' ? 'Heute fällig' : 'Bald fällig'}">
       <a class="hm-banner-head" href="${target}">
         <span class="hm-banner-ico" aria-hidden="true">${ic(tone === 'red' ? 'alert-triangle' : 'clock', 18)}</span>
         <span class="hm-banner-title">${esc(title)}</span>
         ${ic('chevron-right', 16, 'hm-dl-chev')}
       </a>
       <div class="hm-dl-list">
-        ${shown.map((r) => (r.kind === 'exam' ? examRowHtml(r.x, m, tone) : todoDueRowHtml(r.x, m))).join('')}
+        ${shown.map((r) => (r.kind === 'event' ? eventDueRowHtml(r.x, m) : todoDueRowHtml(r.x, m))).join('')}
       </div>
-      ${more > 0 ? `<a class="hm-banner-more" href="${target}">${esc(`+${more} weitere`)}</a>` : ''}
+      ${more > 0 ? `<a class="hm-banner-more" href="${rows[BANNER_LIMIT].kind === 'event' ? bannerTarget([], [rows[BANNER_LIMIT].x], m) : target}">${esc(`+${more} weitere`)}</a>` : ''}
     </section>`;
 }
 
@@ -1278,12 +1314,14 @@ function journalHtml() {
 }
 
 function pageHtml(m) {
+  // Dringende Termine sind oben angeheftet, sonst steht die Übersicht von heute zuerst.
+  const pinned = m.deadlines.red.urgent.length + m.deadlines.yellow.urgent.length > 0;
+  const top = pinned ? [deadlinesHtml(m), todayHtml(m)] : [todayHtml(m), deadlinesHtml(m)];
   return `
     ${headerHtml(m)}
     <div class="view-body">
       ${journalHtml()}
-      ${todayHtml(m)}
-      ${deadlinesHtml(m)}
+      ${top.join('')}
       ${runningHtml(m)}
       ${onboardingHtml(m)}
       ${nutritionHtml(m)}
