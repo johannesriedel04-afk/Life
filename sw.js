@@ -4,7 +4,7 @@
    app.js zeigt dann „Neue Version geladen“ mit „Neu laden“. Daten (localStorage/IndexedDB) bleiben unberührt.
    Open Food Facts & unpkg: network-first mit Laufzeit-Cache als Offline-Fallback. */
 
-const VERSION = 'life-v8';
+const VERSION = 'life-v9';
 const CACHE = VERSION;
 const RUNTIME = `${VERSION}-runtime`;
 const RUNTIME_MAX_ENTRIES = 150;
@@ -41,6 +41,7 @@ const APP_FILES = [
   'js/core/charts.js',
   'js/core/media.js',
   'js/core/goals.js',
+  'js/core/dishprice.js',
   'js/core/lz.js',
   'js/core/reorder.js',
   // Komponenten
@@ -54,6 +55,7 @@ const APP_FILES = [
   'js/data/supplements.js',
   'js/data/nutrition-ref.js',
   'js/data/drinks.js',
+  'js/data/prices.js',
   // Dienste
   'js/services/foodapi.js',
   'js/services/scanner.js',

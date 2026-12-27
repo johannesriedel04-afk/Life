@@ -1517,6 +1517,38 @@
   margin-top: -2px;
 }
 
+.v-food .fd-price {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.v-food .fd-price .fd-strong {
+  flex-shrink: 0;
+}
+
+.v-food .fd-price-in::placeholder {
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+/* „Nur speichern“ neben „Eintragen · 650 kcal“: der zweite Knopf braucht mehr Platz */
+.fd-dish-sheet .sheet-footer > [data-act="save-only"] {
+  flex: 0 0 auto;
+}
+
+.fd-dish-sheet .sheet-footer > [data-act="save-only"],
+.fd-dish-sheet .sheet-footer > [data-act="save-only"] + .btn {
+  padding-inline: 12px;
+}
+
+@media (max-width: 350px) {
+  .fd-dish-sheet .sheet-footer:has(> [data-act="save-only"]) { gap: 8px; padding-inline: 14px; }
+  .fd-dish-sheet .sheet-footer > [data-act="save-only"],
+  .fd-dish-sheet .sheet-footer > [data-act="save-only"] + .btn { padding-inline: 8px; font-size: var(--fs-sm); }
+}
+
 .v-food .fd-opts {
   padding: 4px 14px;
 }

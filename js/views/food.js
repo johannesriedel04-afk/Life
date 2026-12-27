@@ -14,6 +14,7 @@ import {
   todayISO, addDays, fmtDate, weekdayShort, weekdayLong, isValidISO, nowTime, timeToMin
 } from '../core/date.js';
 import { resolveGoals } from '../core/goals.js';
+import { estimatePrice, priceText, eurText } from '../core/dishprice.js';
 import { putImage, getImageURL, deleteImage, mediaSupported } from '../core/media.js';
 import {
   searchFoods, findFood, calcNutrition, ideasFor, findIdea, normalizeText, fitsDiet, sumNutrition, per100From
@@ -75,6 +76,7 @@ const BOOSTERS = [
 ];
 
 const MAX_GRAMS = 5000;
+const MAX_PRICE = 500;        // € pro Portion
 const OPT_KEYS = ['sugar', 'fiber', 'salt'];
 const OPEN_KEY = 'la.food.openMeals';
 const DAY_FOLD = 'day';       // Klappzustand der Tageszeile, liegt neben den Mahlzeiten unter OPEN_KEY
@@ -494,6 +496,18 @@ function recipeTotals(r) {
   return itemsTotals(recipeItems(r));
 }
 
+/** Preis eines Gerichts: der eigene (recipes.price, für 1×), sonst geschätzt aus den Zutaten. → { eur|null, own, missing } */
+function dishPrice(own, items, factor = 1) {
+  return num(own) > 0 ? { eur: num(own) * factor, own: true, missing: [] } : { ...estimatePrice(items), own: false };
+}
+
+/** „≈ 2,40 €“ geschätzt · „ab 2,40 €“, wenn Zutaten ohne Preis fehlen · „2,50 €“ selbst eingetragen · '' unbekannt */
+function dishPriceText(p) {
+  if (p.eur === null) return '';
+  if (p.own) return eurText(p.eur);
+  return p.missing.length ? priceText(p.eur).replace('≈', 'ab') : priceText(p.eur);
+}
+
 // ---------- Ideen, eigene Varianten & „Zuletzt gegessen“ ----------
 // Ein Gericht in recipes mit ideaId ist an eine Idee aus foods.js geknüpft. Weichen seine Zutaten ab,
 // ist es „Deine Variante“ und ersetzt in Vorschlägen und Detail die Originalwerte.
@@ -558,7 +572,7 @@ function addRecipe(data) {
   const { ideaId, ...rest } = data;
   const link = ideaId && !recipeForIdea(ideaId) ? { ideaId } : {};
   return store.add('recipes', {
-    rating: 0, photoId: '', note: '', timesCooked: 0, lastCooked: '', quick: false, fav: false, ...rest, ...link
+    rating: 0, photoId: '', note: '', price: null, timesCooked: 0, lastCooked: '', quick: false, fav: false, ...rest, ...link
   });
 }
 
@@ -588,7 +602,8 @@ export function ideaView(idea, recipe = null, kcalLeft = null) {
     saved: Boolean(own),
     fav: dishFav(recipe),
     quick: Boolean(recipe && recipe.quick),
-    rating: recipe ? num(recipe.rating) : 0
+    rating: recipe ? num(recipe.rating) : 0,
+    price: dishPriceText(dishPrice(recipe && recipe.price, variant ? own : idea.items))
   }, variant ? own : idea.items, variant ? itemsTotals(own) : idea.totals, kcalLeft);
 }
 
@@ -596,7 +611,8 @@ function recipeView(r, meal, kcalLeft) {
   const items = recipeItems(r);
   return dishView({
     kind: 'recipe', id: r.id, name: r.name || 'Gericht', meal: meal || '', time: 0, cheap: false,
-    variant: false, fav: dishFav(r), quick: Boolean(r.quick), rating: num(r.rating), timesCooked: num(r.timesCooked)
+    variant: false, fav: dishFav(r), quick: Boolean(r.quick), rating: num(r.rating), timesCooked: num(r.timesCooked),
+    price: dishPriceText(dishPrice(r.price, items))
   }, items, itemsTotals(items), kcalLeft);
 }
 
@@ -1045,14 +1061,15 @@ function suggestionRowHTML(v) {
     v.variant ? 'Deine Variante' : own ? 'Eigenes Gericht' : '',
     v.meal ? mealInfo(v.meal).label : '',
     v.time ? `${fmt.int(v.time)} Min.` : '',
-    v.variant || own || v.time ? '' : plural(v.count, 'Zutat', 'Zutaten')
+    v.variant || own || v.time ? '' : plural(v.count, 'Zutat', 'Zutaten'),
+    v.price
   ].filter(Boolean).map(esc);
   if (!v.fits) parts.push('<span class="fd-over">über Budget</span>');
   return `<button type="button" class="list-item tappable fd-idea" data-act="open-dish" data-kind="${v.kind}" data-id="${esc(v.id)}">
     <span class="li-icon">${icon(own ? 'chef-hat' : mealInfo(v.meal).icon, { size: 18 })}</span>
     <span class="li-main">
       <span class="li-title wrap">${dishBadgesHTML(v.fav, v.quick)}${esc(v.name)}</span>
-      <span class="li-sub">${v.rating ? `${starsHTML(v.rating)} · ` : ''}${parts.join(' · ')}</span>
+      <span class="li-sub wrap">${v.rating ? `${starsHTML(v.rating)} · ` : ''}${parts.join(' · ')}</span>
     </span>
     <span class="li-end fd-two-line">
       <span class="num fd-strong">${esc(fmt.kcal(v.totals.kcal))}</span>
@@ -2512,7 +2529,7 @@ function mountFood(root, params) {
 
   /**
    * opts: { mode:'new'|'edit'|'cook'|'recipe', title, name, items, meal, date, entry, recipe, idea, remember, quick, onAdded }
-   *  new    – Gericht zusammenstellen & eintragen (optional in Meine Gerichte merken)
+   *  new    – Gericht zusammenstellen: eintragen (optional in Meine Gerichte merken) oder nur in Meine Gerichte speichern
    *  edit   – eingetragenes Gericht bearbeiten
    *  cook   – Detail eines Gerichts/einer Idee: ansehen, Mengen anpassen, eintragen, als Variante merken
    *  recipe – Gericht in Meine Gerichte anlegen/bearbeiten (ohne Eintrag)
@@ -2541,6 +2558,7 @@ function mountFood(root, params) {
       rating: ratingSrc ? Math.max(0, Math.min(5, Math.round(num(ratingSrc.rating)))) : 0,
       photoId: recipe ? recipe.photoId || '' : '',
       note: recipe ? recipe.note || '' : '',
+      price: recipe && num(recipe.price) > 0 ? fmt.fixed(recipe.price, 2) : '',   // Text im Feld, siehe ownPrice()
       quick: opts.quick !== undefined ? Boolean(opts.quick) : (recipe ? Boolean(recipe.quick) : false),
       fav: dishFav(recipe),
       uploading: false
@@ -2548,6 +2566,7 @@ function mountFood(root, params) {
     const pending = new Set();   // in dieser Sitzung hochgeladene Fotos (noch nicht gespeichert)
     let saved = false;
     let closed = false;
+    let upload = null;    // läuft gerade ein Foto-Upload? (Promise)
     let leaving = false;  // Fenster wird absichtlich geschlossen (Speichern, Löschen, Wechsel): nicht nachfragen
     const originalSig = itemsSignature(idea ? ideaItems(idea) : srcItems, true);
     const refSig = () => (recipe ? itemsSignature(recipeItems(recipe), true) : originalSig);
@@ -2594,7 +2613,7 @@ function mountFood(root, params) {
     } else if (mode === 'recipe') {
       footer = '<button type="button" class="btn primary" data-act="save">Gericht speichern</button>';
     } else {
-      footer = `<button type="button" class="btn primary" data-act="save">${icon('plus', { size: 18 })}<span data-part="save-label">Eintragen</span></button>`;
+      footer = `${mode === 'new' ? '<button type="button" class="btn" data-act="save-only">Nur speichern</button>' : ''}<button type="button" class="btn primary" data-act="save">${mode === 'new' ? '' : icon('plus', { size: 18 })}<span data-part="save-label">Eintragen</span></button>`;
     }
 
     const sheet = openSheet({
@@ -2694,6 +2713,31 @@ function mountFood(root, params) {
       factorsEl.classList.toggle('hidden', !s.items.length);
     }
 
+    /** Selbst eingetragener Preis: Zahl | null (leer) | NaN (ungültig) */
+    function ownPrice() {
+      if (!s.price.trim()) return null;
+      const v = fmt.parse(s.price.replace('€', ''));
+      return v !== null && v > 0 && v <= MAX_PRICE ? r2(v) : NaN;
+    }
+
+    /** Preis unter der Summe; das Feld „Preis pro Portion“ zeigt die Schätzung für 1× als Platzhalter. */
+    function priceHTML() {
+      const cur = savedDish();
+      const own = showRecipeOpts ? (mode === 'recipe' || s.remember ? ownPrice() : null) : cur && cur.price;
+      const p = dishPrice(own, s.items, s.factor);
+      const field = optsEl.querySelector('.fd-price-in');
+      if (field) field.placeholder = pricePlaceholder();
+      const txt = dishPriceText(p);
+      if (!txt) return '';
+      const gone = p.missing.length ? `ohne ${p.missing.slice(0, 2).join(', ')}${p.missing.length > 2 ? ` und ${p.missing.length - 2} weitere` : ''}` : '';
+      return `<div class="fd-price"><span class="small muted">${p.own ? 'Dein Preis' : 'Geschätzter Preis'}${gone ? ` (${esc(gone)})` : ''}</span><span class="fd-strong num">${esc(txt)}</span></div>`;
+    }
+
+    function pricePlaceholder() {
+      const { eur } = estimatePrice(s.items);
+      return eur === null ? 'optional' : priceText(eur / s.factor).replace(/\s?€/, '');
+    }
+
     function renderSum() {
       renderVariant();
       paintKeep();
@@ -2714,6 +2758,7 @@ function mountFood(root, params) {
             <div class="fd-live-cell fat"><span class="fd-live-v num">${esc(fmt.g(tot.fat))}</span><span class="fd-live-l">Fett</span></div>
           </div>
           ${extras ? `<div class="fd-live-ex small muted num">${esc(extras)}</div>` : ''}
+          ${priceHTML()}
         </div>`;
     }
 
@@ -2860,10 +2905,11 @@ function mountFood(root, params) {
       } else {
         s.fav = !s.fav;
         haptic();
-        if (s.fav) toast(`Wird beim ${mode === 'new' ? 'Eintragen' : 'Speichern'} als Favorit gemerkt`);
+        if (s.fav) toast('Wird mit dem Gericht als Favorit gemerkt');
         if (s.fav && mode === 'new' && !s.remember) {
           s.remember = true;
           renderOpts();
+          renderSum();
         }
       }
       renderFav();
@@ -2913,6 +2959,17 @@ function mountFood(root, params) {
     async function closeUnsaved() {
       const dropPhotos = () => { if (!saved) pending.forEach((id) => deleteImage(id).catch(() => {})); };
       const cur = savedDish();
+      if (!leaving && !saved && s.items.length && (mode === 'new' || (mode === 'recipe' && !recipe))) {   // neues Gericht
+        const ok = await confirmDialog({ title: 'Gericht speichern?', message: `„${finalName()}“ ist noch nicht gespeichert.`, confirmText: 'Speichern', cancelText: 'Verwerfen' });
+        await upload;   // ein Foto, das noch gespeichert wird, gehört dazu
+        if (ok) {
+          saveNewDish(finalName());
+          return;
+        }
+        dropPhotos();   // auch ein Tipp neben das Fenster verwirft: deshalb „Rückgängig“ (ein neues Foto ist dann weg)
+        toast('Gericht verworfen', { actionText: 'Rückgängig', onAction: () => { s.photoId = ''; pending.clear(); saveNewDish(finalName()); } });
+        return;
+      }
       if (leaving || saved || !s.items.length || (mode !== 'edit' && !cur)) { dropPhotos(); return; }
       const name = nameInput ? nameInput.value.trim() : '';
       const itemsDirty = itemsSignature(baseItems(), true) !== (mode === 'edit' ? startSig1 : savedSig);
@@ -2924,12 +2981,14 @@ function mountFood(root, params) {
         return;
       }
       const dirty = itemsDirty || (mode === 'edit'
-        ? name !== String(entry.name || '').trim() || s.meal !== startMeal || s.factor !== (scale || 1)
-        : name !== String(cur.name || '').trim() || s.note.trim() !== String(cur.note || '').trim() || s.quick !== Boolean(cur.quick)
+        ? name !== String(entry.name || '').trim() || s.meal !== startMeal || s.factor !== (scale || 1) || (!linked && s.remember)
+        : name !== String(cur.name || '').trim() || s.note.trim() !== String(cur.note || '').trim() || !Object.is(ownPrice(), num(cur.price) > 0 ? r2(cur.price) : null) || s.quick !== Boolean(cur.quick)
           || s.rating !== Math.round(num(cur.rating)) || s.photoId !== (cur.photoId || ''));
       if (dirty && (await askSave(name || (cur || entry).name))) {
         if (!name) nameInput.value = (cur || entry).name || '';
         itemsChanged();   // leeres Mengenfeld → letzte gültige Menge, sonst bricht save() ab
+        if (Number.isNaN(ownPrice())) s.price = cur && num(cur.price) > 0 ? fmt.fixed(cur.price, 2) : '';   // ungültiger Preis: ebenso
+        await upload;
         save();
       }
       dropPhotos();
@@ -3040,6 +3099,13 @@ function mountFood(root, params) {
         </div>
         ${photoRowHTML()}
         ${quickRowHTML()}
+        <div class="fd-opt-row">
+          <div class="fd-opt-text"><label class="fd-opt-title" for="fd-dish-price">Preis pro Portion</label><div class="small muted">Leer lassen, dann schätzt die App.</div></div>
+          <span class="fd-ing-qty">
+            <input id="fd-dish-price" class="fd-ing-g fd-price-in" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" maxlength="8" value="${esc(s.price)}" placeholder="${esc(pricePlaceholder())}">
+            <span class="fd-ing-unit">€</span>
+          </span>
+        </div>
         <div class="fd-opt-row fd-opt-note">
           <div class="fd-opt-text">
             <label class="fd-opt-title" for="fd-dish-note">Rezept oder Notiz</label>
@@ -3165,7 +3231,7 @@ function mountFood(root, params) {
       if (!it) return;
       const actions = [
         { label: 'Ersetzen …', icon: icon('repeat'), value: 'replace' },
-        { label: 'Alternative hinzufügen …', sub: 'Zum Beispiel Tofu oder Hack', icon: icon('plus'), value: 'alt' }
+        { label: 'Alternative hinzufügen …', sub: 'Steht blass darunter, zum Tauschen antippen', icon: icon('plus'), value: 'alt' }
       ];
       if (it.per100) actions.push({ label: 'Portion wählen …', icon: icon('sliders'), value: 'amount' });
       actions.push({ label: 'Entfernen', icon: icon('trash'), value: 'remove', danger: true });
@@ -3234,9 +3300,22 @@ function mountFood(root, params) {
       if (oldId && oldId !== keepId) deleteImage(oldId).catch(() => {});
     }
 
-    function save() {
+    function recipeData(name) {
+      return { name, items: baseItems(), rating: s.rating, photoId: s.photoId || '', fav: s.fav, quick: s.quick, note: s.note.trim(), price: ownPrice() || null };
+    }
+
+    /** Neues Gericht in Meine Gerichte ablegen, ohne etwas einzutragen. */
+    function saveNewDish(name) {
+      addRecipe(recipeData(name));
+      finishPhotos(s.photoId, '');
+      haptic();
+      toast(s.fav ? `„${name}“ als Favorit gespeichert` : `„${name}“ in Meine Gerichte gespeichert`, { type: 'success' });
+    }
+
+    /** only: neues Gericht nur speichern, nicht eintragen */
+    function save(only = false) {
       const typed = String(nameInput ? nameInput.value : s.name).trim();
-      const needsName = mode === 'recipe' || (showRecipeOpts && s.remember);
+      const needsName = only || mode === 'recipe' || (showRecipeOpts && s.remember);
       if (!s.items.length) {
         haptic(30);
         toast('Füge mindestens eine Zutat hinzu.', { type: 'error' });
@@ -3250,6 +3329,13 @@ function mountFood(root, params) {
         toast('Gib dem Gericht einen Namen.', { type: 'error' });
         return;
       }
+      const priceField = optsEl.querySelector('.fd-price-in');
+      if (needsName && priceField && Number.isNaN(ownPrice())) {
+        haptic(30);
+        priceField.classList.add('invalid');
+        toast('Gib den Preis als Zahl ein, zum Beispiel 2,50, oder lass das Feld leer.', { type: 'error' });
+        return;
+      }
       if (s.uploading) {
         toast('Foto wird noch gespeichert …');
         return;
@@ -3257,20 +3343,23 @@ function mountFood(root, params) {
       leaving = true;
       const name = finalName();
       const current = s.items.map(cleanItem);
-      const recipeData = { name, items: baseItems(), rating: s.rating, photoId: s.photoId || '', fav: s.fav, quick: s.quick, note: s.note.trim() };
+
+      if (only) {
+        saveNewDish(name);
+        sheet.close();
+        return;
+      }
 
       if (mode === 'recipe') {
         if (recipe && store.get('recipes', recipe.id)) {
           const old = store.get('recipes', recipe.id);
-          store.update('recipes', recipe.id, recipeData);
+          store.update('recipes', recipe.id, recipeData(name));
           finishPhotos(s.photoId, old.photoId || '');
           toast(`„${name}“ gespeichert`, { type: 'success' });
+          haptic();
         } else {
-          addRecipe(recipeData);
-          finishPhotos(s.photoId, '');
-          toast(s.fav ? `„${name}“ als Favorit gespeichert` : `„${name}“ in Meine Gerichte gespeichert`, { type: 'success' });
+          saveNewDish(name);
         }
-        haptic();
         sheet.close();
         return;
       }
@@ -3305,10 +3394,10 @@ function mountFood(root, params) {
           sugar: f.sugar, fiber: f.fiber, salt: f.salt, per100: f.per100, source: 'dish'
         };
         if (keepOn()) {
-          store.update('recipes', linked.id, { ...(s.keep ? { name } : {}), items: recipeData.items });
+          store.update('recipes', linked.id, { ...(s.keep ? { name } : {}), items: baseItems() });
           patch.recipeId = linked.id;
         } else if (!linked && s.remember) {
-          const r = addRecipe({ ...recipeData, timesCooked: 1, lastCooked: cur.date, ideaId: cur.ideaId });
+          const r = addRecipe({ ...recipeData(name), timesCooked: 1, lastCooked: cur.date, ideaId: cur.ideaId });
           patch.recipeId = r.id;
         }
         finishPhotos(s.remember ? s.photoId : '', '');
@@ -3321,7 +3410,7 @@ function mountFood(root, params) {
       // new
       let recipeId = null;
       if (s.remember) {
-        const r = addRecipe({ ...recipeData, timesCooked: 1, lastCooked: date });
+        const r = addRecipe({ ...recipeData(name), timesCooked: 1, lastCooked: date });
         recipeId = r.id;
       }
       finishPhotos(s.remember ? s.photoId : '', '');
@@ -3391,6 +3480,7 @@ function mountFood(root, params) {
         if (!s.remember) s.fav = s.quick = false;   // ohne Merken weder Favorit noch Schnellauswahl
         haptic();
         renderOpts();
+        renderSum();   // ein eigener Preis gilt nur, wenn das Gericht gemerkt wird
         renderFav();
       } else if (act === 'toggle-quick') {
         const cur = mode === 'cook' ? savedDish() : null;   // Gericht-Ansicht: sofort; beim Bearbeiten mit „Speichern“
@@ -3412,8 +3502,8 @@ function mountFood(root, params) {
         s.photoId = '';
         haptic();
         renderOpts();
-      } else if (act === 'save') {
-        save();
+      } else if (act === 'save' || act === 'save-only') {
+        save(act === 'save-only');
       } else if (act === 'delete') {
         if (mode === 'edit') {
           leaving = true;
@@ -3443,6 +3533,12 @@ function mountFood(root, params) {
       }
       if (t instanceof HTMLTextAreaElement && t.classList.contains('fd-note')) {
         s.note = t.value;
+        return;
+      }
+      if (t instanceof HTMLInputElement && t.classList.contains('fd-price-in')) {
+        s.price = t.value;
+        t.classList.remove('invalid');
+        renderSum();
         return;
       }
       if (!(t instanceof HTMLInputElement) || !t.classList.contains('fd-ing-g')) return;
@@ -3475,7 +3571,7 @@ function mountFood(root, params) {
       if (t instanceof HTMLInputElement && t.classList.contains('fd-photo-input')) {
         const file = t.files && t.files[0];
         t.value = '';
-        handlePhoto(file);
+        upload = handlePhoto(file);
       }
     });
 
@@ -3879,6 +3975,7 @@ function mountFood(root, params) {
 
     function recipeRowHTML(r) {
       const tot = recipeTotals(r);
+      const price = dishPriceText(dishPrice(r.price, recipeItems(r)));
       const meta = recipeMetaText(r);
       return `<div class="list-item fd-rec">
         <button type="button" class="fd-row-main fd-rec-main" data-act="open-dish" data-kind="recipe" data-id="${esc(r.id)}">
@@ -3886,7 +3983,7 @@ function mountFood(root, params) {
           <span class="li-main">
             <span class="li-title">${dishBadgesHTML(dishFav(r), r.quick)}${esc(r.name || 'Gericht')}</span>
             <span class="li-sub">${starsHTML(r.rating)}${r.rating && meta ? ' · ' : ''}${esc(meta || (r.rating ? '' : 'Noch nicht gekocht'))}</span>
-            <span class="li-sub num">${esc(fmt.kcal(tot.kcal))} · ${esc(protTxt(tot.protein))} · ${esc(plural(r.items.length, 'Zutat', 'Zutaten'))}</span>
+            <span class="li-sub num wrap">${esc(fmt.kcal(tot.kcal))} · ${esc(protTxt(tot.protein))} · ${esc(plural(r.items.length, 'Zutat', 'Zutaten'))}${price ? ` · ${esc(price)}` : ''}</span>
           </span>
         </button>
         <button type="button" class="icon-btn sm plain" data-act="recipe-menu" data-id="${esc(r.id)}" aria-label="Optionen für ${esc(r.name || 'Gericht')}">${icon('more', { size: 18 })}</button>

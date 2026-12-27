@@ -1,9 +1,9 @@
 // Zentrale Datenhaltung über localStorage (mit In-Memory-Fallback).
 // Einziger Ort, an dem localStorage benutzt werden darf.
-import { computeGoals } from './goals.js';
+import { computeGoals, splitMacros } from './goals.js';
 import { compress, decompress } from './lz.js';
 
-export const APP_VERSION = '3.4.0';
+export const APP_VERSION = '3.5.0';
 export const SCHEMA_VERSION = 2;
 export const BACKUP_VERSION = 2;
 
@@ -949,6 +949,24 @@ function backfillNutrients() {
 }
 
 /**
+ * V3.5: Beim Ziel „Aufbauen“ gibt es weniger Kohlenhydrate und mehr Fett (goals.js, splitMacros).
+ * Einmalig, und nur wenn die gespeicherten Werte noch die der alten Automatik sind. Kalorien und Protein bleiben.
+ */
+function updateMacroSplit() {
+  const s = loadSettings();
+  if (s.macroSplit) return;
+  const patch = { macroSplit: 1 };
+  const [kcal, protein, kg] = [s.kcalGoal, s.proteinGoal, s.bodyweight].map((v) => Number(v) || 0);
+  const oldFat = Math.max(Math.round(0.9 * kg), Math.round((kcal * 0.25) / 9));
+  const oldCarbs = Math.round((kcal - protein * 4 - oldFat * 9) / 4);
+  if (s.goal === 'bulk' && s.autoGoals !== false && Number(s.fatGoal) === oldFat && Number(s.carbsGoal) === oldCarbs) {
+    const { fat, carbs } = splitMacros({ kcal, protein, kg, goal: s.goal });
+    Object.assign(patch, { fatGoal: fat, carbsGoal: carbs });
+  }
+  applySettingsPatch(patch);
+}
+
+/**
  * Einmalige Migration auf Schema 2 (idempotent). Nach einem Import erneut mit force:true,
  * damit importierte V1-Daten (Workouts ohne Termin, alte Settings) ebenfalls ergänzt werden.
  */
@@ -962,6 +980,7 @@ function runMigrations({ force = false } = {}) {
       applySettingsPatch({ ...settingsPatchV2(raw), schema: SCHEMA_VERSION });
     }
   }
+  updateMacroSplit();
   const backfillDue = force || !loadSettings().nutrientBackfill;
   return { events: Math.max(0, events), backfillDue };
 }

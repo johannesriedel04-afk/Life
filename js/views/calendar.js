@@ -1,5 +1,5 @@
 // Kalender: Tag, Monat (endlos scrollbar), Journal (journal.js), Lernplan. Dazu die Feiertage in Bayern.
-// Mehrtägige Termine, wöchentliche + jährliche Wiederholung, Geburtstage, Klausuren (Deadlines),
+// Mehrtägige Termine, Wiederholung (jede Woche, alle zwei Wochen, jedes Jahr), Geburtstage, Klausuren (Deadlines),
 // Trainings als echte Termine (source 'workout').
 import { store } from '../core/store.js';
 import { esc, on, openSheet, actionSheet, confirmDialog, toast, navigate, fmt, haptic, debounce, buildHash } from '../core/ui.js';
@@ -30,7 +30,8 @@ const CAT_IDS = CATEGORIES.map((c) => c.id);
 const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const SPECIAL_CATS = ['birthday', 'exam'];
 
-const REPEATS = ['none', 'weekly', 'yearly'];
+const REPEATS = ['none', 'weekly', 'biweekly', 'yearly'];
+const WEEK_STEP = { weekly: 7, biweekly: 14 };   // Tage zwischen zwei Terminen einer Serie
 const MODES = ['day', 'month', 'journal', 'study'];
 const MODE_LABELS = { day: 'Tag', month: 'Monat', journal: 'Journal', study: 'Lernplan' };
 const PAGE_MODES = ['journal', 'study'];   // eigene Seiten ohne Datums-Navigation im Kopf
@@ -207,15 +208,16 @@ function compareOcc(a, b) {
     || a.title.localeCompare(b.title, 'de');
 }
 
-/** Startdaten einer wöchentlichen Serie in [fromIso, toIso]. */
+/** Startdaten einer Serie „jede Woche“ oder „alle zwei Wochen“ in [fromIso, toIso]. */
 function weeklyDates(ev, fromIso, toIso) {
+  const step = WEEK_STEP[ev.repeat];
   const out = [];
   let d = ev.date;
-  if (d < fromIso) d = addDays(d, Math.ceil(daysBetween(d, fromIso) / 7) * 7);
+  if (d < fromIso) d = addDays(d, Math.ceil(daysBetween(d, fromIso) / step) * step);
   let guard = 0;
   while (d <= toIso && (!ev.until || d <= ev.until) && guard < 2000) {
     out.push(d);
-    d = addDays(d, 7);
+    d = addDays(d, step);
     guard++;
   }
   return out;
@@ -245,7 +247,7 @@ function yearlyDates(ev, fromIso, toIso) {
 /** Alle Startdaten (Vorkommen) eines Termins in [fromIso, toIso] – ohne Ausnahmen. */
 function occurrenceStarts(ev, fromIso, toIso) {
   if (fromIso > toIso) return [];
-  if (ev.repeat === 'weekly') return weeklyDates(ev, fromIso, toIso);
+  if (WEEK_STEP[ev.repeat]) return weeklyDates(ev, fromIso, toIso);
   if (ev.repeat === 'yearly') return yearlyDates(ev, fromIso, toIso);
   return ev.date >= fromIso && ev.date <= toIso ? [ev.date] : [];
 }
@@ -284,7 +286,7 @@ function segmentOf(ev, s, e, d, span) {
 }
 
 /**
- * Expandiert alle Termine im Zeitraum (inklusiv): einfache, wöchentliche, jährliche und mehrtägige.
+ * Expandiert alle Termine im Zeitraum (inklusiv): einfache, wiederkehrende und mehrtägige.
  * → [{ ...event, date: Tag des Vorkommens, seriesStart, _occ, _spanStart, _spanEnd, _multi, _day, _days, _seg,
  *      _start, _end (Originalzeiten), _age? (Geburtstag mit Jahr) }] sortiert nach Datum/Start.
  * Mehrtägige Termine liefern ein Objekt pro Tag. Zeitgebundene mehrtägige Termine:
@@ -442,6 +444,10 @@ function weekdayRepeatHint(iso) {
   return isValidISO(iso) ? `Jeden ${weekdayLong(iso)}` : 'Jede Woche';
 }
 
+function biweeklyRepeatHint(iso) {
+  return isValidISO(iso) ? `Alle zwei Wochen am ${weekdayLong(iso)}` : 'Alle zwei Wochen';
+}
+
 function yearlyRepeatHint(iso) {
   if (!isValidISO(iso)) return 'Jedes Jahr';
   const [, m, d] = iso.split('-').map(Number);
@@ -450,6 +456,7 @@ function yearlyRepeatHint(iso) {
 
 function repeatHint(repeat, iso) {
   if (repeat === 'weekly') return weekdayRepeatHint(iso);
+  if (repeat === 'biweekly') return biweeklyRepeatHint(iso);
   if (repeat === 'yearly') return yearlyRepeatHint(iso);
   return '';
 }
@@ -970,8 +977,8 @@ function openEventSheet(opts = {}) {
       </div>
       <div class="field">
         <label id="${fid}-rep">Wiederholung</label>
-        <div class="segmented sm" role="radiogroup" aria-labelledby="${fid}-rep">
-          ${repBtn('none', 'Nie')}${repBtn('weekly', 'Wöchentlich')}${repBtn('yearly', 'Jährlich')}
+        <div class="segmented sm cal-rep" role="radiogroup" aria-labelledby="${fid}-rep">
+          ${repBtn('none', 'Nie')}${repBtn('weekly', 'Wöchentlich')}${repBtn('biweekly', 'Alle 2 Wochen')}${repBtn('yearly', 'Jährlich')}
         </div>
         <div class="hint cal-rep-hint${st.repeat === 'none' ? ' hidden' : ''}">${esc(repeatHint(st.repeat, date0))}</div>
       </div>
@@ -989,7 +996,7 @@ function openEventSheet(opts = {}) {
         <label for="${fid}-note">Notiz</label>
         <textarea class="textarea" id="${fid}-note" name="note" rows="3" maxlength="2000" placeholder="Optional">${esc(series ? series.note : '')}</textarea>
       </div>
-      ${series && series.repeat !== 'none' && series.cat !== 'birthday' ? `<div class="cal-form-info tiny muted">${ic('repeat', 14)}<span>Teil einer ${series.repeat === 'yearly' ? 'jährlichen' : 'wöchentlichen'} Serie seit ${esc(fmtDate(series.date, 'numeric'))}</span></div>` : ''}
+      ${series && series.repeat !== 'none' && series.cat !== 'birthday' ? `<div class="cal-form-info tiny muted">${ic('repeat', 14)}<span>Teil einer ${{ yearly: 'jährlichen', biweekly: 'zweiwöchentlichen' }[series.repeat] || 'wöchentlichen'} Serie seit ${esc(fmtDate(series.date, 'numeric'))}</span></div>` : ''}
       ${series && isWorkoutEv(series) ? `<div class="cal-form-info tiny muted">${ic('dumbbell', 14)}<span>Automatisch aus einem Training erstellt</span></div>` : ''}
     </form>`;
 
@@ -1087,10 +1094,10 @@ function openEventSheet(opts = {}) {
       setRadio(Array.from(form.querySelectorAll('.cal-cats .chip')), chip);
       if (st.cat === 'birthday' && prev !== 'birthday') {
         st.allDay = true;
-        if (st.repeat === 'none') { st.repeat = 'yearly'; st.autoYearly = true; }
+        if (st.repeat !== 'yearly') { st.repeatBefore = st.repeat; st.repeat = 'yearly'; st.autoYearly = true; }
         $('endDate').value = $('date').value;
       } else if (prev === 'birthday' && st.cat !== 'birthday' && st.autoYearly) {
-        st.repeat = 'none';
+        st.repeat = st.repeatBefore || 'none';
         st.autoYearly = false;
       }
       if (!st.endTouched && validTime($('start').value) && sameDay()) setEnd(timeToMin($('start').value) + CAT[st.cat].dur);
@@ -1136,6 +1143,7 @@ function openEventSheet(opts = {}) {
         span = daysBetween(dateV, endDateV);
         if (span > MAX_SPAN) { errs.fail('endDate', 'Ein Termin kann höchstens ein Jahr dauern.'); ok = false; }
         else if (st.repeat === 'weekly' && span >= 7) { errs.fail('endDate', 'Wöchentliche Termine dürfen höchstens 7 Tage dauern.'); ok = false; }
+        else if (st.repeat === 'biweekly' && span >= 14) { errs.fail('endDate', 'Termine alle zwei Wochen dürfen höchstens 14 Tage dauern.'); ok = false; }
         else if (st.repeat === 'yearly' && span >= 365) { errs.fail('endDate', 'Jährliche Termine dürfen höchstens 364 Tage dauern.'); ok = false; }
       }
     }
@@ -1185,7 +1193,7 @@ function openEventSheet(opts = {}) {
       if (v.cat === 'birthday') v.date = birthdayDate(v, isNew ? null : (series.cat === 'birthday' ? Number(series.date.slice(0, 4)) : null));
       if (isNew) {
         store.add('events', { ...v, exceptions: [] });
-        toast(v.cat === 'birthday' ? 'Geburtstag gespeichert' : v.repeat === 'weekly' ? 'Wöchentlicher Termin angelegt' : 'Termin angelegt', { type: 'success' });
+        toast(v.cat === 'birthday' ? 'Geburtstag gespeichert' : v.repeat === 'weekly' ? 'Wöchentlicher Termin angelegt' : v.repeat === 'biweekly' ? 'Termin alle zwei Wochen angelegt' : 'Termin angelegt', { type: 'success' });
         sheet.close();
         return;
       }
@@ -1204,7 +1212,11 @@ function openEventSheet(opts = {}) {
           pruneSeries(cur.id);
         } else if (v.repeat !== 'none') {
           const shift = daysBetween(occDate, v.date);
-          const newDate = addDays(cur.date, shift);
+          // Neuer Rhythmus: Der geöffnete Termin bleibt in der Serie, der erste rückt dafür nach hinten (jährlich: auf den geöffneten).
+          const step = v.repeat !== cur.repeat ? WEEK_STEP[v.repeat] : 0;
+          const first = addDays(cur.date, shift);
+          const newDate = step ? addDays(first, daysBetween(first, v.date) % step)
+            : v.repeat === 'yearly' && cur.repeat !== 'yearly' ? v.date : first;
           const len = v.endDate ? daysBetween(v.date, v.endDate) : 0;
           store.update('events', cur.id, {
             ...v,
@@ -2890,12 +2902,10 @@ export function categoryLabel(cat) {
   return (CAT[cat] || CAT.other).label;
 }
 
-/** 'Jeden Mittwoch' (wöchentlich) bzw. 'Jedes Jahr am 14. März' (jährlich), sonst ''. */
+/** 'Jeden Mittwoch', 'Alle zwei Wochen am Mittwoch' bzw. 'Jedes Jahr am 14. März', sonst ''. */
 export function repeatLabel(ev) {
   if (!ev) return '';
   const start = ev.seriesStart || ev.date;
   if (!isValidISO(start)) return '';
-  if (ev.repeat === 'weekly') return weekdayRepeatHint(start);
-  if (ev.repeat === 'yearly') return yearlyRepeatHint(start);
-  return '';
+  return repeatHint(ev.repeat, start);
 }

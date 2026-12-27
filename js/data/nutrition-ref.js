@@ -26,6 +26,7 @@ const SUGAR_SHARE = { max: 0.10, ideal: 0.05 };
 const FIBER_MIN = 30;
 const SALT = { max: 6, ideal: 5 };
 const CARBS_FLOOR = 130; // Mindestbedarf des Gehirns an Glukose (g/Tag)
+const CARBS_BULK = { min: 3, max: 5 }; // g pro kg: genug für Muskelaufbau mit Krafttraining
 const ALCOHOL_MAX = { m: 20, f: 10 }; // g/Tag = 2 bzw. 1 Standardglas à 10 g
 
 function pos(v) {
@@ -114,7 +115,8 @@ export function referenceRanges(settings = {}) {
   const restMin = (kcalTarget - pMax * 4 - fMax * 9) / 4;
   const restMax = (kcalTarget - pMin * 4 - fMin * 9) / 4;
   const cMax = Math.max(CARBS_FLOOR, r0(restMax), carbsTarget);
-  const cMin = Math.min(cMax, carbsTarget, Math.max(CARBS_FLOOR, r0(restMin)));
+  const bulkMin = goal === 'bulk' ? r0(CARBS_BULK.min * kg) : Infinity;
+  const cMin = Math.min(cMax, carbsTarget, Math.max(CARBS_FLOOR, Math.min(bulkMin, r0(restMin))));
   const carbs = {
     key: 'carbs',
     label: 'Kohlenhydrate',
@@ -124,8 +126,11 @@ export function referenceRanges(settings = {}) {
     target: carbsTarget,
     overOk: false,
     info: 'Der Rest deiner Energie nach Protein und Fett – Treibstoff fürs Training und die Regeneration. '
+      + (goal === 'bulk'
+        ? `Für den Muskelaufbau reichen ${CARBS_BULK.min}–${CARBS_BULK.max} g pro kg Körpergewicht${carbsTarget >= r0(CARBS_BULK.min * kg) ? ` (bei dir ${r0(CARBS_BULK.min * kg)}–${r0(CARBS_BULK.max * kg)} g), ` : ', auch etwas weniger ist in Ordnung, '}solange Kalorien und Protein stimmen. `
+        : '')
       + 'Am besten aus Vollkorn, Haferflocken, Kartoffeln, Hülsenfrüchten, Obst und Gemüse.',
-    source: 'DGE-Referenzwerte Kohlenhydrate; ISSN Position Stand Nutrient Timing 2017'
+    source: 'Iraki et al. 2019 (≥ 3–5 g/kg im Aufbau); Henselmans et al. 2022 und 2026; ISSN Review 2018; ACSM 2016; DGE-Richtwert > 50 % der Energie'
   };
 
   // Zucker

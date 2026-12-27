@@ -1283,6 +1283,16 @@
   margin-top: 2px;
 }
 
+/* Vier Knöpfe mit ungleich langem Text: Breite nach Inhalt */
+.v-calendar .cal-rep > button {
+  flex: 1 1 auto;
+  padding: 0 4px;
+}
+
+@media (max-width: 350px) {
+  .v-calendar .cal-rep > button { padding: 0 2px; font-size: 12px; }
+}
+
 .v-calendar .cal-form-info {
   display: flex;
   align-items: center;

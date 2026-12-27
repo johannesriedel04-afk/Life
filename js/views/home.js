@@ -149,7 +149,7 @@ function normRawEvent(e) {
   return {
     ...e,
     endDate: isValidISO(e.endDate) && e.endDate > e.date ? e.endDate : '',
-    repeat: e.repeat === 'weekly' || e.repeat === 'yearly' ? e.repeat : 'none',
+    repeat: ['weekly', 'biweekly', 'yearly'].includes(e.repeat) ? e.repeat : 'none',
     until: isValidISO(e.until) ? e.until : '',
     exceptions: Array.isArray(e.exceptions) ? e.exceptions : []
   };
@@ -160,14 +160,15 @@ function occurrenceStarts(ev, from, to) {
   const len = ev.endDate ? Math.max(0, daysBetween(ev.date, ev.endDate)) : 0;
   const lo = addDays(from, -len);
   const out = [];
-  if (ev.repeat === 'weekly') {
-    let k = Math.max(0, Math.ceil(daysBetween(ev.date, lo) / 7));
-    let d = addDays(ev.date, k * 7);
+  if (ev.repeat === 'weekly' || ev.repeat === 'biweekly') {
+    const step = ev.repeat === 'weekly' ? 7 : 14;
+    let k = Math.max(0, Math.ceil(daysBetween(ev.date, lo) / step));
+    let d = addDays(ev.date, k * step);
     let guard = 0;
     while (d <= to && (!ev.until || d <= ev.until) && guard < 600) {
       out.push(d);
       k++;
-      d = addDays(ev.date, k * 7);
+      d = addDays(ev.date, k * step);
       guard++;
     }
   } else if (ev.repeat === 'yearly') {
@@ -185,7 +186,7 @@ function occurrenceStarts(ev, from, to) {
   return { len, starts: out.filter((d) => !ex.has(d)) };
 }
 
-/** Fallback ohne Kalender-Modul: expandiert weekly, yearly und mehrtägige Termine (ein Eintrag pro Tag). */
+/** Fallback ohne Kalender-Modul: expandiert wiederkehrende und mehrtägige Termine (ein Eintrag pro Tag). */
 function fallbackEventsBetween(from, to) {
   const out = [];
   store.where('events', (e) => e && typeof e.date === 'string' && e.date <= to).forEach((raw) => {
