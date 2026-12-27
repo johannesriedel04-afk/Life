@@ -171,7 +171,7 @@ export function derivePayee(text) {
 // Reihenfolge ist wichtig: spezifische Treffer zuerst (z. B. „amazon prime“ vor „amazon“, „aldi talk“ vor „aldi“).
 // Schlüsselwörter sind normText-normalisiert. Bis 4 Zeichen (oder mit '=') → ganzes Wort, länger → Teilstring.
 const EXPENSE_KEYWORDS = [
-  ['rent', ['miete', 'kaltmiete', 'warmmiete', 'wohnheim', 'mietzahlung']],
+  ['rent', ['miete', 'mietanteil', 'kaltmiete', 'warmmiete', 'wohnheim', 'mietzahlung', 'mietkaution']],
   ['subscriptions', ['netflix', 'spotify', 'disney', 'amazon prime', 'prime video', 'primevideo', 'apple com bill', 'itunes', 'icloud',
     'google one', 'google storage', 'youtube premium', 'youtubepremium', 'dazn', 'sky deutschland', 'wow tv', 'joyn', 'rtl plus', 'rtl',
     'paramount', 'audible', 'kindle unlimited', 'deezer', 'tidal', 'chatgpt', 'openai', 'patreon', 'twitch', 'playstation plus',
@@ -296,8 +296,11 @@ export function ruleMatches(rule, tx) {
   const out = Number(tx && tx.amount) < 0;
   if (isIncomeCategory(rule.category) && out) return false;   // Regel für Einnahmen gilt nicht für Zahlungen an dieselbe Person
   if (rule.sign && (rule.sign === 'out') !== out) return false;
+  if (rule.min && Math.abs(Number(tx && tx.amount) || 0) < Number(rule.min)) return false;
   const m = normText(rule.match);
   if (!m) return false;
+  // WG-Miete: genau diese Person, nicht „Hotel Mariental“ bei einer Mitbewohnerin namens Marie
+  if (rule.wg) return (payeeKey(tx && tx.payee) || normText(tx && tx.purpose).split(' ').filter((w) => !/\d/.test(w)).slice(0, 2).join(' ')) === m;
   const field = rule.field === 'purpose' || rule.field === 'any' ? rule.field : 'payee';
   const payee = ` ${normText(tx && tx.payee)} `;
   const purpose = ` ${normText(tx && tx.purpose)} `;
@@ -315,9 +318,11 @@ export function categorize(tx, rules = []) {
   const amount = Number(tx && tx.amount) || 0;
   const list = Array.isArray(rules) ? rules.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0)) : [];
   const hits = list.filter((r) => ruleMatches(r, tx));
+  if (hits.some((r) => r.wg)) return 'rent';   // ausdrücklich eingerichtet und mit Mindestbetrag, geht vor
   if (amount > 0) {
-    // Kommt Geld herein, gilt eine Ausgaben-Regel nur für Erstattungen (Retoure), nicht für Unterhalt von derselben Person
-    const own = hits.find((r) => isIncomeCategory(r.category) || isTransferCategory(r.category));
+    // Kommt Geld herein, gilt eine Ausgaben-Regel nur für Erstattungen (Retoure), nicht für Unterhalt von derselben Person.
+    // net: ausdrücklich verrechnen, z. B. Mietanteil der Mitbewohner → senkt die Miete
+    const own = hits.find((r) => r.net || isIncomeCategory(r.category) || isTransferCategory(r.category));
     if (own) return String(own.category);
     const auto = autoCategory(tx, amount);
     return auto === 'refund' && hits[0] ? String(hits[0].category) : auto;
@@ -335,7 +340,7 @@ function autoCategory(tx, amount) {
     if (inc) return inc;
     const exp = findIn(hay, EXPENSE_KEYWORDS);
     if (exp === 'savings') return 'transfer';
-    if (exp === 'mensa') return 'refund';
+    if (exp === 'rent') return 'rent';   // Mietanteil von Mitbewohnern: senkt die eigene Miete
     if (exp) return 'refund';
     if (/^lohn|gehalt/.test(normText(tx && tx.kind))) return 'salary';
     return 'income-other';

@@ -1547,6 +1547,84 @@
 .v-finance .fin-opt-main { display: flex; flex-direction: column; font-size: 15px; }
 .v-finance .fin-opt-main > span { font-size: 13px; color: var(--text-2); }
 
+/* Kacheln öffnen einen Bericht */
+.v-finance button.fin-tile {
+  text-align: left;
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.v-finance button.fin-tile:active { background: var(--fill-2); transform: scale(0.98); }
+.v-finance .fin-tile-l > svg { margin-left: auto; color: var(--text-3); }
+
+.v-finance button.fin-compare { width: 100%; text-align: left; }
+.v-finance button.fin-compare > span { flex: 1 1 auto; }
+.v-finance .fin-compare + .fin-compare { margin-top: 0; padding-top: 8px; border-top: 0; }
+
+/* Übrig je Monat: Balken nach oben und unten um die Nulllinie */
+.v-finance .fin-left-top { display: flex; align-items: baseline; gap: 8px; color: var(--text-2); }
+.v-finance .fin-left-top > b { font-size: 30px; letter-spacing: -0.02em; color: var(--text); }
+.v-finance .fin-left-top > b.fin-neg { color: var(--danger); }
+
+.v-finance .fin-left {
+  --plot: 120px;
+  position: relative;
+  display: flex;
+  gap: 6px;
+  margin: 14px 0;
+}
+
+.v-finance .fin-left::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--plot) * var(--zero));
+  border-top: 1px solid var(--border-strong);
+}
+
+.v-finance .fin-left-avg {
+  position: absolute;
+  top: calc(var(--plot) * var(--at));
+  z-index: 1;
+  left: 0;
+  right: 0;
+  border-top: 2px dashed var(--text-3);
+  pointer-events: none;
+}
+
+.v-finance .fin-left-col { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; min-width: 0; color: var(--text); }
+.v-finance .fin-left-plot { position: relative; width: 100%; height: var(--plot); }
+.v-finance .fin-left-plot > i { position: absolute; left: 50%; width: min(26px, 70%); transform: translateX(-50%); border-radius: 5px; }
+.v-finance .fin-left-plot > i.up { background: var(--success); }
+.v-finance .fin-left-plot > i.down { background: var(--danger); }
+.v-finance .fin-left-v { margin-top: 6px; font-size: 12px; font-weight: 600; }
+.v-finance .fin-left-col .fin-blabel { margin-top: 1px; }
+.v-finance .fin-left-col.active .fin-blabel { font-weight: 700; color: var(--text); }
+
+/* WG-Miete */
+.v-finance .fin-rentcard { margin: 12px 0; }
+.v-finance .fin-row2 { display: flex; gap: 10px; margin-top: 12px; }
+.v-finance .fin-row2 > .btn { flex: 1 1 0; }
+.v-finance .fin-check { flex-shrink: 0; display: inline-flex; color: var(--text-3); }
+.v-finance .fin-check.ok { color: var(--success); }
+.v-finance .fin-check.diff { color: var(--warning, #ff9f0a); }
+.v-finance .fin-soon { opacity: 0.75; }
+.v-finance .fin-ask-back { margin-top: 18px; }
+
+.v-finance .fin-table > div {
+  display: grid;
+  grid-template-columns: 0.8fr repeat(3, minmax(0, 1.2fr));
+  gap: 6px;
+  padding: 8px 0;
+  font-size: 14px;
+}
+
+.v-finance .fin-table > div + div { border-top: 1px solid var(--border); }
+.v-finance .fin-table > .head { font-size: 12px; color: var(--text-2); }
+.v-finance .fin-table span:not(:first-child),
+.v-finance .fin-table b { text-align: right; }
+
 /* Zuordnen */
 .v-finance .fin-ask-bar { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
 .v-finance .fin-ask-bar > span { display: block; height: 100%; background: var(--accent); }

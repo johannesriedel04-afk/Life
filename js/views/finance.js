@@ -14,7 +14,7 @@ import { extractPdfRows } from '../services/pdftext.js';
 import { parseBankPdf } from '../services/bankpdf.js';
 import { isTradeRepublic, parseTradeRepublic, portfolio } from '../services/traderepublic.js';
 import {
-  flowOf, merchantKey, fixedTest, sums, coverage, fullMonths, average, fixedList, cumulative, openMerchants, centRepairs, catRepairs, transferRepairs
+  RENT_KEY, isShare, accounted, dayOf, payday, rentMonth, rentPeople, rentUsual, sharedRent, shiftOf, flowOf, merchantKey, fixedTest, sums, coverage, fullMonths, average, fixedList, cumulative, openMerchants, centRepairs, catRepairs, transferRepairs
 } from '../services/finstats.js';
 import { mountDepot, rememberDepot } from './finance-depot.js';
 
@@ -163,7 +163,9 @@ function byDateAsc(a, b) {
 }
 
 function loadData() {
-  const txs = store.all('transactions').map(normalizeTx).filter(Boolean);
+  const raw = store.all('transactions').map(normalizeTx).filter(Boolean);
+  const shift = shiftOf(raw, store.settings());
+  const txs = accounted(raw, shift, Boolean(store.settings().finRent));
   txs.sort((a, b) => -byDateAsc(a, b));
   const accounts = store.all('finAccounts').map(normalizeAccount);
   const snaps = store.all('finSnapshots')
@@ -193,16 +195,18 @@ function loadData() {
   const recurring = detectRecurring(txs, today, settings.finRecurringIgnore);
   const isFixed = fixedTest(recurring, settings.finFixed || {});
   const { start, end } = coverage(txs, accounts);
-  const months = fullMonths({ start, end }, today);
+  const pay = payday(txs);
+  const months = fullMonths({ start, end }, today, 6, shift.on && pay ? pay.day : settings.finRent ? shift.day : 0);
+  const rentKeys = settings.finRent ? new Set(settings.finRent.people.map((p) => p.key)) : null;
   return {
     txs, accounts, accById, snaps, snapsByAcc, txByAcc, budgets, rules, settings, today, trades,
-    recurring, isFixed, start, end, months, avg: average(txs, isFixed, months)
+    recurring, isFixed, start, end, months, shift, pay, rentKeys, avg: average(txs, isFixed, months)
   };
 }
 
 /** Ausgaben-Kategorie einer Buchung (für Donut/Budgets) – unbekannte IDs bleiben erhalten. */
 function spendCat(t) {
-  if (t.category && !isIncomeCategory(t.category)) return t.category;
+  if (t.category && (t.category === 'refund' || !isIncomeCategory(t.category))) return t.category;
   return 'other';
 }
 
@@ -214,7 +218,7 @@ export function periodStats(txs, from, to) {
   const byCat = new Map();
   const incByCat = new Map();
   for (const t of txs) {
-    if (t.date < from || t.date > to) continue;
+    if (dayOf(t) < from || dayOf(t) > to) continue;
     count++;
     const f = flowOf(t);
     if (!f) continue;
@@ -361,22 +365,25 @@ export function detectRecurring(txs, today = todayISO(), ignored = []) {
   return out.sort((a, b) => b.monthly - a.monthly);
 }
 
-function topMerchants(txs, from, to, limit = 5) {
+function topMerchants(txs, from, to, limit = 5, keys = null) {
+  const shared = sharedRent(txs, keys);
   const map = new Map();
   for (const t of txs) {
-    if (t.date < from || t.date > to) continue;
+    if (dayOf(t) < from || dayOf(t) > to) continue;
     const f = flowOf(t);
-    if (!f || f.exp <= 0) continue;
-    const k = payeeKey(t.payee) || normText(t.purpose).split(' ').slice(0, 2).join(' ') || '?';
+    const rent = shared && isShare(t, keys);   // Miete netto: der eigene Anteil
+    if (!f || (f.exp <= 0 && !rent)) continue;
+    const k = rent ? RENT_KEY : payeeKey(t.payee) || normText(t.purpose).split(' ').slice(0, 2).join(' ') || '?';
     if (!map.has(k)) map.set(k, { key: k, sum: 0, count: 0, names: new Map(), cat: spendCat(t) });
     const m = map.get(k);
     m.sum += f.exp;
     m.count++;
-    const nm = txTitle(t);
+    const nm = rent ? 'Miete (dein Anteil)' : txTitle(t);
     m.names.set(nm, (m.names.get(nm) || 0) + 1);
   }
   return [...map.values()]
     .map((m) => ({ ...m, sum: round2(m.sum), name: [...m.names.entries()].sort((a, b) => b[1] - a[1])[0][0] }))
+    .filter((m) => m.sum > 0)
     .sort((a, b) => b.sum - a.sum)
     .slice(0, limit);
 }
@@ -527,14 +534,14 @@ function sameMerchant(t, key) {
 }
 
 /** Regel „Händler → Kategorie“ anlegen oder ändern → undo(). Je Händler höchstens eine für Einnahmen, Ausgaben und Umbuchungen. */
-function saveRule(key, category, { field = 'payee', sign = '' } = {}) {
-  const kind = (c) => (isIncomeCategory(c) ? 'in' : isTransferCategory(c) ? 'transfer' : 'out');
-  const existing = store.all('finRules').find((r) => normText(r.match) === key && (r.field || 'payee') === field && kind(r.category) === kind(category) && (r.sign || '') === sign);
+function saveRule(key, category, { field = 'payee', sign = '', net = false } = {}) {
+  const kind = (c, n) => (n ? 'net' : isIncomeCategory(c) ? 'in' : isTransferCategory(c) ? 'transfer' : 'out');
+  const existing = store.all('finRules').find((r) => normText(r.match) === key && (r.field || 'payee') === field && kind(r.category, r.net) === kind(category, net) && (r.sign || '') === sign);
   if (existing) {
     store.update('finRules', existing.id, { category });
     return () => store.restore('finRules', existing);
   }
-  const r = store.add('finRules', { match: key, field, category, ...(sign ? { sign } : {}) });
+  const r = store.add('finRules', { match: key, field, category, ...(sign ? { sign } : {}), ...(net ? { net } : {}) });
   return () => store.remove('finRules', r.id);
 }
 
@@ -543,8 +550,13 @@ async function askRule(tx, newCat) {
   if (!key) return;
   const name = prettyPayee(tx.payee) || key;
   const label = categoryById(newCat).label;
+  const wg = store.where('finRules', (r) => r.wg);
+  if (wg.some((r) => ruleMatches(r, tx))) {
+    toast(`Gilt nur für diese Buchung. ${name} gehört zu deiner WG-Miete, ändern kannst du das unter „Konten“.`);
+    return;
+  }
   const affected = store.where('transactions', (t) => t.id !== tx.id && String(t.category || '') !== newCat && sameMerchant(t, key)
-    && !t.splitOf && !t.catOk && (isTransferCategory(newCat) || (t.amount > 0) === (tx.amount > 0)));   // bewusst Zugeordnetes und Aufgeteiltes bleibt
+    && !t.splitOf && !t.catOk && !wg.some((r) => ruleMatches(r, t)) && (isTransferCategory(newCat) || (t.amount > 0) === (tx.amount > 0)));   // bewusst Zugeordnetes und Aufgeteiltes bleibt
   const ok = await confirmDialog({
     title: `Für alle Buchungen von ${name} merken?`,
     message: affected.length
@@ -554,7 +566,8 @@ async function askRule(tx, newCat) {
     cancelText: 'Nur diese'
   });
   if (!ok) return;
-  const undoRule = saveRule(key, newCat);
+  const offset = tx.amount > 0 && isExpenseCategory(newCat);   // Geld zurück: senkt die Ausgaben dieser Kategorie
+  const undoRule = saveRule(key, newCat, offset ? { sign: 'in', net: true } : {});
   const prevCats = affected.map((t) => ({ id: t.id, category: t.category == null ? '' : t.category }));
   if (affected.length) store.updateMany('transactions', affected.map((t) => ({ id: t.id, category: newCat })));
   toast(affected.length ? `Gemerkt – ${plural(affected.length, 'Buchung', 'Buchungen')} angepasst` : `Gemerkt für ${name}`, {
@@ -634,7 +647,8 @@ function openTxSheet(existing = null, preset = {}) {
   };
   const autoCat = () => {
     if (catTouched) return;
-    const probe = { payee: form.payee.value, purpose: form.purpose.value, amount: type === 'in' ? 1 : -1 };
+    const size = Math.abs(parseAmount(form.amount.value, 'comma') || 0) || 1;
+    const probe = { payee: form.payee.value, purpose: form.purpose.value, amount: type === 'in' ? size : -size };
     cat = form.payee.value.trim() || form.purpose.value.trim() ? categorize(probe, data.rules) : (type === 'in' ? 'income-other' : 'other');
     drawCat();
   };
@@ -680,7 +694,7 @@ function openTxSheet(existing = null, preset = {}) {
     }
   });
   form.addEventListener('change', (e) => {
-    if (e.target && (e.target.name === 'payee' || e.target.name === 'purpose')) autoCat();
+    if (e.target && ['payee', 'purpose', 'amount'].includes(e.target.name)) autoCat();
   });
   form.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
@@ -734,6 +748,7 @@ function openTxSheet(existing = null, preset = {}) {
       store.update('transactions', orig.id, {
         ...values,
         ...(orig.category !== cat ? { catOk: true } : {}),
+        ...(orig.category === 'transfer' && cat !== 'transfer' ? { noLink: true } : {}),   // bewusst keine Umbuchung
         // Betrag der Bank merken, damit ein erneuter Import die Buchung wiedererkennt
         ...(orig.hash && amount !== orig.amount && (orig.origAmount === undefined || orig.origAmount === null) ? { origAmount: orig.amount } : {})
       });
@@ -785,6 +800,114 @@ async function openSplitSheet(tx) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Einstellungen: Gehalt am Monatsende, WG-Miete                       */
+/* ------------------------------------------------------------------ */
+
+async function openShiftSheet(data) {
+  const v = await formSheet({
+    title: 'Gehalt am Monatsende',
+    fields: [
+      { name: 'on', label: 'Geld, das am Monatsende kommt, zählt …', type: 'chips', value: data.shift.on ? 'next' : 'same', options: [{ value: 'next', label: 'für den nächsten Monat' }, { value: 'same', label: 'für denselben Monat' }], hint: 'Beim nächsten Monat lebst du im Dezember vom Gehalt, das am 30. November kam. Dann bist du nicht den ganzen Monat im Minus.' },
+      { name: 'day', label: 'Ab welchem Tag?', type: 'number', value: data.shift.day, min: 15, max: 31, required: true, hint: `${data.pay ? `Dein Gehalt kommt meist am ${data.pay.day}. ` : ''}Gilt für Gehalt, Eltern, BAföG und Stipendium, nicht für kleine Beträge von Freunden. Die Miete vom Monatsende zählt dann auch für den nächsten Monat.` }
+    ],
+    submitText: 'Speichern'
+  });
+  if (!v || v.__delete) return;
+  const prev = store.settings().finShift ?? null;
+  store.setSetting('finShift', { on: v.on === 'next', day: Math.min(31, Math.max(15, Math.round(v.day))) });
+  toast('Gespeichert', { actionText: 'Rückgängig', onAction: () => store.setSetting('finShift', prev) });
+}
+
+/** Wer gehört zur Miete? Alles mit diesen Personen wird verrechnet; übrig bleibt der eigene Anteil. */
+function openRentSheet(data) {
+  const cfg = store.settings().finRent || null;
+  const people = rentPeople(data.txs, txTitle);
+  const known = new Map((cfg ? cfg.people : []).map((p) => [p.key, p]));
+  (cfg ? cfg.people : []).forEach((p) => { if (!people.some((x) => x.key === p.key)) people.push({ ...p, rent: true, inN: 0, outN: 0, typIn: 0, typOut: 0 }); });
+  if (!people.length) {
+    toast('Dafür braucht es erst Buchungen mit Mietzahlungen.');
+    return;
+  }
+  const on_ = new Set(people.filter((p) => (cfg ? known.has(p.key) : p.rent)).map((p) => p.key));
+  const amounts = people.flatMap((p) => [p.typIn, p.typOut]).filter((x) => x >= 50);
+  const minStart = cfg && Number.isFinite(Number(cfg.min)) ? Number(cfg.min) : Math.max(0, Math.floor(Math.min(...amounts, 400) / 20) * 10);
+  const show = (n_) => (n_ ? String(n_).replace('.', ',') : '');
+  const sheet = openSheet({
+    title: 'WG-Miete',
+    full: true,
+    className: 'v-finance fin-sheet',
+    body: `
+      <p class="fin-imp-text">Wer gehört zu deiner Miete? Was du an diese Personen überweist und von ihnen bekommst, wird verrechnet. Übrig bleibt dein Anteil.</p>
+      <div class="list mt-3">${people.map((p, i) => `
+        <div class="list-item">
+          <span class="li-main"><span class="li-title">${esc(p.name)}</span><span class="li-sub">${esc([p.inN ? `du bekommst meist ${eur(p.typIn, { round: true })}` : '', p.outN ? `du zahlst meist ${eur(p.typOut, { round: true })}` : ''].filter(Boolean).join(', ') || 'zurzeit keine Buchungen')}</span></span>
+          <button type="button" class="switch" role="switch" aria-checked="${on_.has(p.key)}" data-person="${i}" aria-label="${esc(p.name)} gehört zur Miete"></button>
+        </div>`).join('')}</div>
+      <div class="field mt-3"><label for="fin-rent-min">Nur Überweisungen ab (€)</label><input id="fin-rent-min" class="input" type="text" inputmode="decimal" autocomplete="off" value="${esc(show(minStart))}" placeholder="0"><div class="hint">Damit zählt ein geteilter Einkauf mit denselben Leuten nicht als Miete.</div></div>
+      <div class="field"><label for="fin-rent-share">Dein Anteil pro Monat (optional)</label><input id="fin-rent-share" class="input" type="text" inputmode="decimal" autocomplete="off" value="${esc(show(cfg && cfg.share))}" placeholder="z. B. 410"><div class="hint">Dann prüft die App jeden Monat, ob es aufgeht.</div></div>`,
+    footer: `${cfg ? '<button type="button" class="btn danger" data-rent="off">Ausschalten</button>' : ''}<button type="button" class="btn primary" data-rent="save">Speichern</button>`
+  });
+  sheet.body.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('[data-person]') : null;
+    if (!b) return;
+    const key = people[Number(b.dataset.person)].key;
+    if (on_.has(key)) on_.delete(key); else on_.add(key);
+    b.setAttribute('aria-checked', String(on_.has(key)));
+    haptic();
+  });
+  sheet.footer.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('[data-rent]') : null;
+    if (!b) return;
+    const read = (id) => { const s = sheet.body.querySelector(id).value.trim(); return s ? parseAmount(s, 'comma') : 0; };
+    const min = read('#fin-rent-min');
+    const share = read('#fin-rent-share');
+    if (min === null || min < 0 || share === null || share < 0) { haptic(30); toast('Bitte gib Beträge als Zahl ein, zum Beispiel 410.', { type: 'error' }); return; }
+    const chosen = b.dataset.rent === 'off' ? [] : people.filter((p) => on_.has(p.key));
+    if (b.dataset.rent === 'save' && !chosen.length) { toast('Wähl mindestens eine Person aus.', { type: 'error' }); return; }
+    haptic();
+    sheet.close();
+    applyRent(chosen.length ? { min, share: share || null, people: chosen.map(({ key, field, name }) => ({ key, field: field || 'payee', name })) } : null);
+  });
+}
+
+/** WG-Miete speichern: Regeln für die Personen anlegen und vorhandene Buchungen neu zuordnen. */
+function applyRent(cfg) {
+  const before = { cfg: store.settings().finRent || null, rules: store.where('finRules', (r) => r.wg) };
+  store.removeMany('finRules', before.rules.map((r) => r.id));
+  const now = cfg ? store.addMany('finRules', cfg.people.map((p) => ({ match: p.key, field: p.field, category: 'rent', net: true, wg: true, ...(cfg.min ? { min: cfg.min } : {}) }))) : [];
+  const rules = store.all('finRules');
+  const keys = new Set([...(cfg ? cfg.people : []), ...(before.cfg ? before.cfg.people : [])].map((p) => p.key));
+  const patches = [];
+  const KEEP = new Set(['salary', 'interest', 'bafoeg', 'scholarship', 'savings']);
+  /** Darf das zur Miete werden? Bewusst anders Zugeordnetes (z. B. „Reisen“) bleibt. Rückzahlungen, die bisher als Einnahme oder Umbuchung liefen, schon. */
+  const may = (t) => {
+    if (!t.catOk) return !isTransferCategory(t.category) && !KEEP.has(t.category);
+    return t.amount > 0 ? (isIncomeCategory(t.category) && !KEEP.has(t.category)) || isTransferCategory(t.category) : ['', 'other', 'transfer'].includes(t.category || '');
+  };
+  loadTxs().forEach((t) => {
+    if (t.splitOf || !keys.has(merchantKey(t))) return;
+    if (now.some((r) => ruleMatches(r, t))) {
+      if (t.category !== 'rent' && may(t)) patches.push({ id: t.id, category: 'rent', preRent: t.category || 'other' });
+      return;
+    }
+    if (t.category !== 'rent') return;   // zählt nicht (mehr) zur WG: frühere Kategorie zurück, sonst neu einordnen
+    const category = t.preRent || (t.catOk ? 'rent' : categorize(t, rules));
+    if (category !== 'rent' || t.preRent) patches.push({ id: t.id, category, preRent: '' });
+  });
+  const undo = patchTxs(patches, ['category', 'preRent']);
+  store.setSetting('finRent', cfg);
+  toast(cfg ? 'WG-Miete wird jetzt verrechnet' : 'WG-Miete ausgeschaltet', {
+    actionText: 'Rückgängig',
+    onAction: () => {
+      undo();
+      store.removeMany('finRules', now.map((r) => r.id));
+      if (before.rules.length) store.restoreMany('finRules', before.rules);
+      store.setSetting('finRent', before.cfg);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* Offene Zahlungen der Reihe nach zuordnen                            */
 /* ------------------------------------------------------------------ */
 
@@ -796,6 +919,7 @@ function openAskSheet() {
   const undos = [];
   const sheet = openSheet({
     title: 'Wohin gehört das?',
+    onClose: () => linkTransfers(true),
     body: '<div class="fin-ask"></div>',
     footer: '<button type="button" class="btn" data-ask="back" disabled>Zurück</button><button type="button" class="btn" data-ask="skip">Überspringen</button>',
     full: true,
@@ -811,7 +935,7 @@ function openAskSheet() {
     const g = groups[i];
     const t = g.items[0];
     const nameless = g.match.startsWith('kartenzahlung');
-    const opts = (kind) => CATEGORIES.filter((c) => c.kind === kind).map((c) => `
+    const opts = (kind, skip = '') => CATEGORIES.filter((c) => c.kind === kind && c.id !== skip).map((c) => `
       <button type="button" class="fin-catopt" data-cat="${c.id}"><span class="fin-catopt-ic" style="--fc:${c.color}">${ic(c.icon, 20)}</span><span class="fin-catopt-label">${esc(c.label)}</span></button>`).join('');
     box.innerHTML = `
       <div class="fin-ask-bar"><span style="width:${((i / groups.length) * 100).toFixed(1)}%"></span></div>
@@ -820,6 +944,7 @@ function openAskSheet() {
       <div class="fin-ask-sum">${plural(g.items.length, g.type === 'in' ? 'Eingang' : 'Zahlung', g.type === 'in' ? 'Eingänge' : 'Zahlungen')} · ${g.items.length > 1 ? 'zusammen ' : ''}${esc(eur(g.sum))}</div>
       <div class="fin-ask-items">${g.items.slice(0, 3).map((x) => `<div><span class="num">${esc(shortDate(x.date))}</span><span class="ellipsis">${esc(x.purpose || x.payee)}</span><b class="num">${esc(eur(x.amount, { sign: true }))}</b></div>`).join('')}</div>
       <div class="fin-catgrid">${opts(g.type === 'in' ? 'income' : 'expense')}${opts('transfer')}</div>
+      ${g.type === 'in' ? `<div class="fin-catgroup-title fin-ask-back">Oder Geld zurück für …</div><p class="fin-note">Zum Beispiel der Mietanteil eines Mitbewohners. Zählt nicht als Einnahme, sondern senkt diese Ausgabe.</p><div class="fin-catgrid">${opts('expense', 'savings')}</div>` : ''}
       <p class="fin-note">Umbuchung = Geld zwischen deinen eigenen Konten. Die App merkt sich deine Wahl für diesen ${g.type === 'in' ? 'Absender' : 'Händler'}.</p>`;
     sheet.footer.querySelector('[data-ask="back"]').disabled = i === 0;
     sheet.body.scrollTop = 0;
@@ -830,7 +955,8 @@ function openAskSheet() {
     haptic();
     const g = groups[i];
     const category = b.dataset.cat;
-    const undoRule = g.match ? saveRule(g.match, category, { field: g.field, sign: category === 'transfer' ? g.type : '' }) : () => {};
+    const back = g.type === 'in' && isExpenseCategory(category);
+    const undoRule = g.match ? saveRule(g.match, category, { field: g.field, sign: category === 'transfer' ? g.type : back ? 'in' : '', net: back }) : () => {};
     const before = g.items.map((t) => ({ id: t.id, category: t.category, catOk: Boolean(t.catOk) }));
     store.updateMany('transactions', g.items.map((t) => ({ id: t.id, category, catOk: true })));
     undos[i] = () => { undoRule(); store.updateMany('transactions', before); };
@@ -854,7 +980,7 @@ function openAskSheet() {
 /* ------------------------------------------------------------------ */
 
 const loadTxs = () => store.all('transactions').map(normalizeTx).filter(Boolean);
-const REPAIR = 4;       // hochzählen, wenn neue Kategorien oder Schlüsselwörter auf alte Buchungen wirken sollen
+const REPAIR = 5;       // hochzählen, wenn neue Kategorien oder Schlüsselwörter auf alte Buchungen wirken sollen
 let centsAsked = false;  // höchstens einmal pro App-Start fragen
 
 /** Vorher-Werte der Buchungen merken → undo() */
@@ -867,8 +993,8 @@ function patchTxs(patches, keys) {
 }
 
 /** Nach einem Import: Geld zwischen eigenen Konten als Umbuchung erkennen → undo() */
-function linkTransfers() {
-  return patchTxs(transferRepairs(loadTxs()), ['category']);
+function linkTransfers(sure = false) {
+  return patchTxs(transferRepairs(loadTxs(), { sure }), ['category']);
 }
 
 /** Beim Öffnen: alte Importe ohne Komma (nach Rückfrage) und einmalig Händler hinter PayPal und neue Kategorien. */
@@ -880,6 +1006,7 @@ async function repairImports() {
     store.setSetting('finRepair', REPAIR);
     if (moved) toast(`Neu: ${plural(moved, 'Buchung liegt', 'Buchungen liegen')} jetzt bei „Drogerie“ oder „Alkohol & Bars“.`, { actionText: 'Rückgängig', duration: 7000, onAction: undo });
   }
+  linkTransfers(true);
   if (!centsAsked) await repairCents();
 }
 
@@ -1432,7 +1559,7 @@ export default {
       facc: '',
       fcat: '',
       limit: PAGE,
-      backScroll: 0,
+      stack: [],   // Berichte, aus denen man kam
       showArchived: false
     };
     let data = null;
@@ -1469,7 +1596,7 @@ export default {
 
     const monthNav = () => {
       const minMonth = data.txs.length ? startOfMonth(data.txs[data.txs.length - 1].date) : startOfMonth(today);
-      const maxTx = data.txs.length ? startOfMonth(data.txs[0].date) : startOfMonth(today);
+      const maxTx = data.txs.length ? startOfMonth(data.txs.reduce((m, t) => (dayOf(t) > m ? dayOf(t) : m), '')) : startOfMonth(today);
       const maxMonth = maxTx > startOfMonth(today) ? maxTx : startOfMonth(today);
       const isCurrent = st.month === startOfMonth(today);
       const stats = periodStats(data.txs, st.month, endOfMonth(st.month));
@@ -1478,7 +1605,7 @@ export default {
           <button type="button" class="icon-btn" data-act="month-prev" aria-label="Vorheriger Monat"${st.month <= minMonth ? ' disabled' : ''}>${ic('chevron-left', 22)}</button>
           <button type="button" class="dn-label" data-act="month-today" aria-label="Zum aktuellen Monat">
             <span class="dn-title">${esc(monthLabel(st.month))}</span>
-            <span class="dn-sub">${isCurrent ? 'Aktueller Monat' : 'Zum aktuellen Monat tippen'} · ${plural(stats.count, 'Buchung', 'Buchungen')}</span>
+            <span class="dn-sub">${isCurrent ? 'Aktueller Monat · ' : ''}${plural(stats.count, 'Buchung', 'Buchungen')}${isCurrent ? '' : ' · zurück zu heute'}</span>
           </button>
           <button type="button" class="icon-btn" data-act="month-next" aria-label="Nächster Monat"${st.month >= maxMonth ? ' disabled' : ''}>${ic('chevron-right', 22)}</button>
         </div>`;
@@ -1543,31 +1670,49 @@ export default {
       const s = sums(data.txs, data.isFixed, st.month, endOfMonth(st.month));
       const a = data.avg;
       const isCurrent = st.month === startOfMonth(today);
-      const tile = (label, value, color, avg) => `
-        <div class="fin-tile">
-          <span class="fin-tile-l"><i style="background:${color}"></i>${label}</span>
+      const tile = (kind, label, value, color, avg) => `
+        <button type="button" class="fin-tile" data-act="flow" data-v="${kind}">
+          <span class="fin-tile-l"><i style="background:${color}"></i>${label}${ic('chevron-right', 14)}</span>
           <span class="fin-tile-v num">${esc(eur(value))}</span>
           ${avg ? `<span class="fin-tile-a num">Ø ${esc(eur(avg, { round: true }))}</span>` : ''}
-        </div>`;
+        </button>`;
       // Bis Monatsende: üblicher Eingang, übliche Fixkosten, die noch kommen, und was schon ausgegeben ist
-      let rest = '';
+      const lines = [];
+      const note = (icon_, cls, text, act = '') => lines.push(`<${act ? `button type="button" data-act="${act}"` : 'div'} class="fin-compare ${cls}">${ic(icon_, 18)}<span>${esc(text)}</span>${act ? ic('chevron-right', 16) : ''}</${act ? 'button' : 'div'}>`);
       if (isCurrent && a && a.inc > 0) {
-        const days = daysBetween(today, endOfMonth(today)) + 1;
-        const free = round2(Math.max(s.inc, a.inc) - s.exp - Math.max(0, a.fix - s.fix) - Math.max(0, s.inv));
-        rest = `<div class="fin-compare ${free >= 0 ? 'good' : 'bad'}">${ic(free >= 0 ? 'wallet' : 'alert-triangle', 18)}<span>${esc(free >= 0
-          ? `Bis Monatsende hast du noch etwa ${eur(free, { round: true })} frei, das sind ${eur(free / days, { round: true })} pro Tag.`
-          : `Du liegst etwa ${eur(-free, { round: true })} über dem, was normal hereinkommt.`)}</span></div>`;
+        const dim = Number(endOfMonth(today).slice(8, 10));
+        const left = dim - Number(today.slice(8, 10));
+        // Miete getrennt: Haben die Mitbewohner noch nicht überwiesen, kommt ihr Anteil noch
+        const shared = sharedRent(data.txs, data.rentKeys);
+        const cur = rentMonth(data.txs, st.month, txTitle, data.rentKeys);
+        const usual = shared ? rentUsual(data.txs, data.months, txTitle, data.rentKeys) : [];
+        const seen = (u) => { const r = cur.rows.find((x) => x.dir === u.dir && x.key === u.key); return r ? r.amount : 0; };
+        const rentOpen = usual.reduce((x, u) => x + (u.dir === 'out' ? 1 : -1) * Math.max(0, u.amount - seen(u)), 0);
+        const usualNet = usual.reduce((x, u) => x + (u.dir === 'out' ? u.amount : -u.amount), 0);
+        const fixOpen = shared ? Math.max(0, (a.fix - usualNet) - (s.fix - cur.net)) + rentOpen : Math.max(0, a.fix - s.fix);
+        const free = round2(Math.max(s.inc, a.inc) - s.exp - fixOpen);
+        const end = free - a.vari * (left / dim);
+        note(end >= 0 ? 'trending-up' : 'trending-down', end >= 0 ? 'good' : 'bad', end >= 0
+          ? `Voraussichtlich bleiben dir am Monatsende etwa ${eur(end, { round: true })}.`
+          : `Gibst du weiter so viel aus wie sonst, fehlen am Monatsende etwa ${eur(-end, { round: true })}.`);
+        const daily = (free - Math.max(0, s.inv)) / (left + 1);   // Investiertes ist nicht mehr zum Ausgeben da
+        if (daily > 0) note('wallet', 'good', `Bis dahin kannst du bis zu ${eur(daily, { round: true })} pro Tag ausgeben, ohne ins Minus zu kommen.`);
       }
+      const early = data.txs.filter((t) => t.m && dayOf(t).slice(0, 7) === st.month.slice(0, 7) && flowOf(t) && flowOf(t).inc > 0).sort((x, y) => y.amount - x.amount)[0];
+      if (early) note('calendar', '', `Dein Geld vom ${fmtDate(early.date, 'medium')} zählt schon für ${monthName(st.month)}.`, 'shift');
+      if (!early && data.shift.on && st.month < startOfMonth(today) && s.count && !data.months.includes(st.month) && st.month <= addMonths(startOfMonth(data.start || st.month), 1)) note('info', '', 'Das Gehalt vom Ende des Vormonats fehlt in deinen Daten. Deshalb sieht dieser Monat schlechter aus, als er war.');
+      if (!isCurrent && s.inv > Math.max(0, s.over) + 1) note('piggy-bank', '', `Investiert hast du ${eur(s.inv - Math.max(0, s.over), { round: true })} mehr, als übrig war. Das kam aus deinem Ersparten.`);
+      const rest = lines.join('');
       return `
         <div class="card fin-hero">
           <div class="fin-hero-label">${s.over < 0 ? 'Zu viel ausgegeben' : 'Übrig'} im ${esc(monthName(st.month))}</div>
           <div class="fin-hero-value num ${s.over < 0 ? 'neg' : s.over > 0 ? 'pos' : ''}">${esc(eur(s.over, { sign: true }))}</div>
           ${splitBarHtml(parts(s))}
           <div class="fin-tiles">
-            ${tile('Einnahmen', s.inc, 'var(--text-3)', a && a.inc)}
-            ${tile('Fixkosten', s.fix, COL.fix, a && a.fix)}
-            ${tile('Variabel', s.vari, COL.vari, a && a.vari)}
-            ${tile('Investiert', s.inv, COL.inv, a && a.inv)}
+            ${tile('inc', 'Einnahmen', s.inc, 'var(--text-3)', a && a.inc)}
+            ${tile('fix', 'Fixkosten', s.fix, COL.fix, a && a.fix)}
+            ${tile('vari', 'Variabel', s.vari, COL.vari, a && a.vari)}
+            ${tile('inv', 'Investiert', s.inv, COL.inv, a && a.inv)}
           </div>
           ${s.count ? rest : `<div class="fin-compare">${ic('info', 18)}<span>Keine Buchungen in diesem Monat.</span></div>`}
         </div>`;
@@ -1601,6 +1746,79 @@ export default {
         </section>`;
     };
 
+    /** Übrig je Monat als Balken nach oben (grün) oder unten (rot), mit Durchschnitt. */
+    const leftSection = () => {
+      const a = data.avg;
+      if (!a || a.months < 2) return '';
+      const list = data.months.slice().reverse().map((m) => ({ m, v: sums(data.txs, data.isFixed, m, endOfMonth(m)).over }));
+      const up = Math.max(1, a.over, ...list.map((x) => x.v));
+      const down = Math.max(0, -a.over, ...list.map((x) => -x.v));
+      const span = up + down;
+      const best = list.reduce((x, y) => (y.v > x.v ? y : x));
+      const worst = list.reduce((x, y) => (y.v < x.v ? y : x));
+      const tile = (label, value, sub) => `<div class="fin-tile"><span class="fin-tile-l">${label}</span><span class="fin-tile-v num ${value < 0 ? 'neg' : ''}">${esc(eur(value, { round: true }))}</span><span class="fin-tile-a">${esc(sub)}</span></div>`;
+      // Kontostand am Tag vor dem Gehalt: Das ist wörtlich, was am Ende des Monats noch da ist
+      const accs = data.accounts.filter((x) => !x.archived && (x.type === 'giro' || x.type === 'cash'));
+      const pays = data.txs.filter((t) => t.category === 'salary' && t.amount > 0 && data.months.some((m) => dayOf(t).slice(0, 7) === m.slice(0, 7)));
+      const before = pays.map((t) => accs.map((x) => balanceAt(x, addDays(t.date, -1), data)).filter((v) => v !== null)).filter((l) => l.length).map((l) => l.reduce((x, y) => x + y, 0));
+      const beforeAvg = before.length >= 2 ? before.reduce((x, y) => x + y, 0) / before.length : null;
+      return `
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">Am Monatsende übrig</h2><span class="fin-head-note">Ø aus ${plural(a.months, 'Monat', 'Monaten')}</span></div>
+          <div class="card pad">
+            <div class="fin-left-top"><b class="num ${a.over < 0 ? 'fin-neg' : ''}">${esc(eur(a.over, { round: true }))}</b><span>im Mittel</span></div>
+            <div class="fin-left" style="--zero:${(up / span).toFixed(3)}">
+              <i class="fin-left-avg" style="--at:${((up - a.over) / span).toFixed(3)}"></i>
+              ${list.map((x) => `
+                <button type="button" class="fin-left-col${x.m === st.month ? ' active' : ''}" data-act="pick-month" data-month="${x.m}" aria-label="${esc(`${monthLabel(x.m)}: ${eur(x.v, { sign: true })}`)}">
+                  <span class="fin-left-plot"><i class="${x.v < 0 ? 'down' : 'up'}" style="top:${(((up - Math.max(0, x.v)) / span) * 100).toFixed(1)}%;height:${Math.max(0.8, (Math.abs(x.v) / span) * 100).toFixed(1)}%"></i></span>
+                  <span class="fin-left-v num">${esc(eur(x.v, { round: true }).replace(/\s?€/, ''))}</span>
+                  <span class="fin-blabel">${esc(monthShort(x.m))}</span>
+                </button>`).join('')}
+            </div>
+            <div class="fin-tiles">
+              ${tile('Bester Monat', best.v, monthName(best.m))}
+              ${tile('Schwächster Monat', worst.v, monthName(worst.m))}
+              ${a.inv > 0 ? tile('Nach dem Investieren', a.over - a.inv, `Ø ${eur(a.inv, { round: true })} investiert`) : ''}
+              ${beforeAvg !== null ? tile('Kontostand vor dem Gehalt', beforeAvg, 'Ø am Tag davor') : ''}
+            </div>
+            <p class="fin-note">Einnahmen minus alle Ausgaben. Die gestrichelte Linie ist dein Durchschnitt.</p>
+          </div>
+        </section>`;
+    };
+
+    /** Woher das Geld kommt: Absender im Schnitt pro Monat. */
+    const incomeSection = () => {
+      if (!data.avg) return '';
+      const list = flowGroups('inc', data.months).slice(0, 4);
+      if (!list.length) return '';
+      const max = list[0].sum;
+      return `
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">Einnahmen</h2><button type="button" data-act="flow" data-v="inc">Alle</button></div>
+          <div class="list">${list.map((g) => `
+            <button type="button" class="list-item" data-act="merchant" data-q="${esc(g.name)}">
+              ${catIcon(categoryById(g.category || 'income-other'))}
+              <span class="li-main">
+                <span class="fin-catrow-top"><span class="li-title">${esc(g.name)}</span><span class="fin-catrow-amt num">${esc(eur(g.sum / data.months.length, { round: true }))}</span></span>
+                <span class="fin-catrow-bar"><span style="width:${Math.max(2, (g.sum / max) * 100).toFixed(1)}%;background:var(--success)"></span></span>
+                <span class="li-sub">${esc(categoryById(g.category || 'income-other').label)} · in ${g.months} von ${data.months.length} Monaten</span>
+              </span>
+            </button>`).join('')}</div>
+          <p class="fin-note">Schnitt pro Monat.</p>
+        </section>`;
+    };
+
+    const rentCard = () => {
+      if (data.settings.finRent || data.settings.finRentHide || !sharedRent(data.txs)) return '';
+      return `
+        <div class="card pad fin-rentcard">
+          <b>Wohnst du in einer WG?</b>
+          <p class="fin-note">Bei dir kommt auch Geld für die Miete herein. Sag der App, wer dazugehört, dann rechnet sie nur mit deinem Anteil und zeigt, wer schon überwiesen hat.</p>
+          <div class="fin-row2"><button type="button" class="btn" data-act="rent-hide">Nein danke</button><button type="button" class="btn primary" data-act="rent-setup">Einrichten</button></div>
+        </div>`;
+    };
+
     const categorySection = () => {
       const s = periodStats(data.txs, st.month, endOfMonth(st.month));
       const items = [...s.byCat.entries()]
@@ -1615,6 +1833,7 @@ export default {
             <div class="card pad fin-muted-card">Keine Ausgaben in ${esc(monthLabel(st.month))}.</div>
           </section>`;
       }
+      const back = [...s.byCat.entries()].filter(([, v]) => v < -0.004);
       let donutItems = items.map((it) => ({ id: it.id, label: it.cat.label, value: it.value, color: it.cat.color }));
       if (donutItems.length > 8) {
         const rest = donutItems.slice(7).reduce((a, b) => a + b.value, 0);
@@ -1643,6 +1862,7 @@ export default {
           <div class="card pad fin-donut-card">
             ${donutHtml(donutItems, total, eur(total, { round: total >= 1000 }), 'Ausgaben')}
             <p class="fin-hint">Tippe auf eine Kategorie für alle Buchungen.</p>
+            ${back.length ? `<p class="fin-note">${esc(`Davon geht noch ab, was zurückkam: ${back.map(([id, v]) => `${id === 'refund' ? 'Erstattungen' : categoryById(id).label} ${eur(-v)}`).join(', ')}. Macht zusammen ${eur(s.exp)}.`)}</p>` : ''}
           </div>
           <div class="list fin-catlist">${rows}</div>
         </section>`;
@@ -1790,14 +2010,14 @@ export default {
         </section>`;
     };
 
-    const fixedItems = () => fixedList(data.txs, data.isFixed, data.months, txTitle);
+    const fixedItems = () => fixedList(data.txs, data.isFixed, data.months, txTitle, data.rentKeys);
 
     const fixedRow = (f) => {
       const cat = categoryById(f.category);
       return `
         <button type="button" class="list-item" data-act="open-fixed" data-key="${esc(f.key)}">
           ${catIcon(cat)}
-          <span class="li-main"><span class="li-title">${esc(f.name)}</span><span class="li-sub">${esc(cat.label)} · zuletzt ${esc(eur(f.amount))} am ${esc(fmtDate(f.last, 'short'))}</span></span>
+          <span class="li-main"><span class="li-title">${esc(f.name)}</span><span class="li-sub">${esc(f.key === RENT_KEY ? 'Verrechnet mit deinen Mitbewohnern' : `${cat.label} · zuletzt ${eur(f.amount)} am ${fmtDate(f.last, 'short')}`)}</span></span>
           <span class="li-end fin-amt num">${esc(eur(f.monthly, { round: f.monthly >= 100 }))}</span>
         </button>`;
     };
@@ -1838,7 +2058,7 @@ export default {
     };
 
     const merchantSection = () => {
-      const top = topMerchants(data.txs, st.month, endOfMonth(st.month), 5);
+      const top = topMerchants(data.txs, st.month, endOfMonth(st.month), 5, data.rentKeys);
       if (!top.length) return '';
       const max = top[0].sum || 1;
       return `
@@ -1897,9 +2117,12 @@ export default {
     const overviewHtml = () => `
       ${monthNav()}
       ${askCard()}
+      ${rentCard()}
       ${heroHtml()}
+      ${leftSection()}
       ${avgSection()}
       ${flowSection()}
+      ${incomeSection()}
       ${categorySection()}
       ${raceSection()}
       ${fixedSection()}
@@ -2067,6 +2290,8 @@ export default {
           <div class="section-head"><h2 class="section-title">Verwalten</h2></div>
           <div class="list">
             <button type="button" class="list-item" data-act="import"><span class="li-icon">${ic('upload', 18)}</span><span class="li-main"><span class="li-title">Umsätze importieren</span><span class="li-sub">PDF oder CSV der Bank, Trade Republic</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
+            <button type="button" class="list-item" data-act="rent"><span class="li-icon">${ic('home', 18)}</span><span class="li-main"><span class="li-title">WG-Miete</span><span class="li-sub">${data.settings.finRent ? 'Anteile verrechnen und prüfen' : 'Mieten hin und her verrechnen'}</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
+            <button type="button" class="list-item" data-act="shift"><span class="li-icon">${ic('calendar', 18)}</span><span class="li-main"><span class="li-title">Gehalt am Monatsende</span><span class="li-sub">${data.shift.on ? `Zählt ab dem ${data.shift.day}. für den nächsten Monat` : 'Zählt für denselben Monat'}</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
             <button type="button" class="list-item" data-act="budgets"><span class="li-icon">${ic('target', 18)}</span><span class="li-main"><span class="li-title">Budgets</span><span class="li-sub">${data.budgets.length ? plural(data.budgets.length, 'Budget', 'Budgets') : 'Noch keine'}</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
             <button type="button" class="list-item" data-act="rules"><span class="li-icon">${ic('tag', 18)}</span><span class="li-main"><span class="li-title">Kategorie-Regeln</span><span class="li-sub">${data.rules.length ? plural(data.rules.length, 'Regel', 'Regeln') : 'Entstehen, wenn du Kategorien änderst'}</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
             <button type="button" class="list-item" data-act="recurring"><span class="li-icon">${ic('repeat', 18)}</span><span class="li-main"><span class="li-title">Abos & Verträge</span><span class="li-sub">${ignored ? `${ignored} ausgeblendet` : 'Automatisch erkannt'}</span></span><span class="li-end">${ic('chevron-right', 18)}</span></button>
@@ -2082,13 +2307,13 @@ export default {
       const from = st.month;
       const to = endOfMonth(st.month);
       const inCat = (t) => (catId === 'other' ? (t.category === 'other' || (!t.category && t.amount < 0)) : t.category === catId);
-      const list = data.txs.filter((t) => t.date >= from && t.date <= to && inCat(t));
+      const list = data.txs.filter((t) => dayOf(t) >= from && dayOf(t) <= to && inCat(t));
       const sumOf = (a, b) => {
         let s = 0;
         data.txs.forEach((t) => {
-          if (t.date < a || t.date > b || !inCat(t)) return;
+          if (dayOf(t) < a || dayOf(t) > b || !inCat(t)) return;
           const f = flowOf(t);
-          if (f) s += income ? f.inc : isInvestCategory(catId) ? f.inv : f.exp;
+          if (f) s += catId === 'refund' ? -f.exp : income ? f.inc : isInvestCategory(catId) ? f.inv : f.exp;
         });
         return round2(s);
       };
@@ -2112,7 +2337,7 @@ export default {
             <div class="fin-cat-hero-top">
               <span class="fin-catopt-ic lg" style="--fc:${safeColor(cat.color)}">${ic(cat.icon, 24)}</span>
               <div>
-                <div class="fin-hero-label">${income ? 'Einnahmen' : isInvestCategory(catId) ? 'Investiert im' : 'Ausgaben'} ${esc(monthName(st.month))}</div>
+                <div class="fin-hero-label">${catId === 'refund' ? 'Zurückbekommen im' : income ? 'Einnahmen' : isInvestCategory(catId) ? 'Investiert im' : 'Ausgaben'} ${esc(monthName(st.month))}</div>
                 <div class="fin-wealth-value num">${esc(eur(total))}</div>
                 ${avg > 0 ? `<div class="fin-kpi-delta">Ø ${esc(eur(avg, { round: true }))} in den 5 Monaten davor</div>` : ''}
               </div>
@@ -2194,6 +2419,176 @@ export default {
         </div>`;
     };
 
+    /* ---------- Detail: Bericht hinter einer Kachel ---------- */
+    const FLOW = {
+      inc: { title: 'Einnahmen', color: '#30d158', val: (t, f) => f.inc, how: 'Alles, was hereinkommt: Gehalt, Eltern, BAföG, Zinsen. Nicht dabei sind Umbuchungen zwischen deinen Konten, Erstattungen und Geld, das dir jemand zurückgibt (z. B. Mietanteile). Das senkt stattdessen deine Ausgaben.' },
+      fix: { title: 'Fixkosten', color: COL.fix, val: (t, f) => (f.exp && data.isFixed(t) ? f.exp : 0), how: 'Miete, Strom, Handy, Versicherungen und alles, was regelmäßig in ähnlicher Höhe abgeht. Mietanteile deiner Mitbewohner sind abgezogen. In jeder Buchung kannst du „Fixkosten“ umschalten.' },
+      vari: { title: 'Variabel', color: COL.vari, val: (t, f) => (f.exp && !data.isFixed(t) ? f.exp : 0), how: 'Alle Ausgaben, die keine Fixkosten sind. Erstattungen und Geld, das dir jemand zurückgibt, sind abgezogen.' },
+      inv: { title: 'Investiert', color: COL.inv, val: (t, f) => f.inv, how: 'Käufe minus Verkäufe, mit Gebühren. Die Überweisung an Trade Republic zählt als Umbuchung, erst der Kauf als investiert.' }
+    };
+    const flowVal = (kind, t) => { const f = flowOf(t); return f ? FLOW[kind].val(t, f) : 0; };
+    const inMonth = (t, m) => dayOf(t).slice(0, 7) === m.slice(0, 7);
+
+    /** Buchungen einer Kachel nach Händler/Absender: [{ key, name, category, sum, count, months, items }] */
+    const flowGroups = (kind, months) => {
+      const shared = sharedRent(data.txs, data.rentKeys);
+      const map = new Map();
+      data.txs.forEach((t) => {
+        const v = flowVal(kind, t);
+        if (!v || !months.some((m) => inMonth(t, m))) return;
+        const rent = shared && isShare(t, data.rentKeys);
+        const name = rent ? 'Miete (dein Anteil)' : kind === 'inv' ? txTitle({ ...t, payee: t.payee.replace(/^(Kauf|Verkauf) /, '') }) : txTitle(t);
+        const key = rent ? RENT_KEY : kind === 'inv' ? name : merchantKey(t) || name;
+        const o = map.get(key) || { key, name, category: t.category, sum: 0, count: 0, m: new Set() };
+        o.sum += v;
+        o.count++;
+        o.m.add(dayOf(t).slice(0, 7));
+        map.set(key, o);
+      });
+      return [...map.values()].map((o) => ({ ...o, sum: round2(o.sum), months: o.m.size })).sort((a, b) => b.sum - a.sum);
+    };
+
+    const flowDetailHtml = (kind) => {
+      const def = FLOW[kind];
+      if (!def) return null;
+      const items = data.txs.filter((t) => inMonth(t, st.month) && flowVal(kind, t));
+      const total = round2(items.reduce((s, t) => s + flowVal(kind, t), 0));
+      const groups = flowGroups(kind, [st.month]);
+      const n = data.months.length;
+      const usual = new Map(n ? flowGroups(kind, data.months).map((g) => [g.key, g]) : []);
+      const avg = data.avg ? data.avg[kind] : 0;
+      const bars_ = Array.from({ length: 6 }, (_, i) => addMonths(st.month, i - 5)).map((m) => ({ label: monthShort(m), value: Math.max(0, Math.round(sums(data.txs, data.isFixed, m, endOfMonth(m))[kind])), highlight: m === st.month }));
+      const isCurrent = st.month === startOfMonth(today);
+      // Fixkosten und Einnahmen, die diesen Monat noch fehlen
+      const open = isCurrent && n && (kind === 'fix' || kind === 'inc') ? [...usual.values()].filter((g) => g.months >= Math.max(2, n / 2) && g.sum > 0 && !groups.some((x) => x.key === g.key)) : [];
+      // Ringe: Einnahmen nach Absender, Investiert nach Wertpapier, Ausgaben nach Kategorie
+      let slices;
+      if (kind === 'inc' || kind === 'inv') {
+        const pal = ['#30d158', '#5e9eff', '#ffd60a', '#bf5af2', '#ff9f0a', '#64d2ff', '#ff6482', '#66d4cf'];
+        slices = groups.filter((g) => g.sum > 0).slice(0, 8).map((g, i) => ({ id: '', label: g.name, value: g.sum, color: pal[i] }));
+      } else {
+        const by = new Map();
+        items.forEach((t) => by.set(spendCat(t), (by.get(spendCat(t)) || 0) + flowVal(kind, t)));
+        slices = [...by.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, v]) => ({ id, label: categoryById(id).label, value: v, color: categoryById(id).color }));
+      }
+      const sliceSum = slices.reduce((s, x) => s + x.value, 0);
+      let split = '';
+      if (kind === 'inc' && n) {
+        const all = [...usual.values()];
+        const steady = all.filter((g) => g.months >= n * 0.6).reduce((s, g) => s + g.sum, 0) / n;
+        split = `<div class="fin-tiles"><div class="fin-tile"><span class="fin-tile-l">Regelmäßig</span><span class="fin-tile-v num">${esc(eur(steady, { round: true }))}</span><span class="fin-tile-a">Ø pro Monat</span></div><div class="fin-tile"><span class="fin-tile-l">Ab und zu</span><span class="fin-tile-v num">${esc(eur(Math.max(0, avg - steady), { round: true }))}</span><span class="fin-tile-a">Ø pro Monat</span></div></div>`;
+      }
+      const row = (g) => {
+        const u = usual.get(g.key);
+        const sub = [g.count > 1 ? plural(g.count, 'Buchung', 'Buchungen') : categoryById(g.category || 'income-other').label, u && n ? `Ø ${eur(u.sum / n, { round: true })} im Monat` : 'sonst nicht dabei'].join(' · ');
+        return `
+          <button type="button" class="list-item" data-act="${g.key === RENT_KEY ? 'rent' : 'merchant'}" data-q="${esc(g.name)}">
+            ${catIcon(categoryById(g.category || 'income-other'))}
+            <span class="li-main"><span class="li-title">${esc(g.name)}</span><span class="li-sub">${esc(sub)}</span></span>
+            <span class="li-end fin-amt num">${esc(eur(g.sum))}</span>
+          </button>`;
+      };
+      return `
+        ${detailHeader('Übersicht', def.title)}
+        <div class="view-body">
+          ${monthNav()}
+          <div class="card pad fin-cat-hero mt-3">
+            <div class="fin-hero-label">${def.title} im ${esc(monthName(st.month))}</div>
+            <div class="fin-wealth-value num">${esc(eur(total))}</div>
+            ${avg ? `<div class="fin-kpi-delta">${esc(`Ø ${eur(avg, { round: true })} im Monat${Math.abs(total - avg) < 1 ? '' : isCurrent && total < avg ? ', der Monat läuft noch' : `, also ${eur(Math.abs(total - avg), { round: true })} ${total > avg ? 'mehr' : 'weniger'} als sonst`}`)}</div>` : ''}
+            ${barsChart({ data: bars_, unit: '€', height: 120, color: def.color })}
+            ${split}
+          </div>
+          ${slices.length > 1 ? `
+            <section class="section">
+              <div class="section-head"><h2 class="section-title">${kind === 'inc' ? 'Woher' : kind === 'inv' ? 'Worin' : 'Wofür'}</h2></div>
+              <div class="card pad fin-donut-card">
+                ${donutHtml(slices, sliceSum, eur(sliceSum, { round: sliceSum >= 1000 }), def.title)}
+                <div class="fin-legend">${slices.map((x) => `<span><i class="fin-dot" style="background:${safeColor(x.color)}"></i>${esc(x.label)} <b class="num">${Math.round((x.value / (sliceSum || 1)) * 100)}\u00a0%</b></span>`).join('')}</div>
+              </div>
+            </section>` : ''}
+          <section class="section">
+            <div class="section-head"><h2 class="section-title">${kind === 'inc' ? 'Absender' : kind === 'inv' ? 'Wertpapiere' : 'Händler'}</h2></div>
+            ${groups.length ? `<div class="list">${groups.map(row).join('')}</div>` : `<div class="card pad fin-muted-card">Nichts in ${esc(monthLabel(st.month))}.</div>`}
+          </section>
+          ${open.length ? `
+            <section class="section">
+              <div class="section-head"><h2 class="section-title">Kommt noch</h2></div>
+              <div class="list">${open.map((g) => `<div class="list-item fin-soon">${catIcon(categoryById(g.category || 'income-other'))}<span class="li-main"><span class="li-title">${esc(g.name)}</span><span class="li-sub">In ${g.months} von ${n} Monaten</span></span><span class="li-end num">etwa ${esc(eur(g.sum / g.months, { round: true }))}</span></div>`).join('')}</div>
+            </section>` : ''}
+          <section class="section">
+            <div class="section-head"><h2 class="section-title">Alle Buchungen</h2></div>
+            ${items.length ? groupedList(items, 1000) : ''}
+            <p class="fin-note"><b>So rechnet die App:</b> ${esc(def.how)}</p>
+            ${data.txs.some((t) => t.m) && kind !== 'inv' ? `<button type="button" class="btn block mt-3" data-act="shift">${ic('calendar', 18)} Gehalt am Monatsende: Einstellung</button>` : ''}
+            ${kind === 'fix' ? `<button type="button" class="btn block mt-2" data-act="fixed">${ic('list', 18)} Fixkosten im Durchschnitt</button>` : ''}
+          </section>
+        </div>`;
+    };
+
+    /* ---------- Detail: WG-Miete ---------- */
+    const rentDetailHtml = () => {
+      const cfg = data.settings.finRent || null;
+      const cur = rentMonth(data.txs, st.month, txTitle, data.rentKeys);
+      const share = cfg && Number(cfg.share) > 0 ? Number(cfg.share) : null;
+      const past = data.months.filter((m) => m !== st.month);
+      const usual = rentUsual(data.txs, past.length >= 2 ? past : data.months, txTitle, data.rentKeys);
+      const running = st.month >= startOfMonth(today);
+      const keys = new Set([...usual.map((u) => `${u.dir}|${u.key}`), ...cur.rows.map((r) => `${r.dir}|${r.key}`)]);
+      const checks = [...keys].map((k) => {
+        const u = usual.find((x) => `${x.dir}|${x.key}` === k);
+        const r = cur.rows.find((x) => `${x.dir}|${x.key}` === k);
+        const want = u ? u.amount : null;
+        const got = r ? r.amount : 0;
+        const state = !r ? (running ? 'wait' : 'miss') : want === null || Math.abs(got - want) < 1 ? 'ok' : 'diff';
+        const text = !r ? (running ? `Kommt noch, sonst ${eur(want)}` : `Fehlt, sonst ${eur(want)}`)
+          : `${r.dir === 'in' ? 'Bekommen' : 'Überwiesen'} am ${fmtDate(r.last, 'short')}${state === 'diff' ? `, sonst ${eur(want)}` : ''}`;
+        return { dir: (r || u).dir, name: (r || u).name, amount: got, state, text };
+      }).sort((a, b) => (a.dir === b.dir ? 0 : a.dir === 'out' ? -1 : 1));
+      const off = checks.filter((c) => c.state !== 'ok');
+      const table = Array.from({ length: 6 }, (_, i) => addMonths(st.month, -i)).map((m) => ({ m, ...rentMonth(data.txs, m, txTitle, data.rentKeys) })).filter((x) => x.paid || x.got);
+      let verdict = '';
+      if (cur.rows.length) {
+        const d = share === null ? null : round2(cur.net - share);
+        if (d !== null && Math.abs(d) < 1) verdict = `<div class="fin-compare good">${ic('circle-check', 18)}<span>Passt genau zu deinem Anteil.</span></div>`;
+        else if (d !== null) verdict = `<div class="fin-compare bad">${ic('alert-triangle', 18)}<span>${esc(`${eur(Math.abs(d))} ${d > 0 ? 'mehr' : 'weniger'} als dein Anteil von ${eur(share)}.${d > 0 && off.some((c) => c.dir === 'in') ? ' Es fehlt noch Geld von deinen Mitbewohnern.' : ''}`)}</span></div>`;
+        else if (!off.length) verdict = `<div class="fin-compare good">${ic('circle-check', 18)}<span>Alles da wie sonst.</span></div>`;
+      }
+      const mark = { ok: ['circle-check', 'ok'], diff: ['alert-triangle', 'diff'], wait: ['clock', 'wait'], miss: ['alert-triangle', 'diff'] };
+      return `
+        ${detailHeader('Zurück', 'WG-Miete')}
+        <div class="view-body">
+          ${monthNav()}
+          <div class="card pad fin-cat-hero mt-3">
+            <div class="fin-hero-label">Dein Anteil im ${esc(monthName(st.month))}</div>
+            <div class="fin-wealth-value num">${esc(eur(cur.net))}</div>
+            <div class="fin-kpi-delta">${esc(`${eur(cur.paid)} überwiesen, ${eur(cur.got)} bekommen`)}</div>
+            ${verdict}
+          </div>
+          ${cfg ? '' : `<div class="card pad fin-rentcard mt-3"><b>Wer gehört zu deiner Miete?</b><p class="fin-note">Wähl Vermieter und Mitbewohner aus. Dann verrechnet die App alles, was hin und her geht, und prüft jeden Monat, ob es aufgeht.</p></div>`}
+          ${checks.length ? `
+            <section class="section">
+              <div class="section-head"><h2 class="section-title">${esc(monthName(st.month))} geprüft</h2></div>
+              <div class="list">${checks.map((c) => `
+                <div class="list-item">
+                  <span class="fin-check ${mark[c.state][1]}">${ic(mark[c.state][0], 22)}</span>
+                  <span class="li-main"><span class="li-title">${esc(c.name)}</span><span class="li-sub wrap">${esc(c.text)}</span></span>
+                  <span class="li-end fin-amt num ${c.dir === 'in' && c.amount ? 'pos' : ''}">${c.amount ? esc(eur(c.dir === 'in' ? c.amount : -c.amount, { sign: true })) : '–'}</span>
+                </div>`).join('')}</div>
+            </section>` : '<div class="card pad fin-muted-card mt-3">In diesem Monat gibt es keine Mietzahlungen.</div>'}
+          ${table.length ? `
+            <section class="section">
+              <div class="section-head"><h2 class="section-title">Die letzten Monate</h2></div>
+              <div class="card pad fin-table">
+                <div class="head"><span></span><span>Überwiesen</span><span>Bekommen</span><span>Dein Anteil</span></div>
+                ${table.map((x) => `<div><span>${esc(monthShort(x.m))}</span><span class="num">${esc(eur(x.paid, { round: true }))}</span><span class="num">${esc(eur(x.got, { round: true }))}</span><b class="num ${share !== null && Math.abs(x.net - share) >= 1 ? 'fin-neg' : ''}">${esc(eur(x.net, { round: true }))}</b></div>`).join('')}
+              </div>
+              ${data.shift.on || cfg ? `<p class="fin-note">Mietzahlungen ab dem ${data.shift.day}. zählen für den nächsten Monat.</p>` : ''}
+            </section>` : ''}
+          <button type="button" class="btn ${cfg ? '' : 'primary'} block mt-3" data-act="rent-setup">${ic('settings', 18)} ${cfg ? 'Personen und Anteil ändern' : 'Einrichten'}</button>
+        </div>`;
+    };
+
     /* ---------- Detail: Fixkosten ---------- */
     const fixedDetailHtml = () => {
       const list = fixedItems();
@@ -2217,6 +2612,7 @@ export default {
     };
 
     const openFixed = async (key) => {
+      if (key === RENT_KEY) { openDetail({ type: 'rent' }); return; }
       const f = fixedItems().find((x) => x.key === key);
       if (!f) return;
       const choice = await actionSheet({
@@ -2242,7 +2638,8 @@ export default {
     /* ---------- Detail: Abos ---------- */
     const recurringDetailHtml = () => {
       const ignored = Array.isArray(data.settings.finRecurringIgnore) ? data.settings.finRecurringIgnore : [];
-      const rec = detectRecurring(data.txs, today, ignored);
+      const shared = sharedRent(data.txs, data.rentKeys);
+      const rec = detectRecurring(data.txs, today, ignored).filter((r) => !(shared && r.category === 'rent' && (!data.rentKeys || data.rentKeys.has(payeeKey(r.payee)))));   // steht als eigener Anteil unter WG-Miete
       const total = rec.reduce((a, r) => a + r.monthly, 0);
       const byCat = new Map();
       rec.forEach((r) => byCat.set(r.category, (byCat.get(r.category) || 0) + r.monthly));
@@ -2316,12 +2713,15 @@ export default {
       data = loadData();
       const active = document.activeElement;
       const searchFocused = active && active.matches && active.matches('[data-filter="q"]') && root.contains(active);
+      if (!st.detail) st.stack = [];
       if (st.detail) {
         let html = null;
         if (st.detail.type === 'category') html = categoryDetailHtml(st.detail.id);
         else if (st.detail.type === 'account') html = accountDetailHtml(st.detail.id);
         else if (st.detail.type === 'recurring') html = recurringDetailHtml();
         else if (st.detail.type === 'fixed') html = fixedDetailHtml();
+        else if (st.detail.type === 'flow') html = flowDetailHtml(st.detail.id);
+        else if (st.detail.type === 'rent') html = rentDetailHtml();
         else if (st.detail.type === 'rules') html = rulesDetailHtml();
         else if (st.detail.type === 'budgets') html = budgetsDetailHtml();
         if (html) { root.innerHTML = html; return; }
@@ -2356,16 +2756,17 @@ export default {
     };
 
     const openDetail = (detail) => {
-      st.backScroll = window.scrollY || 0;
+      st.stack.push({ detail: st.detail, y: window.scrollY || 0 });
       st.detail = detail;
       render();
       scrollTop(0);
     };
 
     const goBack = () => {
-      st.detail = null;
+      const last = st.stack.pop() || { detail: null, y: 0 };
+      st.detail = last.detail;
       render();
-      scrollTop(st.backScroll);
+      scrollTop(last.y);
     };
 
     const startImport = async (presetAccountId = '') => {
@@ -2548,6 +2949,22 @@ export default {
           break;
         case 'fixed':
           openDetail({ type: 'fixed' });
+          break;
+        case 'flow':
+          openDetail({ type: 'flow', id: el.dataset.v });
+          break;
+        case 'rent':
+          openDetail({ type: 'rent' });
+          break;
+        case 'rent-setup':
+          openRentSheet(data);
+          break;
+        case 'rent-hide':
+          store.setSetting('finRentHide', true);
+          toast('Du findest die WG-Miete unter „Konten“.');
+          break;
+        case 'shift':
+          openShiftSheet(data);
           break;
         case 'open-fixed':
           openFixed(el.dataset.key);

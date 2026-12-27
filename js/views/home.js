@@ -6,7 +6,7 @@ import { ring, progress } from '../core/charts.js';
 import { resolveGoals } from '../core/goals.js';
 import { assignPlanDays } from '../core/plandays.js';
 import { journalReminders, journalPromptHtml, openJournalSheet } from './journal.js';
-import { isTransferCategory, isIncomeCategory, isExpenseCategory } from '../services/csvimport.js';
+import { accounted, dayOf, flowOf, shiftOf } from '../services/finstats.js';
 import {
   todayISO, isValidISO, addDays, addMonths, startOfWeek, startOfMonth, endOfMonth, rangeDays,
   fmtDate, daysBetween, weekdayShort, weekdayIndexMon, nowTime, timeToMin, minToTime,
@@ -435,21 +435,21 @@ function nextTraining({ s, today, finished, plans, weekdays, workoutIds }) {
  * Erstattungen mit Ausgaben-Kategorie verringern die Ausgaben (negativer Wert).
  */
 function expenseOf(t) {
-  if (!t || !isValidISO(t.date) || isTransferCategory(String(t.category || '').trim())) return 0;
-  const a = n(t.amount);
-  if (isIncomeCategory(t.category) || t.category === 'savings') return 0;   // Investieren ist keine Ausgabe
-  if (isExpenseCategory(t.category)) return -a;
-  return a < 0 ? -a : 0;
+  if (!t || !isValidISO(t.date)) return 0;
+  const f = flowOf(t);
+  return f ? f.exp : 0;
 }
 
 function sumExpenses(list, from, to) {
-  const sum = list.reduce((acc, t) => (t.date >= from && t.date <= to ? acc + expenseOf(t) : acc), 0);
+  const sum = list.reduce((acc, t) => (dayOf(t) >= from && dayOf(t) <= to ? acc + expenseOf(t) : acc), 0);
   return Math.max(0, Math.round(sum * 100) / 100);
 }
 
 function financeModel(today) {
-  const all = store.all('transactions');
-  if (!all.length) return null;
+  const s = store.settings();
+  const raw = store.all('transactions').filter((t) => t && isValidISO(t.date));
+  if (!raw.length) return null;
+  const all = accounted(raw, shiftOf(raw, s), Boolean(s.finRent));   // gleiche Rechnung wie in den Finanzen
   const expenses = all.filter((t) => expenseOf(t) !== 0);
   const monthFrom = startOfMonth(today);
   const monthTo = endOfMonth(today);
@@ -459,7 +459,7 @@ function financeModel(today) {
   const spent = sumExpenses(expenses, monthFrom, monthTo);
   const prevSame = sumExpenses(expenses, prevFrom, prevRef);
   const prevTotal = sumExpenses(expenses, prevFrom, prevTo);
-  const count = expenses.filter((t) => t.date >= monthFrom && t.date <= monthTo && expenseOf(t) > 0).length;
+  const count = expenses.filter((t) => dayOf(t) >= monthFrom && dayOf(t) <= monthTo && expenseOf(t) > 0).length;
 
   const budgets = store.all('finBudgets').filter((b) => b && String(b.category || '').trim() && n(b.monthly) > 0);
   let budget = null;
@@ -467,9 +467,9 @@ function financeModel(today) {
     const cats = new Set(budgets.map((b) => String(b.category).trim()));
     const total = budgets.reduce((a, b) => a + n(b.monthly), 0);
     const used = expenses
-      .filter((t) => t.date >= monthFrom && t.date <= monthTo && cats.has(String(t.category || '').trim()))
+      .filter((t) => dayOf(t) >= monthFrom && dayOf(t) <= monthTo && cats.has(String(t.category || '').trim()))
       .reduce((a, t) => a + expenseOf(t), 0)
-      + (cats.has('savings') ? all.filter((t) => t.category === 'savings' && t.date >= monthFrom && t.date <= monthTo).reduce((a, t) => a - n(t.amount), 0) : 0);
+      + (cats.has('savings') ? all.filter((t) => t.category === 'savings' && dayOf(t) >= monthFrom && dayOf(t) <= monthTo).reduce((a, t) => a - n(t.amount), 0) : 0);
     budget = { total, used: Math.max(0, Math.round(used * 100) / 100) };
   }
   return { spent, prevSame, prevTotal, count, budget, monthLabel: fmtDate(today, 'month').split(' ')[0] };
