@@ -110,7 +110,38 @@
   to { opacity: 1; transform: none; }
 }
 
+/* Zoomen zwischen Jahr, Monat und Tag */
+.v-calendar .cal-content.anim-out {
+  animation: cal-zoom-out var(--dur) var(--ease) backwards;
+}
+
+.v-calendar .cal-content.anim-in {
+  animation: cal-zoom-in var(--dur) var(--ease) backwards;
+}
+
+@keyframes cal-zoom-out {
+  from { opacity: 0; transform: scale(1.12); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes cal-zoom-in {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+
+.v-calendar .cal-year {
+  --cg-c: var(--fill-2);
+  --cg-t: var(--text);
+}
+
+.v-calendar .cal-year i.hot {
+  --cg-c: var(--danger);
+  --cg-t: #ffffff;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .v-calendar .cal-content.anim-out,
+  .v-calendar .cal-content.anim-in,
   .v-calendar .cal-content.anim-next,
   .v-calendar .cal-content.anim-prev {
     animation: none;

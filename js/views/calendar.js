@@ -1,6 +1,7 @@
 // Kalender: Tag, Monat (endlos scrollbar), Journal (journal.js), Lernplan. Dazu die Feiertage in Bayern.
 // Mehrtägige Termine, Wiederholung (jede Woche, alle zwei Wochen, jedes Jahr), Geburtstage, Klausuren (Deadlines),
 // Trainings als echte Termine (source 'workout').
+import { yearGridHtml } from '../components/yeargrid.js';
 import { store } from '../core/store.js';
 import { esc, on, openSheet, actionSheet, confirmDialog, toast, navigate, fmt, haptic, debounce, buildHash } from '../core/ui.js';
 import { icon } from '../core/icons.js';
@@ -32,7 +33,7 @@ const SPECIAL_CATS = ['birthday', 'exam'];
 
 const REPEATS = ['none', 'weekly', 'biweekly', 'yearly'];
 const WEEK_STEP = { weekly: 7, biweekly: 14 };   // Tage zwischen zwei Terminen einer Serie
-const MODES = ['day', 'month', 'journal', 'study'];
+const MODES = ['day', 'month', 'year', 'journal', 'study'];   // 'year' hat keinen Reiter: Monat herauszoomen
 const MODE_LABELS = { day: 'Tag', month: 'Monat', journal: 'Journal', study: 'Lernplan' };
 const PAGE_MODES = ['journal', 'study'];   // eigene Seiten ohne Datums-Navigation im Kopf
 const DEFAULT_MODE = 'month';
@@ -1912,8 +1913,9 @@ function nextFullHour() {
 // ---------- Rendering: Kopf ----------
 
 function headerHtml(state, info) {
-  const seg = MODES.map((m) => `
-    <button type="button" data-mode="${m}" class="${state.mode === m ? 'active' : ''}" aria-pressed="${state.mode === m}">${MODE_LABELS[m]}</button>`).join('');
+  const shown = state.mode === 'year' ? 'month' : state.mode;
+  const seg = MODES.filter((m) => m !== 'year').map((m) => `
+    <button type="button" data-mode="${m}" class="${shown === m ? 'active' : ''}" aria-pressed="${shown === m}">${MODE_LABELS[m]}</button>`).join('');
   const nav = PAGE_MODES.includes(state.mode) ? '' : `
       <div class="date-nav${state.mode === 'month' ? ' cal-mnav' : ''}">
         <button type="button" class="icon-btn" data-act="prev" aria-label="${esc(info.prevLabel)}">${ic('chevron-left', 22)}</button>
@@ -1930,6 +1932,7 @@ function headerHtml(state, info) {
   return `
     <h1 class="vh-title">Kalender</h1>
     <div class="vh-actions">
+      ${state.mode === 'month' ? `<button type="button" class="icon-btn" data-act="zoom-out" aria-label="Jahresansicht">${ic('grid', 20)}</button>` : ''}
       <button type="button" class="btn sm${info.showsToday ? ' hidden' : ''}" data-act="today">Heute</button>
       <button type="button" class="icon-btn" data-act="menu" aria-label="Weitere Aktionen">${ic('more', 22)}</button>
     </div>
@@ -2568,6 +2571,30 @@ export default {
       }
       if (M.root) teardownMonth();
 
+      if (state.mode === 'year') {
+        gridMeta = null;
+        const y = state.cursor.slice(0, 4);
+        const byDay = new Map();
+        eventsBetween(`${y}-01-01`, `${y}-12-31`).forEach((ev) => byDay.set(ev.date, byDay.get(ev.date) === 'exam' || lookCat(ev) === 'exam' ? 'exam' : 'on'));
+        const n = byDay.size;
+        headerEl.innerHTML = headerHtml(state, {
+          title: y,
+          sub: n ? `${n} ${n === 1 ? 'Tag' : 'Tage'} mit Terminen` : 'Keine Termine',
+          prevLabel: 'Voriges Jahr',
+          nextLabel: 'Nächstes Jahr',
+          showsToday: y === today.slice(0, 4)
+        });
+        mainEl.innerHTML = `<div class="cal-content cal-year${state.anim ? ` ${state.anim}` : ''}">${yearGridHtml(y, state.weekStart, {
+          attrs: 'data-act="year-month"',
+          count: (list) => list.filter((d) => byDay.has(d)).length,
+          countLabel: (k) => (k === 1 ? '1 Tag mit Terminen' : `${k} Tage mit Terminen`),
+          dayAttrs: (d) => `class="${byDay.has(d) ? `on${byDay.get(d) === 'exam' ? ' hot' : ''}` : ''}${d === today ? ' today' : ''}"`
+        })}</div>`;
+        state.anim = '';
+        syncHash();
+        return;
+      }
+
       if (state.mode === 'study') {
         gridMeta = null;
         headerEl.innerHTML = headerHtml(state, { showsToday: true });
@@ -2643,6 +2670,7 @@ export default {
         return;
       }
       if (state.mode === 'day') state.cursor = addDays(state.cursor, dir);
+      else if (state.mode === 'year') state.cursor = `${Number(state.cursor.slice(0, 4)) + dir}-01-01`;
       else return;
       state.anim = dir > 0 ? 'anim-next' : 'anim-prev';
       haptic(6);
@@ -2657,6 +2685,30 @@ export default {
       if (wasMonth) teardownMonth();
       window.scrollTo(0, 0);
       render();
+    };
+
+    /** Zoomen: Jahr ↔ Monat ↔ Tag. day = Tag oder Monat unter den Fingern. */
+    const zoom = (out, day = '') => {
+      if (state.mode === 'month') {
+        const key = M.visible || monthKey(state.cursor);
+        if (out) {
+          if (monthKey(state.cursor) !== key) state.cursor = `${key}-01`;
+          state.anim = 'anim-out';
+          setMode('year');
+        } else {
+          state.anim = 'anim-in';
+          openDay(isValidISO(day) ? day : monthKey(state.cursor) === key ? state.cursor : `${key}-01`);
+        }
+      } else if (state.mode === 'day' && out) setMode('month');
+      else if (state.mode === 'year' && !out) openMonth(isValidISO(day) ? day : state.cursor);
+      else return;
+      haptic(8);
+    };
+
+    const openMonth = (first) => {
+      const t = todayISO();
+      state.cursor = monthKey(first) === monthKey(t) ? t : first;
+      setMode('month');
     };
 
     const openDay = (day) => {
@@ -2741,6 +2793,8 @@ export default {
         case 'next': step(1); break;
         case 'today': goToday(); break;
         case 'menu': haptic(6); openMenu(); break;
+        case 'zoom-out': zoom(true); break;
+        case 'year-month': haptic(6); openMonth(el.dataset.month); break;
         case 'day': {
           const day = el.dataset.day;
           if (!isValidISO(day)) break;
@@ -2861,8 +2915,40 @@ export default {
 
     // Wischen links/rechts → vor/zurück (nur Tag).
     let touch = null;
+    // Zwei Finger: auseinander = hinein, zusammen = heraus. iOS zoomt sonst die ganze Seite, daher preventDefault.
+    let pinch = null;
+    const spread = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const canZoom = () => !PAGE_MODES.includes(state.mode) && !scrollLocked();
+    const onPinchStart = (e) => {
+      if (e.touches.length !== 2 || !canZoom()) { pinch = null; return; }
+      if (e.cancelable) e.preventDefault();
+      const x = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const under = document.elementFromPoint(x, y);
+      const hit = under && mainEl.contains(under) ? under.closest('[data-day], [data-month]') : null;
+      pinch = { d: Math.max(40, spread(e)), day: hit ? hit.dataset.day || (hit.dataset.month.length === 7 ? `${hit.dataset.month}-01` : hit.dataset.month) : '' };
+    };
+    const onPinchMove = (e) => {
+      if (e.touches.length !== 2 || !canZoom()) return;
+      if (e.cancelable) e.preventDefault();
+      if (!pinch) return;
+      const k = spread(e) / pinch.d;
+      if (k > 0.75 && k < 1.35) return;
+      const { day } = pinch;
+      pinch = null;   // eine Stufe pro Geste
+      zoom(k < 1, day);
+    };
+    const onPinchEnd = (e) => { if (e.touches.length < 2) pinch = null; };
+    const onGesture = (e) => { if (canZoom()) e.preventDefault(); };
+    root.addEventListener('touchstart', onPinchStart, { passive: false });
+    root.addEventListener('touchmove', onPinchMove, { passive: false });
+    root.addEventListener('touchend', onPinchEnd, { passive: true });
+    root.addEventListener('touchcancel', onPinchEnd, { passive: true });
+    root.addEventListener('gesturestart', onGesture);
+    root.addEventListener('gesturechange', onGesture);
+
     const onTouchStart = (e) => {
-      if (e.touches.length !== 1 || state.mode !== 'day') { touch = null; return; }
+      if (e.touches.length !== 1 || !['day', 'year'].includes(state.mode)) { touch = null; return; }
       const t = e.touches[0];
       touch = { x: t.clientX, y: t.clientY, t: Date.now() };
     };
@@ -2922,6 +3008,12 @@ export default {
       teardownMonth();
       window.removeEventListener('scroll', onScroll);
       document.removeEventListener('visibilitychange', onVisible);
+      root.removeEventListener('touchstart', onPinchStart);
+      root.removeEventListener('touchmove', onPinchMove);
+      root.removeEventListener('touchend', onPinchEnd);
+      root.removeEventListener('touchcancel', onPinchEnd);
+      root.removeEventListener('gesturestart', onGesture);
+      root.removeEventListener('gesturechange', onGesture);
       mainEl.removeEventListener('touchstart', onTouchStart);
       mainEl.removeEventListener('touchend', onTouchEnd);
       mainEl.removeEventListener('touchcancel', onTouchCancel);

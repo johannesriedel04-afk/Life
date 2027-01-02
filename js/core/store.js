@@ -3,7 +3,7 @@
 import { computeGoals, splitMacros } from './goals.js';
 import { compress, decompress } from './lz.js';
 
-export const APP_VERSION = '4.1.0';
+export const APP_VERSION = '4.2.0';
 export const SCHEMA_VERSION = 2;
 export const BACKUP_VERSION = 2;
 
@@ -37,6 +37,8 @@ export const COLLECTIONS = [
   'trainingPlans', 'planSlots',
   // V2 – Ernährung
   'recipes', 'supplements', 'suppLog', 'pantry',
+  // V4.2 – Essensplan für die Woche
+  'mealPlan',
   // V2 – Kalender
   'studyPlan',
   // V3.1 – Journal

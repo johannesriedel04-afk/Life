@@ -1415,9 +1415,17 @@ export default {
           const updated = store.update('notes', id, { done: true, doneAt: Date.now() });
           if (!updated) { if (alive) scheduleRender(); return; }
           const title = firstLine(updated.text) || 'To-do';
-          toast(`„${title}“ erledigt`, {
-            actionText: 'Rückgängig',
-            onAction: () => store.update('notes', id, { done: false, doneAt: null })
+          const list = store.get('noteLists', updated.list);
+          const shopping = list && (list.id === 'l-shopping' || list.icon === 'cart');   // Einkauf: Lebensmittel kommen in den Vorrat
+          (shopping ? import('../services/pantry.js').catch(() => null) : Promise.resolve(null)).then((m) => {
+            const stocked = m ? m.afterCheck(id, true, { quiet: true }) : '';
+            toast(stocked || `„${title}“ erledigt`, {
+              actionText: 'Rückgängig',
+              onAction: () => {
+                store.update('notes', id, { done: false, doneAt: null });
+                if (m) m.afterCheck(id, false);
+              }
+            });
           });
         }, CHECK_DELAY);
       } else if (act === 'study-toggle') {

@@ -3,7 +3,7 @@
 // Swipe-to-delete, Vorschläge, Verschieben zwischen Listen) und freie Notizen mit Vollbild-Editor.
 
 import { store } from '../core/store.js';
-import { esc, on, openSheet, confirmDialog, toast, actionSheet, navigate, buildHash, debounce, haptic } from '../core/ui.js';
+import { esc, on, openSheet, confirmDialog, toast, actionSheet, formSheet, navigate, buildHash, debounce, haptic, fmt } from '../core/ui.js';
 import { setupReorder } from '../core/reorder.js';
 import { icon } from '../core/icons.js';
 import {
@@ -390,8 +390,14 @@ function sortNotes(items) {
     (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || (numOr0(b.updatedAt) - numOr0(a.updatedAt)));
 }
 
+/** Liste zum Abhaken? (nicht: freie Notizen, Kosten) */
+const isChecklist = (list) => Boolean(list) && list.kind !== 'notes' && list.kind !== 'costs';
+
+const EUR = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+const costTotal = (items) => Math.round(items.reduce((s, n) => s + numOr0(n.amount), 0) * 100) / 100;
+
 function isShopping(list) {
-  return Boolean(list) && list.kind !== 'notes' && (list.id === SHOPPING_ID || list.icon === 'cart');
+  return isChecklist(list) && (list.id === SHOPPING_ID || list.icon === 'cart');
 }
 
 function listFlavor(list) {
@@ -405,6 +411,7 @@ function listFlavor(list) {
 
 function listMeta(list, items) {
   if (list.kind === 'notes') return items.length ? plural(items.length, 'Notiz', 'Notizen') : 'Noch leer';
+  if (list.kind === 'costs') return items.length ? `${EUR.format(costTotal(items))} · ${plural(items.length, 'Ausgabe', 'Ausgaben')}` : 'Noch leer';
   const openItems = items.filter((n) => !n.done);
   const open = openItems.length;
   const done = items.length - open;
@@ -428,7 +435,7 @@ export function dueItems(fromIso, toIso) {
   return store.where('notes', (n) => {
     if (n.done) return false;
     const d = dueOf(n);
-    return Boolean(d) && d >= from && d <= to && lists.has(n.list) && lists.get(n.list).kind !== 'notes';
+    return Boolean(d) && d >= from && d <= to && lists.has(n.list) && isChecklist(lists.get(n.list));
   })
     .sort((a, b) => (dueOf(a) < dueOf(b) ? -1 : dueOf(a) > dueOf(b) ? 1 : numOr0(a.createdAt) - numOr0(b.createdAt)))
     .map((n) => {
@@ -592,7 +599,7 @@ function noteRowHTML(n, terms) {
 /** Liste in der Übersicht: Name, darunter eine Zeile mit Anzahl und den ersten Einträgen. */
 function listCardHTML(list, items) {
   const isNotes = list.kind === 'notes';
-  const top = isNotes ? sortNotes(items) : sortOpen(items.filter((n) => !n.done), Boolean(list.sortDue));
+  const top = isNotes ? sortNotes(items) : list.kind === 'costs' ? sortCosts(items) : sortOpen(items.filter((n) => !n.done), Boolean(list.sortDue));
   const preview = top.slice(0, PREVIEW_MAX).map((n) => (isNotes ? noteTitle(n.text) : n.text)).filter(Boolean).join(', ');
   return `<div class="card nt-lcard">
     <button type="button" class="nt-lcard-main" data-act="open-list" data-id="${esc(list.id)}">
@@ -634,11 +641,19 @@ function deleteItem(itemId) {
   });
 }
 
+/** Einkaufsliste: Abgehakte Lebensmittel kommen in den Vorrat, Haken weg nimmt sie wieder heraus. */
+function syncPantry(itemId, done) {
+  const n = store.get('notes', itemId);
+  if (!n || (done ? !isShopping(store.get('noteLists', n.list)) : !n.stock)) return;
+  import('../services/pantry.js').then((m) => m.afterCheck(itemId, done)).catch(() => {});
+}
+
 function setDone(itemId, done) {
   const cur = itemId ? store.get('notes', itemId) : null;
   if (!cur) return;
   haptic();
   store.update('notes', itemId, done ? { done: true, doneAt: Date.now() } : { done: false, doneAt: null });
+  syncPantry(itemId, done);
 }
 
 /** Eintrag-Sheet: Text, Notiz, Fälligkeit, Anheften, Verschieben nach …, Löschen. */
@@ -646,7 +661,7 @@ function editItem(itemId) {
   const item = itemId ? store.get('notes', itemId) : null;
   if (!item) return;
   const list = store.get('noteLists', item.list);
-  const targets = getLists().filter((l) => l.kind !== 'notes');
+  const targets = getLists().filter(isChecklist);
   let due = dueOf(item);
   let pinned = Boolean(item.pinned);
   const uid = `nti-${store.uid()}`;
@@ -770,7 +785,7 @@ function editItem(itemId) {
     const prevList = current.list;
     const target = listSel ? listSel.value : prevList;
     const targetList = target !== prevList ? store.get('noteLists', target) : null;
-    if (targetList && targetList.kind !== 'notes') patch.list = target;
+    if (isChecklist(targetList)) patch.list = target;
     sheet.close();
     if (!Object.keys(patch).length) return;
     store.update('notes', itemId, patch);
@@ -944,11 +959,12 @@ function listFormSheet(existing) {
     let result = null;
     const kindLocked = Boolean(existing) && itemsOf(existing.id).length > 0;
     let selIcon = existing && existing.icon ? existing.icon : 'list';
-    let kind = existing && existing.kind === 'notes' ? 'notes' : 'checklist';
+    let kind = existing && ['notes', 'costs'].includes(existing.kind) ? existing.kind : 'checklist';
     const icons = LIST_ICONS.includes(selIcon) ? LIST_ICONS : [selIcon, ...LIST_ICONS];
     const uid = `ntf-${store.uid()}`;
     const kindHint = () => {
       if (kindLocked) return 'Der Typ lässt sich nur bei leeren Listen ändern.';
+      if (kind === 'costs') return 'Ausgaben sammeln, z. B. für einen Urlaub. Die Summe steht immer oben.';
       return kind === 'notes' ? 'Freie Notizen – die erste Zeile wird zum Titel.' : 'Einträge zum Abhaken, z. B. Einkäufe oder Aufgaben.';
     };
 
@@ -967,7 +983,7 @@ function listFormSheet(existing) {
       <div class="field">
         <label id="${uid}-kl">Typ</label>
         <div class="segmented" role="radiogroup" aria-labelledby="${uid}-kl">
-          ${[['checklist', 'Checkliste'], ['notes', 'Notizen']].map(([v, l]) => `<button type="button" role="radio" data-kind="${v}" class="${kind === v ? 'active' : ''}" aria-checked="${kind === v}"${kindLocked ? ' disabled' : ''}>${l}</button>`).join('')}
+          ${[['checklist', 'Checkliste'], ['notes', 'Notizen'], ['costs', 'Kosten']].map(([v, l]) => `<button type="button" role="radio" data-kind="${v}" class="${kind === v ? 'active' : ''}" aria-checked="${kind === v}"${kindLocked ? ' disabled' : ''}>${l}</button>`).join('')}
         </div>
         <div class="hint nt-kind-hint">${esc(kindHint())}</div>
       </div>
@@ -1073,6 +1089,10 @@ async function editList(listId) {
 }
 
 function listAsText(list) {
+  if (list.kind === 'costs') {
+    const costs = sortCosts(itemsOf(list.id)).reverse();
+    return [list.name, '', ...costs.map((n) => `${fmtDate(costDate(n), 'short')} ${n.text}: ${EUR.format(numOr0(n.amount))}`), '', `Summe: ${EUR.format(costTotal(costs))}`].join('\n');
+  }
   const items = itemsOf(list.id);
   if (list.kind === 'notes') {
     const body = sortNotes(items).map((n) => String(n.text || '').trim()).filter(Boolean).join('\n\n———\n\n');
@@ -1129,7 +1149,7 @@ async function openListMenu(listId, { inside = false, onDeleted = null } = {}) {
   const lists = getLists();
   const idx = lists.findIndex((l) => l.id === listId);
   const items = itemsOf(listId);
-  const isCheck = list.kind !== 'notes';
+  const isCheck = isChecklist(list);
   const doneCount = items.filter((n) => n.done).length;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
@@ -1446,8 +1466,7 @@ function searchHTML(q) {
   lists.forEach((l) => {
     const hits = (byList.get(l.id) || []).filter((n) => matchesAll(`${n.text || ''}\n${n.note || ''}`, terms));
     if (!hits.length) return;
-    const sorted = l.kind === 'notes'
-      ? sortNotes(hits)
+    const sorted = l.kind === 'notes' ? sortNotes(hits) : l.kind === 'costs' ? sortCosts(hits)
       : [...sortOpen(hits.filter((n) => !n.done)), ...sortDone(hits.filter((n) => n.done))];
     groups.push({ list: l, items: sorted });
   });
@@ -1474,6 +1493,7 @@ function searchHTML(q) {
     const shown = items.slice(0, SEARCH_GROUP_MAX);
     const rows = list.kind === 'notes'
       ? shown.map((n) => noteRowHTML(n, terms)).join('')
+      : list.kind === 'costs' ? shown.map((n) => costRowHTML(n, terms)).join('')
       : shown.map((n) => itemHTML(n, { terms })).join('');
     html += `<section class="section nt-sgroup">
       <div class="section-head">
@@ -1489,7 +1509,7 @@ function searchHTML(q) {
 
 function overviewSub(lists) {
   if (!lists.length) return '';
-  const checkIds = new Set(lists.filter((l) => l.kind !== 'notes').map((l) => l.id));
+  const checkIds = new Set(lists.filter(isChecklist).map((l) => l.id));
   const open = store.where('notes', (n) => !n.done && checkIds.has(n.list)).length;
   return `${plural(lists.length, 'Liste', 'Listen')}${open ? ` · ${open} offen` : ''}`;
 }
@@ -1718,6 +1738,9 @@ function mountOverview(root) {
       case 'delete-item':
         deleteItem(itemId);
         break;
+      case 'cost-edit':
+        editCost(el.dataset.id);
+        break;
       case 'open-note': {
         const note = store.get('notes', el.dataset.id);
         if (note) openNoteEditor({ listId: note.list, noteId: note.id });
@@ -1821,7 +1844,7 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
     if (leaving) return;
     const list = store.get('noteLists', listId);
     if (!list) { leave(); return; }
-    if (list.kind === 'notes') {
+    if (!isChecklist(list)) {
       leaving = true;
       navigate('notes', { list: listId }, { replace: true });
       return;
@@ -1895,6 +1918,7 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
     if (!store.get('notes', itemId)) return;
     arrived.add(itemId);
     store.update('notes', itemId, p.target ? { done: true, doneAt: Date.now() } : { done: false, doneAt: null });
+    syncPantry(itemId, p.target);
   };
 
   const toggle = (itemId, itemEl) => {
@@ -1953,7 +1977,7 @@ function mountChecklist(root, initialList, { autoAdd = false } = {}) {
         clearTimeout(pending.get(doneDup.id).timer);
         pending.delete(doneDup.id);
       }
-      store.update('notes', doneDup.id, { done: false, doneAt: null, openedAt: Date.now(), due: due || '' });
+      store.update('notes', doneDup.id, { done: false, doneAt: null, openedAt: Date.now(), due: due || '', stock: null, need: null, auto: '' });
     } else {
       store.add('notes', { list: listId, text, done: false, note: '', pinned: false, due: due || '' });
     }
@@ -2175,6 +2199,141 @@ function mountNotes(root, initialList, { autoAdd = false } = {}) {
   };
 }
 
+// ---------- Kosten (z. B. ein Urlaub) ----------
+// Liste kind 'costs', Einträge in notes: { list, text, amount (€), date, note }. Negativ = Geld zurück.
+
+const costDate = (n) => (isValidISO(n.date) ? n.date : isoFromTs(n.createdAt || Date.now()));
+
+function sortCosts(items) {
+  return items.slice().sort((a, b) => costDate(b).localeCompare(costDate(a)) || numOr0(b.createdAt) - numOr0(a.createdAt));
+}
+
+/** „Hotel 120“ → { text: 'Hotel', amount: 120 }; ein eigener Betrag geht vor */
+export function parseCost(text, amount) {
+  const own = fmt.parse(String(amount ?? '').replace(/€/g, ''));
+  const s = cleanText(text);
+  if (own !== null) return { text: s, amount: Math.round(own * 100) / 100 };
+  const m = /^(.*?)\s*(-?\d[\d.]*(?:,\d{1,2})?)\s*(?:€|eur|euro)?$/i.exec(s);
+  const v = m && m[1] ? fmt.parse(m[2]) : null;
+  return v === null ? { text: s, amount: null } : { text: m[1].trim(), amount: Math.round(v * 100) / 100 };
+}
+
+function costRowHTML(n, terms = null) {
+  return `<button type="button" class="list-item tappable nt-cost" data-act="cost-edit" data-id="${esc(n.id)}">
+    <span class="li-main">
+      <span class="li-title wrap">${highlight(n.text || 'Ausgabe', terms)}</span>
+      ${terms || n.note ? `<span class="li-sub wrap">${[terms ? esc(fmtDate(costDate(n), 'medium')) : '', n.note ? highlight(n.note, terms) : ''].filter(Boolean).join(' · ')}</span>` : ''}
+    </span>
+    <span class="li-end num nt-cost-v">${esc(EUR.format(numOr0(n.amount)))}</span>
+  </button>`;
+}
+
+async function editCost(id) {
+  const n = id ? store.get('notes', id) : null;
+  if (!n) return;
+  const v = await formSheet({
+    title: 'Ausgabe bearbeiten',
+    fields: [
+      { name: 'text', label: 'Wofür', type: 'text', value: n.text, required: true, maxlength: 120 },
+      { name: 'amount', label: 'Betrag in €', type: 'number', value: n.amount, required: true, half: true },
+      { name: 'date', label: 'Datum', type: 'date', value: costDate(n), half: true },
+      { name: 'note', label: 'Notiz', type: 'text', value: n.note || '', maxlength: 200 }
+    ],
+    onDelete: true
+  });
+  if (!v) return;
+  if (v.__delete) { deleteItem(id); return; }
+  store.update('notes', id, { text: v.text, amount: Math.round(numOr0(v.amount) * 100) / 100, date: isValidISO(v.date) ? v.date : costDate(n), note: v.note || '' });
+}
+
+function mountCosts(root, initialList) {
+  const listId = initialList.id;
+  let leaving = false;
+  root.innerHTML = `
+    <header class="view-header nt-head">
+      <a class="vh-back" href="#notes">${icon('chevron-left')}<span>Notizen</span></a>
+      <h1 class="vh-title nt-title"></h1>
+      <div class="vh-sub nt-sub"></div>
+      <div class="vh-actions">
+        <button type="button" class="icon-btn" data-act="list-menu" aria-label="Listenoptionen">${icon('more')}</button>
+      </div>
+      <form class="nt-addbar nt-costbar" novalidate autocomplete="off">
+        <label class="nt-addfield">${icon('plus')}<input class="nt-addinput" name="text" type="text" placeholder="Wofür?" aria-label="Wofür" enterkeyhint="next" autocomplete="off" autocapitalize="sentences" maxlength="120"></label>
+        <input class="nt-addinput nt-cost-in num" name="amount" type="text" inputmode="decimal" placeholder="0,00 €" aria-label="Betrag in Euro" enterkeyhint="done" autocomplete="off" maxlength="12">
+        <button type="submit" class="icon-btn primary nt-addbtn" aria-label="Hinzufügen">${icon('arrow-up')}</button>
+      </form>
+    </header>
+    <div class="view-body"><div class="nt-content"></div></div>`;
+  const content = root.querySelector('.nt-content');
+  const form = root.querySelector('.nt-costbar');
+  const leave = () => {
+    if (leaving) return;
+    leaving = true;
+    navigate('notes', null, { replace: true });
+  };
+
+  const render = () => {
+    if (leaving) return;
+    const list = store.get('noteLists', listId);
+    if (!list) { leave(); return; }
+    if (list.kind !== 'costs') { leaving = true; navigate('notes', { list: listId }, { replace: true }); return; }
+    root.querySelector('.nt-title').textContent = list.name;
+    document.title = `${list.name} · Life`;
+    const items = sortCosts(itemsOf(listId));
+    root.querySelector('.nt-sub').textContent = items.length ? plural(items.length, 'Ausgabe', 'Ausgaben') : 'Noch leer';
+    if (!items.length) {
+      content.innerHTML = emptyHTML({
+        iconName: list.icon || 'receipt', title: 'Noch keine Ausgaben',
+        text: 'Trag oben ein, wofür du bezahlt hast und wie viel. Die Summe rechnet sich von selbst.'
+      });
+      return;
+    }
+    const total = costTotal(items);
+    const dates = [...new Set(items.map(costDate))].sort();
+    const span = daysBetween(dates[0], dates[dates.length - 1]) + 1;
+    const top = items.reduce((a, b) => (numOr0(b.amount) > numOr0(a.amount) ? b : a));
+    content.innerHTML = `
+      <section class="card pad nt-cost-sum">
+        <span class="small muted">Insgesamt bezahlt</span>
+        <span class="nt-cost-total num">${esc(EUR.format(total))}</span>
+        ${items.length > 1 ? `<div class="nt-cost-facts">
+          ${span > 1 ? `<span><span class="muted">Ø pro Tag (${span} Tage)</span><b class="num">${esc(EUR.format(total / span))}</b></span>` : ''}
+          <span><span class="muted">Größter Posten</span><b class="ellipsis">${esc(`${shorten(top.text, 24)} ${EUR.format(numOr0(top.amount))}`)}</b></span>
+        </div>` : ''}
+      </section>
+      ${dates.slice().reverse().map((d) => {
+    const day = items.filter((n) => costDate(n) === d);
+    return `<section class="nt-cost-day">
+          <div class="nt-cost-dayhead"><span>${esc(`${weekdayShort(d)}, ${fmtDate(d, d.slice(0, 4) === todayISO().slice(0, 4) ? 'short' : 'numeric')}`)}</span>${day.length > 1 ? `<span class="num">${esc(EUR.format(costTotal(day)))}</span>` : ''}</div>
+          <div class="list">${day.map((n) => costRowHTML(n)).join('')}</div>
+        </section>`;
+  }).join('')}`;
+  };
+  const sched = createScheduler(render);
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const c = parseCost(form.text.value, form.amount.value);
+    if (!c.text && c.amount === null) return;
+    if (c.amount === null) { form.amount.focus(); toast('Wie viel hast du bezahlt?'); return; }
+    store.add('notes', { list: listId, text: c.text || 'Ausgabe', amount: c.amount, date: todayISO(), note: '', done: false, pinned: false, due: '' });
+    haptic();
+    form.reset();
+    form.text.focus();
+  });
+  const offClick = on(root, 'click', '[data-act]', (e, el) => {
+    if (el.dataset.act === 'cost-edit') editCost(el.dataset.id);
+    else if (el.dataset.act === 'list-menu') openListMenu(listId, { inside: true, onDeleted: leave });
+  });
+  const unsubs = [store.subscribe('noteLists', sched.schedule), store.subscribe('notes', sched.schedule)];
+  render();
+  return () => {
+    sched.stop();
+    offClick();
+    unsubs.forEach((u) => u());
+  };
+}
+
 // ---------- View ----------
 
 export default {
@@ -2190,6 +2349,7 @@ export default {
       if (autoAdd && typeof history !== 'undefined' && typeof history.replaceState === 'function') {
         history.replaceState(history.state, '', buildHash('notes', { list: list.id }));
       }
+      if (list.kind === 'costs') return mountCosts(root, list);
       return list.kind === 'notes' ? mountNotes(root, list, { autoAdd }) : mountChecklist(root, list, { autoAdd });
     }
     const cleanup = mountOverview(root);

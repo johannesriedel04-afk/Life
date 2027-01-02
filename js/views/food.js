@@ -20,6 +20,8 @@ import {
 } from '../data/foods.js';
 import { lookupBarcode, searchOnline } from '../services/foodapi.js';
 import { scanBarcode, normalizeBarcode } from '../services/scanner.js';
+import { inStock, takeForDish, giveBack } from '../services/pantry.js';
+import { openBuySheet } from '../components/buysheet.js';
 import { lastLogged, lastLoggedText } from './food-drinks.js';
 
 // ---------- Konstanten ----------
@@ -34,6 +36,7 @@ const MEAL_IDS = MEALS.map((m) => m.id);
 
 const TABS = [
   { id: 'today', label: 'Heute' },
+  { id: 'plan', label: 'Woche' },
   { id: 'stats', label: 'Statistik' },
   { id: 'pantry', label: 'Vorrat' }
 ];
@@ -85,13 +88,15 @@ const MOD_LOADERS = {
   stats: () => import('./food-stats.js'),
   drinks: () => import('./food-drinks.js'),
   supps: () => import('./food-supps.js'),
-  pantry: () => import('./food-pantry.js')
+  pantry: () => import('./food-pantry.js'),
+  plan: () => import('./food-plan.js')
 };
 const MOD_CHECK = {
   stats: (m) => typeof m.mount === 'function',
   drinks: (m) => typeof m.mountDrinksCard === 'function',
   supps: (m) => typeof m.mountSuppsCard === 'function',
-  pantry: (m) => typeof m.mount === 'function'
+  pantry: (m) => typeof m.mount === 'function',
+  plan: (m) => typeof m.mount === 'function'
 };
 const modState = {};      // key → Modul | false (fehlt) | undefined (noch nicht geladen)
 const modPromises = {};
@@ -324,8 +329,36 @@ function undoToast(message, entries) {
   if (!list.length) return;
   toast(message, {
     actionText: 'Rückgängig',
-    onAction: () => list.forEach((e) => store.remove('foodLog', e.id))
+    onAction: () => list.forEach((e) => dropEntry(e.id))
   });
+}
+
+// ---------- Vorrat ----------
+// Wer ein Gericht einträgt, hat es gekocht: Die Zutaten gehen aus dem Vorrat. foodLog.used merkt sich, was genommen wurde.
+
+const canTake = (date) => date <= todayISO() && date >= addDays(todayISO(), -2);
+
+/** Zutaten eines eingetragenen Gerichts verbrauchen → Hinweis für die Meldung ('' = nichts genommen) */
+function cook(entry, take = true) {
+  if (!take || !isDish(entry) || !canTake(entry.date)) return '';
+  const used = takeForDish(entry.items);
+  if (!used.length) return '';
+  store.update('foodLog', entry.id, { used });
+  const n = new Set(used.map((u) => u.n)).size;
+  return ` · ${plural(n, 'Zutat', 'Zutaten')} aus dem Vorrat`;
+}
+
+/** Eintrag löschen; was er aus dem Vorrat genommen hat, kommt zurück. */
+function dropEntry(id) {
+  const removed = store.remove('foodLog', id);
+  if (removed && removed.used && canTake(removed.date)) giveBack(removed.used);
+  return removed;
+}
+
+/** Gelöschten Eintrag zurückholen (Rückgängig) */
+function undropEntry(e) {
+  store.restore('foodLog', e);
+  if (e.used) cook(e);
 }
 
 function isDish(e) {
@@ -1006,7 +1039,7 @@ function makeEntry(c, grams, meal, date) {
 }
 
 function copyEntry(e, date) {
-  const { id, createdAt, updatedAt, ...rest } = e;
+  const { id, createdAt, updatedAt, used, ...rest } = e;
   return { ...rest, date, time: rest.time || nowTime() };
 }
 
@@ -1118,8 +1151,8 @@ function mountFood(root, params) {
   function syncUrl() {
     const t = todayISO();
     let p;
-    if (st.tab === 'pantry') {
-      p = { tab: 'pantry' };
+    if (st.tab === 'pantry' || st.tab === 'plan') {
+      p = { tab: st.tab };
     } else if (st.tab === 'stats') {
       p = { tab: 'stats', date: st.date !== t ? st.date : '' };
     } else {
@@ -1133,7 +1166,7 @@ function mountFood(root, params) {
   // ---------- Grundgerüst & Segmente ----------
 
   function visibleTabs() {
-    return TABS.filter((t) => t.id !== 'pantry' || modState.pantry !== false);
+    return TABS.filter((t) => !['pantry', 'plan'].includes(t.id) || modState[t.id] !== false);
   }
 
   function segHTML() {
@@ -1170,6 +1203,7 @@ function mountFood(root, params) {
     const body = root.querySelector('[data-part="body"]');
     if (st.tab === 'today') buildDay(body);
     else if (st.tab === 'stats') buildStats(body);
+    else if (st.tab === 'plan') buildPlan(body);
     else buildPantry(body);
   }
 
@@ -1255,7 +1289,7 @@ function mountFood(root, params) {
     const top = body.querySelector('[data-part="top"]');
     const meals = body.querySelector('[data-part="meals"]');
     if (top) {
-      top.innerHTML = `${dateNavHTML()}${summaryHTML(tot, g, entries)}${quickFavsDayHTML()}${entries.length ? '' : emptyDayHTML()}`;
+      top.innerHTML = `${dateNavHTML()}${summaryHTML(tot, g, entries)}${plannedHTML()}${quickFavsDayHTML()}${entries.length ? '' : emptyDayHTML()}`;
     }
     if (meals) {
       const open = openFoldsFor(st.date);
@@ -1627,6 +1661,72 @@ function mountFood(root, params) {
     });
   }
 
+  // ---------- Woche (Plan) ----------
+
+  const planApi = {
+    meals: MEALS,
+    goals,
+    /** Eigene Gerichte (Favoriten und oft Gekochtes zuerst), dann Ideen ohne eigene Variante */
+    dishes() {
+      const diet = dietSetting();
+      const own = store.where('recipes', hasItems).map((x) => recipeView(x, null, null))
+        .sort((a, b) => Number(b.fav) - Number(a.fav) || b.timesCooked - a.timesCooked || a.name.localeCompare(b.name, 'de'));
+      const ideas = ideasFor({ diet }).filter((i) => !recipeForIdea(i.id)).map((i) => ideaView(i));
+      return [...own, ...ideas];
+    },
+    dishOf(kind, ref) {
+      const own = kind === 'recipe' ? store.get('recipes', ref) : recipeForIdea(ref);
+      if (hasItems(own)) return { name: own.name || 'Gericht', items: recipeItems(own) };
+      const idea = kind === 'idea' ? findIdea(ref) : null;
+      return idea ? { name: idea.name, items: ideaItems(idea) } : null;
+    },
+    isLogged(e, kind, ref, name) {
+      if (!isDish(e)) return false;
+      const own = kind === 'idea' ? recipeForIdea(ref) : store.get('recipes', ref);
+      return Boolean((own && e.recipeId === own.id) || (e.ideaId && e.ideaId === (kind === 'idea' ? ref : own && own.ideaId)) || normalizeText(e.name) === normalizeText(name));
+    },
+    open(slot, items) {
+      openDish({ [slot.kind === 'recipe' ? 'recipeId' : 'ideaId']: slot.ref, date: slot.date > todayISO() ? todayISO() : slot.date, meal: slot.meal, ...(items ? { items } : {}) });
+    },
+    log(slot, items) {
+      const own = slot.kind === 'recipe' ? store.get('recipes', slot.ref) : recipeForIdea(slot.ref);
+      if (own) {
+        logRecipe(own, items, { meal: slot.meal, date: slot.date });
+        return;
+      }
+      const entry = store.add('foodLog', dishEntry({ name: findIdea(slot.ref)?.name || slot.name, items, meal: slot.meal, date: slot.date, ideaId: slot.ref }));
+      haptic();
+      revealMeal(slot.date, slot.meal);
+      undoToast(loggedText(entry) + cook(entry), [entry]);
+    }
+  };
+
+  function buildPlan(body) {
+    if (!body) return;
+    body.innerHTML = loadingHTML();
+    loadMod('plan').then((m) => {
+      if (disposed || st.tab !== 'plan' || !body.isConnected) return;
+      if (!m) { toast('Der Wochenplan ist gerade nicht verfügbar.'); setTab('today'); return; }
+      body.innerHTML = '<div class="fd-sub fp" data-slot="plan"></div>';
+      subCleanup = m.mount(body.firstElementChild, planApi);
+    });
+  }
+
+  /** Heute-Ansicht: was für den Tag geplant und noch nicht eingetragen ist */
+  function plannedHTML() {
+    const m = modState.plan;
+    if (!m || typeof m.daySlots !== 'function' || !store.where('mealPlan', (x) => x.date === st.date).length) return '';
+    const open = m.daySlots(st.date, planApi).filter((x) => !x.eaten && !x.gone);
+    if (!open.length || st.date < todayISO()) return '';
+    return `<section class="card fp-today" aria-label="Geplant">
+      ${open.map((x) => `<button type="button" class="list-item tappable" data-act="plan-open" data-id="${esc(x.slot.id)}">
+        <span class="li-icon">${icon('calendar-check', { size: 18 })}</span>
+        <span class="li-main"><span class="li-title">${esc(x.name)}</span><span class="li-sub num">Geplant: ${esc(mealInfo(x.slot.meal).label)} · ${esc(fmt.kcal(x.totals.kcal))}</span></span>
+        <span class="li-end">${icon('chevron-right', { size: 18 })}</span>
+      </button>`).join('')}
+    </section>`;
+  }
+
   function buildPantry(body) {
     if (!body) return;
     if (modState.pantry === false) {
@@ -1666,6 +1766,7 @@ function mountFood(root, params) {
       return;
     }
     const added = src.map((e) => store.add('foodLog', copyEntry(e, st.date)));
+    added.forEach((e) => cook(e));
     haptic();
     const s = sumEntries(added);
     undoToast(`${plural(added.length, 'Eintrag', 'Einträge')} übernommen (${fmt.kcal(s.kcal)})`, added);
@@ -1716,11 +1817,11 @@ function mountFood(root, params) {
 
   function clearEntries(entries, label) {
     if (!entries.length) return;
-    const removed = entries.map((e) => store.remove('foodLog', e.id)).filter(Boolean);
+    const removed = entries.map((e) => dropEntry(e.id)).filter(Boolean);
     haptic();
     toast(`${label} geleert`, {
       actionText: 'Rückgängig',
-      onAction: () => removed.forEach((e) => store.restore('foodLog', e))
+      onAction: () => removed.forEach(undropEntry)
     });
   }
 
@@ -2120,12 +2221,12 @@ function mountFood(root, params) {
   // ---------- Mengen-Schritt ----------
 
   function deleteEntry(entry) {
-    const removed = store.remove('foodLog', entry.id);
+    const removed = dropEntry(entry.id);
     if (!removed) return;
     haptic();
     toast(`„${removed.name}“ gelöscht`, {
       actionText: 'Rückgängig',
-      onAction: () => store.restore('foodLog', removed)
+      onAction: () => undropEntry(removed)
     });
   }
 
@@ -2359,7 +2460,7 @@ function mountFood(root, params) {
   // ---------- Gerichte: Rezept-Helfer ----------
 
   /** Gericht aus einem Rezept eintragen (Zähler aktualisieren, Undo stellt alles zurück). */
-  function logRecipe(recipe, items, { meal, date, name, onAdded = null }) {
+  function logRecipe(recipe, items, { meal, date, name, take = true, onAdded = null }) {
     const before = store.get('recipes', recipe.id);
     const entry = store.add('foodLog', dishEntry({ name: name || recipe.name, items, meal, date, recipeId: recipe.id, ideaId: recipe.ideaId || null }));
     if (before) {
@@ -2368,10 +2469,10 @@ function mountFood(root, params) {
     }
     haptic();
     revealMeal(date, meal);
-    toast(loggedText(entry), {
+    toast(loggedText(entry) + cook(entry, take), {
       actionText: 'Rückgängig',
       onAction: () => {
-        store.remove('foodLog', entry.id);
+        dropEntry(entry.id);
         const cur = before && store.get('recipes', before.id);
         if (cur) {   // nur den eigenen Schritt zurücknehmen, falls danach noch einmal eingetragen wurde
           const last = store.where('foodLog', (x) => x.recipeId === cur.id).map((x) => x.date).sort().pop();
@@ -2537,7 +2638,8 @@ function mountFood(root, params) {
       factor: scale || 1,
       meal: MEAL_IDS.includes(opts.meal) ? opts.meal : entry ? mealOf(entry) : mealForNow(),
       remember: mode === 'new' && opts.remember !== false,
-      keep: null,   // Änderungen ins gespeicherte Gericht übernehmen? null = automatisch, siehe keepOn()
+      keep: null,   // Änderungen ins gespeicherte Gericht übernehmen? null = noch nicht gefragt, siehe askKeep()
+      take: true,   // Zutaten aus dem Vorrat nehmen
       rating: ratingSrc ? Math.max(0, Math.min(5, Math.round(num(ratingSrc.rating)))) : 0,
       photoId: recipe ? recipe.photoId || '' : '',
       note: recipe ? recipe.note || '' : '',
@@ -2554,6 +2656,7 @@ function mountFood(root, params) {
     const refSig = () => (recipe ? itemsSignature(recipeItems(recipe), true) : originalSig);
     const startMeal = s.meal;
     let startStruct = itemsStructure(s.items);   // Aufbau beim Öffnen: nur was man hier ändert, zählt als Änderung
+    let savedMain = itemsSignature((recipe ? recipeItems(recipe) : (idea ? ideaItems(idea) : (srcItems || []).map(normItem))).map(({ alts, ...it }) => it));
     let savedSig = refSig();   // cook: gemerkter Stand, gegen den „geändert?“ geprüft wird
     const hasMeal = mode !== 'recipe';
     const showRecipeOpts = mode === 'new' || mode === 'recipe' || (mode === 'edit' && !linked);
@@ -2579,6 +2682,7 @@ function mountFood(root, params) {
         <div data-part="items"></div>
         <button type="button" class="btn block fd-dish-add" data-act="add-item">${icon('plus', { size: 18 })}Zutat hinzufügen</button>
         <div data-part="variant" class="fd-variant" hidden></div>
+        <div data-part="stock"></div>
         <div data-part="sum"></div>
         ${hasMeal ? `<div class="field">
           <label>Mahlzeit</label>
@@ -2621,6 +2725,7 @@ function mountFood(root, params) {
     const factorsEl = el.querySelector('.fd-factors');
     const headEl = el.querySelector('[data-part="head"]');
     const variantEl = el.querySelector('[data-part="variant"]');
+    const stockEl = el.querySelector('[data-part="stock"]');
     const stepsEl = el.querySelector('[data-part="steps"]');
     const saveLabel = el.querySelector('[data-part="save-label"]');
 
@@ -2697,7 +2802,7 @@ function mountFood(root, params) {
 
     function renderSum() {
       renderVariant();
-      paintKeep();
+      renderStock();
       const tot = itemsTotals(s.items);
       if (saveLabel) saveLabel.textContent = s.items.length ? `Eintragen · ${fmt.kcal(tot.kcal)}` : 'Eintragen';
       if (!s.items.length) {
@@ -2776,17 +2881,36 @@ function mountFood(root, params) {
       return s.items.length > 0 && itemsStructure(s.items) !== startStruct;
     }
 
-    function keepText(on_) {
-      return on_ ? `Gilt ab jetzt für „${savedDish().name || 'Gericht'}“.` : 'Gilt nur für dieses Eintragen.';
+    /** Zutaten und 1×-Mengen ohne Reihenfolge und Alternativen: Was sich hier ändert, schmeckt man. */
+    const mainSig = (items) => itemsSignature(items.map(({ alts, ...it }) => it));
+    const mainChanged = () => mainSig(baseItems()) !== savedMain;
+
+    /** Geändertes Gericht: nur dieses Mal oder dauerhaft? → 'once' | 'keep' | null (abgebrochen) */
+    function askKeep(cancelText = 'Abbrechen') {
+      const name = (savedDish() || s).name || 'Gericht';
+      return actionSheet({
+        title: `„${name}“ geändert`,
+        cancelText,
+        actions: [
+          { label: 'Nur dieses Mal', sub: 'Das gespeicherte Gericht bleibt, wie es war', value: 'once', icon: icon('check') },
+          { label: 'Dauerhaft ändern', sub: 'Gilt ab jetzt auch für die nächsten Male', value: 'keep', icon: icon('bookmark') }
+        ]
+      });
     }
 
-    /** Schalter beim Bearbeiten eines Eintrags nachziehen, wenn sich die Zutaten ändern. */
-    function paintKeep() {
-      const btn = optsEl.querySelector('[data-act="toggle-keep"]');
-      if (btn) btn.setAttribute('aria-checked', String(keepOn()));
+    /** Einkaufen und Vorrat: Knopf für die Einkaufsliste, Schalter fürs Verbrauchen */
+    function renderStock() {
+      if (!s.items.length) { stockEl.innerHTML = ''; return; }
+      const names = (mode === 'cook' || mode === 'new') && canTake(date) ? inStock(s.items) : [];
+      stockEl.innerHTML = `
+        <button type="button" class="btn block fd-dish-add" data-act="buy">${icon('cart', { size: 18 })}Zutaten auf die Einkaufsliste</button>
+        ${names.length ? `<div class="card fd-opts fd-stock"><div class="fd-opt-row">
+          <div class="fd-opt-text"><div class="fd-opt-title">Aus dem Vorrat nehmen</div><div class="small muted">${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ` und ${names.length - 4} weitere` : ''}</div></div>
+          <button type="button" class="switch" role="switch" aria-checked="${s.take}" data-act="toggle-take" aria-label="Aus dem Vorrat nehmen"></button>
+        </div></div>` : ''}`;
     }
 
-    /** Eigenes Gericht: Schalter „Im Gericht speichern“. Idee: „So merken“ / „Auf Original zurücksetzen“. */
+    /** Hinweis bei Änderungen. Idee: „So merken“ / „Auf Original zurücksetzen“. */
     function renderVariant() {
       if (mode !== 'cook') return;
       const sig = itemsSignature(baseItems(), true);
@@ -2794,14 +2918,9 @@ function mountFood(root, params) {
       const canReset = Boolean(idea) && sig !== originalSig;
       const own = Boolean(savedDish());
       const canSave = !own && s.items.length > 0;
-      const keep = own && changed && s.items.length > 0;
-      variantEl.hidden = !canSave && !canReset && !keep;
+      variantEl.hidden = !canSave && !canReset && !(changed && mainChanged());
       variantEl.innerHTML = `
-        ${keep ? `<div class="card fd-opts"><div class="fd-opt-row">
-          <div class="fd-opt-text"><div class="fd-opt-title">Im Gericht speichern</div><div class="small muted">${esc(keepText(keepOn()))}</div></div>
-          <button type="button" class="switch" role="switch" aria-checked="${keepOn()}" data-act="toggle-keep" aria-label="Im Gericht speichern"></button>
-        </div></div>` : ''}
-        ${!own && changed ? '<p class="small muted">Angepasst – gilt nur für dieses Eintragen. „So merken“ behält es für die nächsten Male.</p>' : ''}
+        ${changed && mainChanged() ? '<p class="small muted">Geändert. Beim Eintragen wählst du, ob das nur dieses Mal gilt oder dauerhaft.</p>' : ''}
         <div class="fd-variant-btns">
           ${canSave ? `<button type="button" class="btn" data-act="variant-save">${icon('bookmark', { size: 18 })}${changed ? 'So merken' : 'In Meine Gerichte merken'}</button>` : ''}
           ${canReset ? `<button type="button" class="btn ghost" data-act="variant-reset">${icon('undo', { size: 18 })}Auf Original zurücksetzen</button>` : ''}
@@ -2829,6 +2948,7 @@ function mountFood(root, params) {
       if (closed) return;
       recipe = store.get('recipes', id);
       savedSig = refSig();
+      savedMain = mainSig(recipe ? recipeItems(recipe) : ideaItems(idea));
       if (recipe) startStruct = itemsStructure(recipeItems(recipe));
       renderHead();
       renderVariant();
@@ -2888,7 +3008,7 @@ function mountFood(root, params) {
         if (store.get('foodLog', entry.id)) store.update('foodLog', entry.id, { recipeId });
         if (closed) return;
         linked = store.get('recipes', r.id);
-        s.keep = linked ? true : null;   // Änderungen in diesem Fenster gelten auch für das neue Gericht
+        s.keep = null;
         renderOpts();
         renderFav();
       };
@@ -2930,7 +3050,8 @@ function mountFood(root, params) {
       const itemsDirty = itemsSignature(baseItems(), true) !== (mode === 'edit' ? startSig1 : savedSig);
       if (mode === 'cook') {
         if (!itemsDirty || s.keep === false) return;
-        if (!keepOn() && !(await askSave(cur.name))) return;
+        // Nur verschoben oder eine Alternative ergänzt: ohne Nachfrage sichern
+        if ((mainChanged() || !keepOn()) && !(await askSave(cur.name))) return;
         const undo = writeDish();
         toast(`„${cur.name}“ gespeichert`, { actionText: 'Rückgängig', onAction: undo });
         return;
@@ -2939,7 +3060,13 @@ function mountFood(root, params) {
         ? name !== String(entry.name || '').trim() || s.meal !== startMeal || s.factor !== (scale || 1) || (!linked && s.remember)
         : name !== String(cur.name || '').trim() || s.note.trim() !== String(cur.note || '').trim() || s.quick !== Boolean(cur.quick)
           || s.rating !== Math.round(num(cur.rating)) || s.photoId !== (cur.photoId || ''));
-      if (dirty && (await askSave(name || (cur || entry).name))) {
+      let ok = dirty;
+      if (dirty && mode === 'edit' && cur && mainChanged()) {
+        const v = await askKeep('Verwerfen');
+        ok = Boolean(v);
+        s.keep = v === 'keep';
+      } else if (dirty) ok = await askSave(name || (cur || entry).name);
+      if (ok) {
         if (!name) nameInput.value = (cur || entry).name || '';
         itemsChanged();   // leeres Mengenfeld → letzte gültige Menge, sonst bricht save() ab
         await upload;
@@ -3075,12 +3202,6 @@ function mountFood(root, params) {
           <button type="button" class="fd-opt-row fd-opt-link" data-act="edit-recipe">
             <span class="fd-opt-text"><span class="fd-opt-title">Name, Foto und Rezept bearbeiten</span></span>${icon('chevron-right', { size: 18 })}
           </button>` : '';
-      } else if (mode === 'edit' && linked) {
-        html = `
-          <div class="fd-opt-row">
-            <div class="fd-opt-text"><div class="fd-opt-title">Auch in Meine Gerichte ändern</div><div class="small muted">„${esc(linked.name)}“ bekommt die neuen Zutaten${s.factor !== 1 ? ' (als 1×-Menge)' : ''}.</div></div>
-            <button type="button" class="switch" role="switch" aria-checked="${keepOn()}" data-act="toggle-keep" aria-label="Auch in Meine Gerichte ändern"></button>
-          </div>`;
       } else if (showRecipeOpts) {
         html = `
           <div class="fd-opt-row">
@@ -3105,7 +3226,6 @@ function mountFood(root, params) {
         b.setAttribute('aria-checked', String(active));
       });
       itemsChanged();
-      if (mode === 'edit' && linked) renderOpts();
     }
 
     function newItem(cand, grams) {
@@ -3260,7 +3380,7 @@ function mountFood(root, params) {
     }
 
     /** only: neues Gericht nur speichern, nicht eintragen */
-    function save(only = false) {
+    async function save(only = false) {
       const typed = String(nameInput ? nameInput.value : s.name).trim();
       const needsName = only || mode === 'recipe' || (showRecipeOpts && s.remember);
       if (!s.items.length) {
@@ -3279,6 +3399,11 @@ function mountFood(root, params) {
       if (s.uploading) {
         toast('Foto wird noch gespeichert …');
         return;
+      }
+      if (s.keep === null && ((mode === 'cook' && (savedDish() || idea)) || (mode === 'edit' && savedDish())) && mainChanged()) {
+        const v = await askKeep();
+        if (!v || closed || disposed) return;
+        s.keep = v === 'keep';
       }
       leaving = true;
       const name = finalName();
@@ -3306,15 +3431,16 @@ function mountFood(root, params) {
 
       if (mode === 'cook') {
         saved = true;
-        const cur = recipe ? store.get('recipes', recipe.id) : null;
+        let cur = recipe ? store.get('recipes', recipe.id) : null;
+        if (cur && keepOn()) writeDish();
+        else if (!cur && idea && s.keep) cur = addRecipe({ name, items: baseItems(), ideaId: idea.id });
         if (cur) {
-          if (keepOn()) writeDish();
-          logRecipe(cur, current, { meal: s.meal, date, name, onAdded: opts.onAdded });
+          logRecipe(cur, current, { meal: s.meal, date, name, take: s.take, onAdded: opts.onAdded });
         } else {
           const added = store.add('foodLog', dishEntry({ name, items: current, meal: s.meal, date, ideaId: idea ? idea.id : null }));
           haptic();
           revealMeal(date, s.meal);
-          undoToast(loggedText(added), [added]);
+          undoToast(loggedText(added) + cook(added, s.take), [added]);
           if (typeof opts.onAdded === 'function') opts.onAdded(added);
         }
         sheet.close();
@@ -3341,6 +3467,10 @@ function mountFood(root, params) {
           patch.recipeId = r.id;
         }
         finishPhotos(s.remember ? s.photoId : '', '');
+        if (cur.used && canTake(cur.date)) {   // Mengen geändert: altes zurück, neues nehmen
+          giveBack(cur.used);
+          patch.used = takeForDish(patch.items);
+        }
         store.update('foodLog', entry.id, patch);
         haptic();
         sheet.close();
@@ -3357,10 +3487,10 @@ function mountFood(root, params) {
       const added = store.add('foodLog', dishEntry({ name, items: current, meal: s.meal, date, recipeId }));
       haptic();
       revealMeal(date, s.meal);
-      toast(loggedText(added), {
+      toast(loggedText(added) + cook(added, s.take), {
         actionText: 'Rückgängig',
         onAction: () => {
-          store.remove('foodLog', added.id);
+          dropEntry(added.id);
           if (recipeId) {
             const r = store.remove('recipes', recipeId);
             if (r && r.photoId) deleteImage(r.photoId).catch(() => {});
@@ -3373,6 +3503,7 @@ function mountFood(root, params) {
 
     const startSig1 = itemsSignature(baseItems(), true);
     if (again) savedSig = startSig1;
+    if (again || mode === 'edit') savedMain = mainSig(baseItems());
     renderFav();
     renderHead();
     itemsChanged();
@@ -3426,11 +3557,12 @@ function mountFood(root, params) {
         s.quick = cur ? toggleRecipeQuick(cur) : !s.quick;
         if (!cur) haptic();
         btn.setAttribute('aria-checked', String(s.quick));
-      } else if (act === 'toggle-keep') {
-        s.keep = !keepOn();
+      } else if (act === 'toggle-take') {
+        s.take = !s.take;
         haptic();
-        renderVariant();
-        paintKeep();
+        btn.setAttribute('aria-checked', String(s.take));
+      } else if (act === 'buy') {
+        openBuySheet({ dishes: [s.items], src: `dish:${recipe ? recipe.id : idea ? idea.id : linked ? linked.id : normalizeText(finalName())}` });
       } else if (act === 'rate') {
         const v = Number(btn.dataset.v);
         s.rating = v === s.rating ? v - 1 : v;
@@ -3992,7 +4124,7 @@ function mountFood(root, params) {
           const entry = store.add('foodLog', dishEntry({ name: e.name, items: e.items.map(normItem), meal: state.meal, date, ideaId: e.ideaId }));
           haptic();
           revealMeal(date, state.meal);
-          undoToast(loggedText(entry), [entry]);
+          undoToast(loggedText(entry) + cook(entry), [entry]);
           onAdded(entry);
         }
         return;
@@ -4158,6 +4290,12 @@ function mountFood(root, params) {
       case 'more-ideas': ideaPage += 1; haptic(); renderIdeas(); break;
       case 'all-ideas': openIdeasSheet(); break;
       case 'quick-fav': openDish({ recipeId: el.dataset.id, title: 'Wie immer?', meal: mealForNow() }); break;
+      case 'plan-open': {
+        const slot = store.get('mealPlan', el.dataset.id);
+        const x = slot && modState.plan ? modState.plan.daySlots(slot.date, planApi).find((y) => y.slot.id === slot.id) : null;
+        if (x) planApi.open(slot, x.factor !== 1 ? x.items : null);
+        break;
+      }
       case 'quick-setup': openDishEditor({ mode: 'recipe', quick: true }); break;
       case 'quick-hint-hide':
         store.setSetting('foodQuickHintHidden', true);
@@ -4179,6 +4317,7 @@ function mountFood(root, params) {
   offs.push(store.subscribe('foodLog', scheduleRefresh));
   offs.push(store.subscribe('settings', scheduleRefresh));
   offs.push(store.subscribe('recipes', scheduleRefresh));
+  offs.push(store.subscribe('mealPlan', scheduleRefresh));
 
   // ---------- Start ----------
 
@@ -4188,7 +4327,8 @@ function mountFood(root, params) {
   // Module vorladen: Fehlt der Vorrat, verschwindet das Segment.
   Promise.all(Object.keys(MOD_LOADERS).map(loadMod)).then(() => {
     if (disposed) return;
-    if (modState.pantry === false) {
+    if (st.tab === 'today' && store.where('mealPlan', (x) => x.date === st.date).length) scheduleRefresh();
+    if (modState.pantry === false || modState.plan === false) {
       const seg = root.querySelector('.fd-seg');
       if (seg) seg.outerHTML = segHTML();
     }

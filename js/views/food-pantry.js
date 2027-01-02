@@ -14,8 +14,12 @@ import { store } from '../core/store.js';
 import { esc, on, openSheet, toast, fmt, haptic, formSheet, actionSheet, debounce } from '../core/ui.js';
 import { icon } from '../core/icons.js';
 import { todayISO, daysBetween, fmtDate, isValidISO } from '../core/date.js';
+import { openBuySheet } from '../components/buysheet.js';
 import { extractPdfText } from '../services/pdftext.js';
-import { searchFoods, findFood, normalizeText, MEAL_IDEAS, fitsDiet } from '../data/foods.js';
+import { findFood, normalizeText, MEAL_IDEAS, fitsDiet } from '../data/foods.js';
+import {
+  NON_FOOD, cleanSpaces, fmtQtyNum, normUnit, parseQuickItem, matchFood, addToShoppingList, CATS, pantryCat, pantryQty, amountOf
+} from '../services/pantry.js';
 
 const SOON_DAYS = 3;
 const COOK_LIMIT = 12;
@@ -42,13 +46,6 @@ const SOFT_IGNORE = [
   'zahlungsbeleg', 'kassenbon', 'kassenbeleg', 'rechnung', 'quittung', 'kopie'
 ];
 const STORE_LINE = /^(rewe|edeka|e center|aldi|aldi sud|aldi nord|lidl|penny|netto|netto marken discount|kaufland|real|tegut|globus|norma|dm|rossmann|denns|denns biomarkt|alnatura|marktkauf|famila|combi|hit|nahkauf|budni)( markt| center| city| sagt danke)?$/;
-const NON_FOOD = [
-  'spul', 'reiniger', 'toilettenp', 'klopapier', 'kuchenrolle', 'zahnpasta', 'zahncreme', 'zahnburste', 'shampoo',
-  'dusch', 'waschmittel', 'weichspuler', 'batterie', 'taschentuch', 'mullbeutel', 'mullsack', 'alufolie',
-  'frischhaltefolie', 'backpapier', 'kerze', 'deo', 'rasier', 'seife', 'windel', 'tampon', 'binden', 'servietten',
-  'schwamm', 'tute', 'tragetasche', 'tasche', 'blumen', 'zeitschrift', 'zigarett', 'tabak', 'feuerzeug', 'pflaster',
-  'creme', 'lotion', 'wattepad', 'handseife', 'putz', 'glasreiniger', 'katzenfutter', 'hundefutter', 'katzenstreu'
-];
 
 // Abkürzungen auf Kassenbons (normalisiert, ohne Punkt) → Klartext
 const ABBR = {
@@ -77,13 +74,6 @@ const UMLAUT_FIX = [
   [/nuss/g, 'nuss'], [/kuerbis/g, 'kürbis'], [/gruen/g, 'grün'], [/spaetzle/g, 'spätzle'], [/koerner/g, 'körner']
 ];
 const LOWER_WORDS = new Set(['mit', 'und', 'ohne', 'in', 'im', 'aus', 'vom', 'von', 'zum', 'zur', 'für', 'fur', 'g', 'kg', 'ml', 'l', 'gemischt', 'geschnitten', 'gerieben', 'frisch']);
-const MATCH_STOP = new Set([
-  'bio', 'rewe', 'ja', 'gut', 'gunstig', 'beste', 'wahl', 'classic', 'milbona', 'edeka', 'aldi', 'lidl', 'penny',
-  'frisch', 'tk', 'stk', 'st', 'pck', 'packung', 'kg', 'ml', 'fl', 'flasche', 'dose', 'glas', 'becher', 'im', 'mit',
-  'und', 'in', 'ohne', 'gemischt', 'scheiben', 'geschnitten', 'gerieben', 'xl', 'klasse', 'premium', 'original',
-  'mini', 'maxi', 'family', 'vorteilspack', 'sorte', 'sortiert', 'versch', 'verschiedene', 'nr', 'gut&gunstig',
-  'k classic', 'bodenhaltung', 'freiland', 'freilandhaltung', 'eur', 'stuck', 'beutel', 'netz', 'schale', 'regional'
-]);
 
 const PRICE_TAIL = /\s+(-?\s?\d{1,4}[,.]\d{2})\s*(?:€|eur)?\s*\*?\s*(?:[a-z]{1,2}\d?|\d)?\s*\*?\s*$/i;
 const PRICE_ONLY = /^-?\s?\d{1,4}[,.]\d{2}\s*(?:€|eur)?\s*\*?\s*(?:[a-z]{1,2}\d?|\d)?\s*\*?$/i;
@@ -109,10 +99,6 @@ function hasWord(norm, words) {
   return words.some((w) => padded.includes(` ${w} `));
 }
 
-function cleanSpaces(s) {
-  return String(s ?? '').replace(/[\t ]+/g, ' ').trim();
-}
-
 function prettyToken(tok, upperLine) {
   const bare = tok.replace(/\.+$/, '');
   const key = normalizeText(bare).replace(/\s+/g, '');
@@ -132,18 +118,6 @@ export function prettifyName(raw) {
   const letters = s.replace(/[^A-Za-zÄÖÜäöüß]/g, '');
   const upperLine = letters.length > 0 && letters === letters.toUpperCase();
   return s.split(' ').map((t) => prettyToken(t, upperLine)).join(' ').replace(/\s+/g, ' ').trim();
-}
-
-function fmtQtyNum(v) {
-  return String(Math.round(v * 1000) / 1000).replace('.', ',');
-}
-
-function normUnit(u) {
-  const l = String(u || '').toLowerCase().replace(/\.$/, '');
-  if (l === 'gr') return 'g';
-  if (l === 'ltr') return 'l';
-  if (['stk', 'st', 'stück', 'stuck', 'x', '×'].includes(l)) return 'Stk';
-  return l;
 }
 
 /**
@@ -309,60 +283,6 @@ function formatQty(item) {
   }
 }
 
-const QUICK_UNITS = 'kg|g|gr|l|ltr|ml|stk|stück|st|x|×|pck|packung|packungen|dose|dosen|glas|gläser|becher|bund|flasche|flaschen|beutel|netz|schale';
-
-/** Schnell-Eingabe „Reis 1 kg“, „6 Eier“, „2x Milch“ → { name, qty, unit } */
-export function parseQuickItem(text) {
-  let s = cleanSpaces(text);
-  let qty = '';
-  let unit = '';
-  const tail = new RegExp(`\\s+(\\d+(?:[.,]\\d+)?)\\s*(${QUICK_UNITS})?\\.?$`, 'i').exec(s);
-  const head = new RegExp(`^(\\d+(?:[.,]\\d+)?)\\s*(${QUICK_UNITS})?\\.?\\s+(.+)$`, 'i').exec(s);
-  if (tail && tail.index > 0) {
-    qty = tail[1].replace('.', ',');
-    unit = tail[2] || '';
-    s = s.slice(0, tail.index);
-  } else if (head) {
-    qty = head[1].replace('.', ',');
-    unit = head[2] || '';
-    s = head[3];
-  }
-  unit = normUnit(unit);
-  if (['pck', 'packung', 'packungen'].includes(unit)) unit = 'Pck';
-  else if (!['g', 'kg', 'l', 'ml', 'Stk', ''].includes(unit)) unit = unit[0].toUpperCase() + unit.slice(1);
-  return { name: s.trim(), qty, unit };
-}
-
-/** Bester Treffer in der lokalen Lebensmittel-Datenbank (ohne Netzwerk). */
-export function matchFood(name) {
-  const tokens = normalizeText(name).split(' ')
-    .filter((t) => t.length >= 2 && !/^\d/.test(t) && !MATCH_STOP.has(t));
-  if (!tokens.length) return null;
-  // Einzahl/Mehrzahl gleich behandeln: „Bananen“ → Banane, „Tomaten“ → Tomate statt Tomatenmark
-  const forms = (t) => (t === 'eier' ? [t, 'ei'] : t.length > 4 ? [t, t.replace(/(?:n|s)$/, ''), t.replace(/en$/, '')] : [t]);
-  const wanted = new Set(tokens.flatMap(forms));
-  const headIn = (f, ok) => forms(normalizeText(f.name).split(' ')[0]).some(ok);   // nur das erste Wort zählt
-  const tryQ = (q) => {
-    const res = searchFoods(q, { limit: 8 });
-    return res.find((f) => headIn(f, (x) => wanted.has(x))) || res[0] || null;
-  };
-  let hit = tryQ(tokens.join(' '));
-  if (hit) return hit;
-  if (tokens.length > 2) {
-    for (let i = 0; i < tokens.length - 1; i++) {
-      hit = tryQ(`${tokens[i]} ${tokens[i + 1]}`);
-      if (hit) return hit;
-    }
-  }
-  const singles = tokens.filter((t) => t.length >= 4).sort((a, b) => b.length - a.length);
-  for (const t of singles) {
-    const hits = Array.from(new Set(forms(t))).map(tryQ).filter(Boolean);
-    const exact = hits.find((f) => headIn(f, (x) => forms(t).includes(x)));
-    if (exact || hits.length) return exact || hits[0];
-  }
-  return null;
-}
-
 // ---------- Kochvorschläge (rein) ----------
 
 const FILLER = new Set([
@@ -447,33 +367,6 @@ export function cookSuggestions(pantry = store.all('pantry'), { diet = store.set
 
 // ---------- Einkaufsliste ----------
 
-function shoppingListId() {
-  const lists = store.all('noteLists');
-  const byId = lists.find((l) => l.id === 'l-shopping');
-  if (byId) return byId.id;
-  const byName = lists.find((l) => l.kind !== 'notes' && normalizeText(l.name).includes('einkauf'));
-  if (byName) return byName.id;
-  const created = store.add('noteLists', { id: 'l-shopping', name: 'Einkaufen', icon: 'cart', kind: 'checklist', order: lists.length });
-  return created.id;
-}
-
-/** Texte auf die Einkaufsliste setzen (offene Duplikate werden übersprungen). → Anzahl neu */
-export function addToShoppingList(texts) {
-  const list = shoppingListId();
-  const open = new Set(store.where('notes', (n) => n.list === list && !n.done).map((n) => normalizeText(n.text)));
-  const fresh = [];
-  (Array.isArray(texts) ? texts : [texts]).forEach((t) => {
-    const text = cleanSpaces(t);
-    const key = normalizeText(text);
-    if (!text || open.has(key)) return;
-    open.add(key);
-    fresh.push({ list, text, done: false, note: '', pinned: false, due: '' });
-  });
-  if (!fresh.length) return 0;
-  const added = store.addMany('notes', fresh);
-  return added.length;
-}
-
 function shoppingToast(n, total) {
   if (n > 0) toast(n === 1 ? '1 Eintrag auf der Einkaufsliste' : `${n} Einträge auf der Einkaufsliste`, { type: 'success' });
   else if (total > 0) toast('Steht schon auf der Einkaufsliste');
@@ -495,17 +388,19 @@ function expiryInfo(p) {
   return { tone: 'none', text: `bis ${fmtDate(p.expires, 'short')}`, d };
 }
 
-function pantryRow(p) {
+/** Kachel: Haken = aufgebraucht, Tipp auf den Namen = bearbeiten, einkaufen … */
+function tileHtml(p) {
   const exp = expiryInfo(p);
-  const sub = [qtyText(p), p.note].filter(Boolean).join(' · ');
+  const qty = pantryQty(p);
+  const soon = exp && exp.d <= SOON_DAYS;
+  const sub = soon ? exp.text : qty || 'ohne Menge';
   return `
-    <div class="list-item fx-pa-row" data-id="${esc(p.id)}">
+    <div class="fx-pa-tile" data-id="${esc(p.id)}">
       <button type="button" class="check" role="checkbox" aria-checked="false" data-act="used" data-id="${esc(p.id)}" aria-label="${esc(`${p.name} aufgebraucht`)}"></button>
-      <button type="button" class="li-main fx-pa-main" data-act="item" data-id="${esc(p.id)}">
-        <span class="li-title">${esc(p.name || 'Ohne Namen')}</span>
-        ${sub ? `<span class="li-sub">${esc(sub)}</span>` : ''}
+      <button type="button" class="fx-pa-main" data-act="item" data-id="${esc(p.id)}" aria-label="${esc([p.name, qty, exp && exp.text].filter(Boolean).join(', '))}">
+        <span class="fx-pa-name">${esc(p.name || 'Ohne Namen')}</span>
+        <span class="fx-pa-sub${soon ? ` ${exp.tone}` : qty ? '' : ' none'}">${esc(sub)}${soon && qty ? ` · ${esc(qty)}` : ''}</span>
       </button>
-      ${exp ? `<span class="li-end"><span class="fx-exp ${exp.tone}">${esc(exp.text)}</span></span>` : ''}
     </div>`;
 }
 
@@ -516,7 +411,7 @@ function sortPantry(list) {
 // ---------- Ansicht ----------
 
 export function mount(el, { onOpenDish = null } = {}) {
-  const st = { query: '' };
+  const st = { query: '', cat: '' };
   let raf = 0;
 
   el.innerHTML = `
@@ -559,21 +454,30 @@ export function mount(el, { onOpenDish = null } = {}) {
       listSlot.innerHTML = `<p class="fx-muted-line fx-mt">Nichts gefunden für „${esc(st.query)}“.</p>`;
       return;
     }
-    const soon = filtered.filter((p) => { const e = expiryInfo(p); return e && e.d <= SOON_DAYS; })
+    const catOf = new Map(all.map((p) => [p.id, pantryCat(p)]));
+    const cats = CATS.map((c) => ({ ...c, n: all.filter((p) => catOf.get(p.id) === c.id).length })).filter((c) => c.n);
+    if (!cats.some((c) => c.id === st.cat)) st.cat = '';
+    const cat = q ? '' : st.cat;   // die Suche geht immer über alles
+    const shown = cat ? filtered.filter((p) => catOf.get(p.id) === cat) : filtered;
+    const soon = shown.filter((p) => { const e = expiryInfo(p); return e && e.d <= SOON_DAYS; })
       .sort((a, b) => String(a.expires).localeCompare(String(b.expires)));
-    const soonIds = new Set(soon.map((p) => p.id));
-    const rest = sortPantry(filtered.filter((p) => !soonIds.has(p.id)));
+    const rest = sortPantry(shown.filter((p) => !soon.includes(p)));
+    const group = (title, items, cls = '') => (items.length ? `
+      <section class="fx-pa-group${cls}">
+        <h3 class="fx-pa-cat"><span>${esc(title)}</span><span class="num">${items.length}</span></h3>
+        <div class="fx-pa-grid">${items.map(tileHtml).join('')}</div>
+      </section>` : '');
+    const old = listSlot.querySelector('.fx-pa-chips');
+    const scrolled = old ? old.scrollLeft : 0;
     listSlot.innerHTML = `
-      ${soon.length ? `
-        <section class="section">
-          <div class="section-head"><h2 class="section-title">Bald aufbrauchen</h2><span class="fx-head-note">${soon.length}</span></div>
-          <div class="list">${soon.map(pantryRow).join('')}</div>
-        </section>` : ''}
-      ${rest.length ? `
-        <section class="section">
-          <div class="section-head"><h2 class="section-title">Vorrat</h2><span class="fx-head-note">${q ? `${filtered.length} von ${all.length}` : `${all.length} ${all.length === 1 ? 'Artikel' : 'Artikel'}`}</span></div>
-          <div class="list">${rest.map(pantryRow).join('')}</div>
-        </section>` : ''}`;
+      ${q || cats.length < 2 ? '' : `<div class="chips scroll fx-pa-chips" role="radiogroup" aria-label="Kategorie">
+        ${[{ id: '', label: 'Alle', n: all.length }, ...cats].map((c) => `<button type="button" class="chip${c.id === cat ? ' active' : ''}" role="radio" aria-checked="${c.id === cat}" data-act="cat" data-pcat="${c.id}">${esc(c.label)}<span class="fx-pa-n num">${c.n}</span></button>`).join('')}
+      </div>`}
+      ${group('Bald aufbrauchen', soon, ' soon')}
+      ${cat || q ? group(cat ? cats.find((c) => c.id === cat).label : `${filtered.length} von ${all.length}`, rest)
+    : cats.map((c) => group(c.label, rest.filter((p) => catOf.get(p.id) === c.id))).join('')}`;
+    const chips = listSlot.querySelector('.fx-pa-chips');
+    if (chips) chips.scrollLeft = scrolled;
   }
 
   function renderCook() {
@@ -639,6 +543,7 @@ export function mount(el, { onOpenDish = null } = {}) {
         { name: 'name', label: 'Name', type: 'text', value: p.name, required: true, maxlength: 80 },
         { name: 'qty', label: 'Menge', type: 'text', value: p.qty || '', placeholder: 'z. B. 500', half: true, maxlength: 20 },
         { name: 'unit', label: 'Einheit', type: 'text', value: p.unit || '', placeholder: 'g, Stk …', half: true, maxlength: 12 },
+        { name: 'cat', label: 'Kategorie', type: 'select', value: pantryCat(p), options: CATS.map((c) => ({ value: c.id, label: c.label })) },
         { name: 'expires', label: 'Haltbar bis (optional)', type: 'date', value: isValidISO(p.expires) ? p.expires : '' },
         { name: 'note', label: 'Notiz', type: 'text', value: p.note || '', placeholder: 'z. B. Kühlschrank', maxlength: 120 }
       ],
@@ -654,7 +559,9 @@ export function mount(el, { onOpenDish = null } = {}) {
       unit: values.unit || '',
       expires: isValidISO(values.expires) ? values.expires : '',
       note: values.note || '',
-      ...(nameChanged ? { foodId: food ? food.id : '' } : {})
+      ...(values.qty !== (p.qty || '') || values.unit !== (p.unit || '') ? { approx: false } : {}),
+      ...(nameChanged ? { foodId: food ? food.id : '', sure: false } : {}),
+      ...(values.cat && values.cat !== pantryCat(p) ? { cat: values.cat } : {})
     });
   }
 
@@ -685,6 +592,12 @@ export function mount(el, { onOpenDish = null } = {}) {
     on(el, 'click', '[data-act]', (ev, btn) => {
       const act = btn.dataset.act;
       if (act === 'receipt') { openReceiptImport(); return; }
+      if (act === 'cat') {
+        st.cat = btn.dataset.pcat;
+        haptic();
+        renderList();
+        return;
+      }
       if (act === 'cook') { openCookDetail(btn.dataset.kind, btn.dataset.id, onOpenDish); return; }
       const p = btn.dataset.id ? store.get('pantry', btn.dataset.id) : null;
       if (!p) return;
@@ -747,8 +660,8 @@ function openCookDetail(kind, id, onOpenDish = null) {
     sheet.footer.addEventListener('click', (ev) => {
       const btn = ev.target instanceof Element ? ev.target.closest('[data-act]') : null;
       if (!btn) return;
-      if (btn.dataset.act === 'shop') shoppingToast(addToShoppingList(c.missing), c.missing.length);
       sheet.close();
+      if (btn.dataset.act === 'shop') openBuySheet({ dishes: [c.ingredients.map((i) => ({ name: i.name, grams: i.g, foodId: i.foodId }))], src: `dish:${id}` });
       if (btn.dataset.act === 'open') onOpenDish(kind, id);
     });
   }
